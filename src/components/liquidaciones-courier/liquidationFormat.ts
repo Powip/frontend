@@ -527,3 +527,14 @@ export function pickupKeyMessage(
     `Sin esta clave ${agencyCarrier(o)} no entrega el paquete. — ${business}`,
   ].join("\n");
 }
+/** FEAT-43 C1 — para quien no ve la clave: el cliente la abre en su link de rastreo. El texto nunca lleva la clave. */
+export function pickupKeyLinkMessage(o: Pick<LiquidationOrder, "customerName" | "orderNumber">, trackingUrl: string, business: string) {
+  return [
+    `Hola ${firstName(o.customerName)} 👋`.replace("Hola  👋", "Hola 👋"),
+    "",
+    `Aquí ves tu pedido ${o.orderNumber} y tu clave de recojo:`,
+    trackingUrl,
+    "",
+    `Sin esa clave no te entregan el paquete. No compartas este link. — ${business}`,
+  ].join("\n");
+}

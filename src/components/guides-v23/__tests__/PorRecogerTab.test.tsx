@@ -2,17 +2,20 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgencyPickupOrder } from "@/services/courierLiquidationsService";
+import { rememberTrackingToken } from "@/lib/trackingToken";
 import { mensajeRecordatorio, PorRecogerTab, porQueSigueAhi, queToca } from "../PorRecogerTab";
 
 const getAgencyPickup = jest.fn();
 const markAgencyPickup = jest.fn();
+const logWhatsapp = jest.fn();
+let duenoId = "otro";
 jest.mock("@/services/courierLiquidationsService", () => ({
   getAgencyPickup: (...a: unknown[]) => getAgencyPickup(...a),
   markAgencyPickup: (...a: unknown[]) => markAgencyPickup(...a),
-  logWhatsapp: jest.fn(),
+  logWhatsapp: (...a: unknown[]) => logWhatsapp(...a),
   liquidationErrorMessage: (_e: unknown, fallback: string) => fallback,
 }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1" } } }) }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda", userId: duenoId, stores: [{ id: "s1" }] }, user: { id: "u1" } } }) }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
@@ -30,7 +33,7 @@ const mostrar = (pedidos: AgencyPickupOrder[]) => {
   });
   render(<QueryClientProvider client={new QueryClient()}><PorRecogerTab /></QueryClientProvider>);
 };
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); duenoId = "otro"; });
 
 it("dice qué toca y por qué sigue ahí", () => {
   expect(queToca(pedido(1, { aviso: "paso_limite" })).texto).toBe("Pasó el límite: llama hoy a Shalom");
@@ -78,4 +81,27 @@ it("un pedido que figura entregado deja pedir su retorno, no darlo por perdido",
   expect(within(fila).queryByRole("button", { name: "Dejarlo perder" })).toBeNull();
   await userEvent.click(within(fila).getByRole("button", { name: "Ya pedí el retorno" }));
   await waitFor(() => expect(markAgencyPickup).toHaveBeenCalledWith("c1", { orderIds: ["o5"], accion: "retorno" }));
+});
+
+it("quien no es dueño envía la clave lista con el link, y queda anotado", async () => {
+  logWhatsapp.mockResolvedValue({ ok: true });
+  rememberTrackingToken("ORD-6", "tok");
+  jest.spyOn(window, "open").mockReturnValue(null);
+  mostrar([
+    pedido(6, { clave: { estado: "lista", label: "Lista para enviar" } }),
+    pedido(7, { clave: { estado: "debe_saldo", label: "Debe su saldo" }, debe: 10 }),
+    pedido(8, { clave: { estado: "lista", label: "Lista para enviar" }, solicitud: "clave" }),
+  ]);
+  await userEvent.click(await screen.findByRole("button", { name: "Enviar clave" }));
+  const texto = (await screen.findByRole("textbox", { name: /Mensaje para ORD-6/ })) as HTMLTextAreaElement;
+  expect(texto.value).toContain("/rastreo/ORD-6?t=tok");
+  await userEvent.click(screen.getByRole("button", { name: /Abrir WhatsApp/ }));
+  expect(logWhatsapp).toHaveBeenCalledWith("c1", { kind: "clave_recojo", guideId: "g1", orderIds: ["o6"] });
+});
+
+it("el dueño sigue como hoy en Por recoger", async () => {
+  duenoId = "u1";
+  mostrar([pedido(6, { clave: { estado: "lista", label: "Lista para enviar" } })]);
+  expect(await screen.findByText("ORD-6")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Enviar clave" })).toBeNull();
 });

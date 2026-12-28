@@ -66,7 +66,6 @@ import {
   PAYMENT_STATUS_INFO,
   payableAmount,
   paymentDirection,
-  pickupKeyMessage,
   pickupKeyReady,
   signedSoles,
   soles,
@@ -77,6 +76,7 @@ import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
+import { useMensajesClave } from "@/components/guides-v23/EnviarClave";
 import { payFreights } from "@/components/guides-v23/pickupKeys";
 import { hasShippingColumns, ShippingCostsTable } from "./ShippingCostsTable";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
@@ -174,6 +174,7 @@ export interface LiquidationModalProps {
 /** FEAT-36 v3 — Gestión de cobro de una guía (spec §11.1, 13 bloques; diseño de liqui.html). */
 export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged, canSeeCosts = false, canEditCosts = false }: LiquidationModalProps) {
   const { auth } = useAuth();
+  const { preparar, preparando } = useMensajesClave();
   const business = auth?.company?.name ?? "Tu negocio";
   const queryClient = useQueryClient();
   const downloadPdf = usePdfDownload();
@@ -280,9 +281,9 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const legacyKeys = orders.filter((o) => !hasKeyState(o) && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio"));
   const withKey = [...stateKeys, ...legacyKeys];
   const readyKeys = stateKeys.filter((o) => o.clave!.estado === "lista");
-  // La clave solo viaja al dueño de la cuenta: sin ella no hay mensaje que enviar.
-  const keyOrders = [...readyKeys.filter((o) => o.shippingKey), ...(g ? legacyKeys.filter((o) => pickupKeyReady(o, g)) : [])];
-  const readyCount = Math.max(keyOrders.length, readyKeys.length + keyOrders.length - readyKeys.filter((o) => o.shippingKey).length);
+  // La clave solo viaja al dueño de la cuenta: los demás envían el link donde el cliente la ve.
+  const keyOrders = [...readyKeys, ...(g ? legacyKeys.filter((o) => pickupKeyReady(o, g)) : [])];
+  const readyCount = keyOrders.length;
   const keyBlocked = stateKeys.filter((o) => !o.clave!.enviar);
   const keyUnpaid = legacyKeys.filter((o) => g && !pickupKeyReady(o, g)).length;
   // Fletes de Shalom que se pagan al validar el saldo y siguen sin pagar.
@@ -443,8 +444,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   };
   const reminderRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
-  const keyRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
-    list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
+  const sendKeys = async (list: LiquidationOrder[]) => {
+    const recipients = await preparar(list);
+    if (recipients.length) sendWa("clave_recojo", "Clave de recojo", recipients);
+  };
   const exportPdf = () =>
     detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
 
@@ -640,7 +643,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       title={`Clave de recojo ${keyWho}`}
                       actions={
                         keyOrders.length > 0 && (
-                          <button type="button" className={`${STRIP_BTN} bg-[#15803d]`} onClick={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients(keyOrders))}>
+                          <button type="button" className={`${STRIP_BTN} bg-[#15803d]`} disabled={preparando} onClick={() => void sendKeys(keyOrders)}>
                             {keyOrders.length === 1 ? "Enviar clave al cliente" : `Enviar clave a los ${keyOrders.length} clientes`}
                           </button>
                         )
@@ -652,7 +655,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         `${keyUnpaid === 1 ? "1 pedido con clave todavía tiene" : `${keyUnpaid} pedidos con clave todavía tienen`} saldo por pagar: su clave se envía cuando el cliente pague.`}
                       {keyBlocked.length > 0 &&
                         `${keyBlocked.length} todavía no: ${[...new Set(keyBlocked.map((o) => o.clave!.label.toLowerCase()))].join(", ")}. `}
-                      {readyKeys.some((o) => !o.shippingKey) && "Solo el dueño de la cuenta ve la clave y puede enviarla. "}
+                      {readyKeys.some((o) => !o.shippingKey) && "El cliente la ve en su link de rastreo. "}
                       {!readyCount && !keyBlocked.length && !keyUnpaid && "Las claves de esta guía ya se enviaron."}
                     </AlertStrip>
                   )}
@@ -881,7 +884,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                           })
                         }
                         onRemind={() => sendWa("recordatorio_agencia", "Recordatorio de agencia", reminderRecipients([o]))}
-                        onKey={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients([o]))}
+                        onKey={() => void sendKeys([o])}
                       />
                     ))}
                     {!tabOrders.length && <p className="py-5 text-center text-xs text-muted-foreground">Sin pedidos en esta pestaña.</p>}
@@ -1606,8 +1609,8 @@ function OrderRowView({
           <button
             type="button"
             className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`}
-            disabled={!o.clave!.enviar || !o.shippingKey}
-            title={!o.clave!.enviar ? o.clave!.label : !o.shippingKey ? "Solo el dueño de la cuenta ve la clave" : undefined}
+            disabled={!o.clave!.enviar}
+            title={!o.clave!.enviar ? o.clave!.label : !o.shippingKey ? "Envía el link donde el cliente ve su clave" : undefined}
             onClick={onKey}
           >
             🔑 Clave

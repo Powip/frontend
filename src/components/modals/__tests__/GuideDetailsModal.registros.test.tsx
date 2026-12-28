@@ -126,6 +126,15 @@ describe("GuideDetailsModal · historial de guías de Shalom (v2.3)", () => {
     await waitFor(() => expect(axios.get).toHaveBeenCalled());
   });
 
+  it("Datos de Tracking es solo lectura en Shalom y dice dónde se corrige", async () => {
+    await setup();
+    await act(async () => fireEvent.click(screen.getByText("PED-vigente")));
+    expect(screen.getByDisplayValue("22222222")).toHaveAttribute("readonly");
+    expect(screen.getByDisplayValue("TACNA")).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Guardar Tracking" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Solo lectura/)).toBeInTheDocument();
+  });
+
   it("al desplegar muestra las guías y deja corregir o eliminar la escrita a mano", async () => {
     jest.mocked(axios.patch).mockResolvedValue({ data: {} });
     jest.mocked(axios.delete).mockRejectedValue({ response: { data: { message: "Este pedido ya ingresó a Shalom." } } });
