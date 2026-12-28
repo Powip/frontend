@@ -358,7 +358,7 @@ export function ValidarPagosScreen() {
             </button>
           ))}
         </nav>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           <span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-[#6B7280]" data-testid="ia-sin-conectar">IA sin conectar</span>
           {guiasV23 && <Button size="sm" variant="outline" onClick={() => setQueCambio(true)}><Info /> Qué cambió</Button>}
           {isAdmin && <Button size="sm" variant="outline" onClick={() => setCuentasAbierto(true)} data-testid="btn-cuentas"><Landmark /> Cuentas</Button>}
