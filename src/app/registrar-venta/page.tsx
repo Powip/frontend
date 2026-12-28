@@ -143,6 +143,7 @@ import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
 import ubigeos from "@/utils/json/ubigeos.json";
+import { districtLabel } from "@/features/shipping/district-names";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
@@ -483,7 +484,7 @@ function RegistrarVentaContent() {
     const prov = dept?.provinces.find((p: any) => p.name === clientForm.province);
     return (prov?.districts || []).map((dist: any) => ({
       value: dist,
-      label: dist,
+      label: districtLabel(dist),
     }));
   }, [clientForm.department, clientForm.province]);
 

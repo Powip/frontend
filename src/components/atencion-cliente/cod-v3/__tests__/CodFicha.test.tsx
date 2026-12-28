@@ -115,6 +115,14 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { direccion: "Calle Sol 5" }, CON_LIMITE));
   });
 
+  it("«chosica» encuentra Lurigancho y se guarda con el nombre oficial", async () => {
+    const { user } = montar(ficha({ cliente: { ...ficha().cliente, departamento: "Lima", provincia: "Lima", distrito: "San Juan De Lurigancho" } }));
+    const distrito = await screen.findByLabelText("Distrito");
+    await user.click(distrito); await user.type(distrito, "chosica");
+    await user.click(screen.getByRole("option", { name: /Lurigancho/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1$/), { distrito: "Lurigancho" }, CON_LIMITE));
+  });
+
   it("busca el distrito sin importar tildes ni mayúsculas; lo que no está en la lista no se guarda", async () => {
     const { user } = montar();
     const distrito = await screen.findByLabelText("Distrito");

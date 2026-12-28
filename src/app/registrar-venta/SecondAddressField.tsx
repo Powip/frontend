@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { districtLabel } from "@/features/shipping/district-names";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import ubigeos from "@/utils/json/ubigeos.json";
 
@@ -12,7 +13,7 @@ import { type AddressForm, emptyAddressForm } from "./secondAddress";
 
 type Department = { name: string; provinces: { name: string; districts: string[] }[] };
 const departments = (ubigeos as unknown as { departments: Department[] }[])[0].departments;
-const toOptions = (names: string[]) => names.map((name) => ({ value: name, label: name }));
+const toOptions = (names: string[]) => names.map((name) => ({ value: name, label: districtLabel(name) }));
 
 interface Props {
   value: AddressForm | null;

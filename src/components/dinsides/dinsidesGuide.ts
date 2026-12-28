@@ -42,6 +42,9 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   "cercado lima": ["lima"],
   "lima cercado": ["cercado lima", "lima"],
   "callao cercado": ["callao"],
+  lurigancho: ["lurigancho chosica", "chosica"],
+  "lurigancho chosica": ["lurigancho", "chosica"],
+  chosica: ["lurigancho chosica", "lurigancho"],
 };
 
 /** «Lima» sola es la ciudad, no un distrito: no se adivina cuál es. */

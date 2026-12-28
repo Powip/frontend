@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { quotationDepartments, quotationLocation } from "@/components/quotations/quotationLocations";
+import { isChosicaName } from "@/features/shipping/district-names";
 import type { DatosCliente, FichaCod } from "@/services/codService";
 import { CodElegir } from "./CodElegir";
 
@@ -11,6 +12,8 @@ export function ubicacion(c: Pick<FichaCod["cliente"], "departamento" | "provinc
   return { departamento: lugar.department, provincia: lugar.province, distrito: lugar.district, provincias: departamento?.provinces.map((p) => p.name), distritos: provincia?.districts };
 }
 const lista = (nombres: string[] = []) => nombres.map((n) => ({ valor: n, texto: n })).sort((a, b) => a.texto.localeCompare(b.texto, "es"));
+/** «Chosica» va como detalle: se busca y se ve, pero se elige y se guarda «Lurigancho». */
+const distritos = (nombres?: string[]) => lista(nombres).map((o) => (isChosicaName(o.valor) ? { ...o, detalle: "Chosica" } : o));
 const DEPARTAMENTOS = lista(quotationDepartments.map((d) => d.name));
 
 /** Departamento, provincia y distrito, cada uno según el anterior. Se guardan juntos al elegir el distrito: el pedido nunca queda a medias. */
@@ -44,7 +47,7 @@ export function CodUbicacion({ cliente, editable, onBorrador, onGuardar }: {
         error={error("el departamento", u.departamento, !!u.provincias)} onElegir={(departamento) => empezar({ departamento, provincia: "" })} />
       <CodElegir etiqueta="Provincia" opciones={lista(u.provincias)} valor={u.provincia} texto={u.provincia} disabled={!editable} vacio={u.provincias ? undefined : "Primero elige el departamento."}
         error={error("la provincia", u.provincia, conProvincia)} onElegir={(provincia) => empezar({ departamento: u.departamento, provincia })} />
-      <CodElegir etiqueta="Distrito" opciones={lista(u.distritos)} valor={borrador ? null : u.distrito} texto={u.distrito} disabled={!editable} vacio={conProvincia ? undefined : "Primero elige la provincia."}
+      <CodElegir etiqueta="Distrito" opciones={distritos(u.distritos)} valor={borrador ? null : u.distrito} texto={u.distrito} disabled={!editable} vacio={conProvincia ? undefined : "Primero elige la provincia."}
         error={borrador && !u.distrito ? "Elige el distrito para guardar" : error("el distrito", u.distrito, !!u.distritos?.includes(u.distrito))} onElegir={(distrito) => void guardar(distrito)} />
     </>
   );
