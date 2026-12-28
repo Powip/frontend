@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import {
   adminCreateConnection,
   adminGenerateKey,
+  adminGetWebhook,
   adminListConnections,
   adminRevokeKey,
   adminSetConnectionState,
@@ -21,6 +22,7 @@ import { PartnersFicha } from "../_components/PartnersFicha";
 jest.mock("@/services/partnerConnectionsService", () => ({
   ...jest.requireActual("@/services/partnerConnectionsService"),
   adminListConnections: jest.fn(),
+  adminGetWebhook: jest.fn(),
   adminCreateConnection: jest.fn(),
   adminGenerateKey: jest.fn(),
   adminRevokeKey: jest.fn(),
@@ -40,7 +42,8 @@ const SOLO_WIZYBOT = "Solo los pedidos que cierre Wizybot";
 const TODOS = "Todos los pedidos de la tienda";
 const NOTA_TODOS =
   "Wizybot tiene que mandar el teléfono del cliente para leer un pedido, y recibe por webhook los cambios de todos los pedidos de la tienda.";
-const NOTA_SOLO_WIZYBOT = "Hoy no ve ningún pedido: falta la atribución (T4).";
+const NOTA_SOLO_WIZYBOT =
+  "Ve solo los pedidos que Wizybot marque como cerrados por él (atribución), desde que la tienda los confirma. Los cambios de estado de antes de marcarlos puede que no le lleguen por webhook.";
 const AVISO_AMPLIAR =
   "El cliente tiene que volver a autorizar la conexión con el texto nuevo. Hasta que lo haga, las claves responden 403 y Wizybot no puede leer nada.";
 const AVISO_ACHICAR =
@@ -109,7 +112,7 @@ const clavesEnLaCache = () => cadenasDeLaCache().filter((c) => c.startsWith("pwp
 
 const writeText = jest.fn();
 beforeEach(() => {
-  for (const fn of [adminListConnections, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState, adminSetReadScope]) {
+  for (const fn of [adminListConnections, adminGetWebhook, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState, adminSetReadScope]) {
     (fn as jest.Mock).mockReset();
   }
   (toast.error as jest.Mock).mockReset();
@@ -117,6 +120,8 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   (adminListConnections as jest.Mock).mockResolvedValue([]);
+  // La sección «Webhook» de cada conexión pide el suyo (T3); acá no tiene (null) y se prueba aparte.
+  (adminGetWebhook as jest.Mock).mockResolvedValue(null);
 });
 
 const seccion = async (nombre = /Wizybot · Tienda Norte/) => within(await screen.findByRole("region", { name: nombre }));
@@ -189,7 +194,7 @@ describe("sin conexiones", () => {
     expect(dialogo.queryByText(NOTA_SOLO_WIZYBOT)).not.toBeInTheDocument();
   });
 
-  it("elegir «Solo los pedidos que cierre Wizybot» avisa que hoy no ve ningún pedido", async () => {
+  it("elegir «Solo los pedidos que cierre Wizybot» explica que ve los pedidos que Wizybot marque como suyos", async () => {
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
     const dialogo = within(await screen.findByRole("dialog"));
@@ -260,6 +265,17 @@ describe("con conexiones", () => {
     const sur = await seccion(/Wizybot · Tienda Sur/);
     expect(sur.getByText(TODOS)).toBeInTheDocument();
     expect(sur.queryByText(SOLO_WIZYBOT)).not.toBeInTheDocument();
+  });
+
+  it("cada conexión trae su propia sección «Webhook»", async () => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion(), conexion({ id: "c2", storeId: "s2", storeName: "Tienda Sur", keys: [] })]);
+    montar();
+    const norte = await seccion(/Wizybot · Tienda Norte/);
+    const sur = await seccion(/Wizybot · Tienda Sur/);
+    expect(await norte.findByRole("region", { name: "Webhook de Tienda Norte" })).toBeInTheDocument();
+    expect(await sur.findByRole("region", { name: "Webhook de Tienda Sur" })).toBeInTheDocument();
+    expect(adminGetWebhook).toHaveBeenCalledWith("c1");
+    expect(adminGetWebhook).toHaveBeenCalledWith("c2");
   });
 
   it("una clave nunca usada dice «nunca»", async () => {
