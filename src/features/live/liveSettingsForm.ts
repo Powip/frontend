@@ -1,4 +1,4 @@
-import type { LiveConfig, LiveYapeConfig } from "./types";
+import type { LiveBagConfig, LiveConfig, LiveYapeConfig } from "./types";
 import { LIVE_DEFAULT_ACCENT } from "./liveAppearance";
 
 /**
@@ -23,19 +23,69 @@ export interface LiveConfigDraft {
   theme: "dark" | "light";
   color: string;
   displayName: string;
+  /** Punto 18: bolsa de clientes que acumulan pedidos (los números van como texto). */
+  bagEnabled: boolean;
+  bagPayEach: boolean;
+  bagDeposit: boolean;
+  bagDepositPct: string;
+  bagDepositFor: LiveBagConfig["depositFor"];
+  bagDays: string;
+  bagShipping: LiveBagConfig["shipping"];
+  bagSurcharge: boolean;
+  bagSurchargeFrom: string;
+  bagSurchargeAmount: string;
 }
 type DraftKey = keyof LiveConfigDraft;
+/** Mismos valores que el servidor usa cuando el negocio nunca configuró la bolsa. */
+export const LIVE_BAG_DEFAULTS: LiveBagConfig = {
+  enabled: false,
+  payEach: true,
+  deposit: true,
+  depositPct: 30,
+  depositFor: "ALL",
+  days: 7,
+  shipping: "FIRST",
+  surcharge: false,
+  surchargeFrom: 10,
+  surchargeAmount: 5,
+};
+const BAG_FIELDS = {
+  bagEnabled: "enabled",
+  bagPayEach: "payEach",
+  bagDeposit: "deposit",
+  bagDepositPct: "depositPct",
+  bagDepositFor: "depositFor",
+  bagDays: "days",
+  bagShipping: "shipping",
+  bagSurcharge: "surcharge",
+  bagSurchargeFrom: "surchargeFrom",
+  bagSurchargeAmount: "surchargeAmount",
+} as const satisfies Record<string, keyof LiveBagConfig>;
+type BagKey = keyof typeof BAG_FIELDS;
+const isBagKey = (key: string): key is BagKey => key in BAG_FIELDS;
 const APPEARANCE_KEYS = ["theme", "color", "displayName"] as const;
 type AppearanceKey = (typeof APPEARANCE_KEYS)[number];
 const isAppearance = (key: string): key is AppearanceKey =>
   (APPEARANCE_KEYS as readonly string[]).includes(key);
-export type LiveConfigErrors = Partial<Record<DraftKey, string>>;
+/** `bagMode`: error de la sección «¿Cómo pueden acumular?» (no es un campo del borrador). */
+export type LiveConfigErrors = Partial<Record<DraftKey | "bagMode", string>>;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const HTTPS = /^https:\/\/[^\s/.]+\.[^\s]+$/i;
 
 export function liveConfigDraft(config: LiveConfig): LiveConfigDraft {
+  const bag = { ...LIVE_BAG_DEFAULTS, ...config.bag };
   return {
+    bagEnabled: bag.enabled,
+    bagPayEach: bag.payEach,
+    bagDeposit: bag.deposit,
+    bagDepositPct: String(bag.depositPct),
+    bagDepositFor: bag.depositFor,
+    bagDays: String(bag.days),
+    bagShipping: bag.shipping,
+    bagSurcharge: bag.surcharge,
+    bagSurchargeFrom: String(bag.surchargeFrom),
+    bagSurchargeAmount: String(bag.surchargeAmount),
     enabled: config.enabled,
     liveUrl: config.liveUrl ?? "",
     showBackLink: config.showBackLink,
@@ -55,8 +105,15 @@ export function liveConfigDraft(config: LiveConfig): LiveConfigDraft {
 
 function draftValue(draft: LiveConfigDraft, key: DraftKey) {
   const value = draft[key];
-  if (key === "reservationMinutes" || key === "maxReservedUnits")
+  if (
+    key === "reservationMinutes" ||
+    key === "maxReservedUnits" ||
+    key === "bagDepositPct" ||
+    key === "bagDays" ||
+    key === "bagSurchargeFrom"
+  )
     return Number(value);
+  if (key === "bagSurchargeAmount") return Number(String(value).trim().replace(",", "."));
   if (key === "liveUrl" || key === "slug" || key === "displayName")
     return String(value).trim();
   if (key === "color") return String(value).trim().toLowerCase();
@@ -66,18 +123,57 @@ function draftValue(draft: LiveConfigDraft, key: DraftKey) {
 export function liveConfigChanges(
   saved: LiveConfig,
   draft: LiveConfigDraft,
-): Partial<LiveConfig> {
+): Partial<Omit<LiveConfig, "bag">> & { bag?: Partial<LiveBagConfig> } {
   const base = liveConfigDraft(saved);
   const changes: Record<string, unknown> = {};
   const appearance: Record<string, unknown> = {};
+  const bag: Record<string, unknown> = {};
   for (const key of Object.keys(draft) as DraftKey[]) {
     const next = draftValue(draft, key);
     if (next === draftValue(base, key)) continue;
     if (isAppearance(key)) appearance[key] = next;
+    else if (isBagKey(key)) bag[BAG_FIELDS[key]] = next;
     else changes[key] = next;
   }
   if (Object.keys(appearance).length) changes.appearance = appearance;
-  return changes as Partial<LiveConfig>;
+  if (Object.keys(bag).length) changes.bag = bag;
+  return changes as Partial<Omit<LiveConfig, "bag">> & { bag?: Partial<LiveBagConfig> };
+}
+
+const BAG_MIN_PCT = 10;
+const BAG_MAX_PCT = 90;
+/** Punto 18: las mismas reglas de `assertBagConfig` del servidor (solo si la bolsa queda encendida). */
+function bagErrors(
+  draft: LiveConfigDraft,
+  changed: Record<string, unknown>,
+): LiveConfigErrors {
+  const errors: LiveConfigErrors = {};
+  const bagChanged = "bag" in changed || "allowAccumulation" in changed;
+  if (!bagChanged) return errors;
+  const sent = (changed.bag ?? {}) as Record<string, unknown>;
+  const checkAll = draft.bagEnabled;
+  if (checkAll && !draft.bagPayEach && !draft.bagDeposit && !draft.allowAccumulation)
+    errors.bagMode = "Activa al menos una forma de acumular.";
+  const isInt = (raw: string) => /^\d+$/.test(raw.trim());
+  if (
+    (checkAll && draft.bagDeposit && !intIn(draft.bagDepositPct, BAG_MIN_PCT, BAG_MAX_PCT)) ||
+    ("depositPct" in sent && !isInt(draft.bagDepositPct))
+  )
+    errors.bagDepositPct = "El adelanto va de 10% a 90%.";
+  if ((checkAll && !intIn(draft.bagDays, 1, 60)) || ("days" in sent && !isInt(draft.bagDays)))
+    errors.bagDays = "Entre 1 y 60 días.";
+  const amount = Number(draft.bagSurchargeAmount.trim().replace(",", "."));
+  const amountFormat = /^\d+([.,]\d{1,2})?$/.test(draft.bagSurchargeAmount.trim()) && amount <= 9999;
+  if (checkAll && draft.bagSurcharge) {
+    if (!intIn(draft.bagSurchargeFrom, 2, 10000) || !(amount > 0) || !amountFormat)
+      errors.bagSurchargeFrom = "Escribe desde cuántas prendas (2 o más) y el monto.";
+  } else {
+    if ("surchargeFrom" in sent && !intIn(draft.bagSurchargeFrom, 0, 10000))
+      errors.bagSurchargeFrom = "Escribe desde cuántas prendas (2 o más) y el monto.";
+    if ("surchargeAmount" in sent && !amountFormat)
+      errors.bagSurchargeFrom = "Escribe desde cuántas prendas (2 o más) y el monto.";
+  }
+  return errors;
 }
 
 const intIn = (raw: string, min: number, max: number) => {
@@ -115,6 +211,7 @@ export function liveConfigErrors(
     errors.color = "Elige un color válido.";
   if ("displayName" in changed && draft.displayName.trim().length > 60)
     errors.displayName = "Hasta 60 caracteres.";
+  Object.assign(errors, bagErrors(draft, all));
   return errors;
 }
 

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { LiveBagSettings } from "./LiveBagSettings";
 import {
   LiveFieldError,
   LivePanel,
@@ -50,8 +51,8 @@ const SWITCHES: Record<SwitchKey, { title: string; text: string }> = {
     text: "Las tallas y colores agotados no aparecen en el catálogo del live.",
   },
   allowAccumulation: {
-    title: "Clientes de confianza acumulan sin vencimiento",
-    text: "Los marcas en Apartados › Separado sin pagar.",
+    title: "Separan sin pagar",
+    text: "Solo clientes de confianza (los marcas en Apartados). Pagan cuando les envías el link.",
   },
   allowReservations: {
     title: "Apartar productos",
@@ -84,7 +85,7 @@ export default function LiveConfigPanel({
   onConsole: () => void;
   canManage: boolean;
   busy: boolean;
-  onSave: (changes: Partial<LiveConfig>) => Promise<boolean>;
+  onSave: (changes: ReturnType<typeof liveConfigChanges>) => Promise<boolean>;
   /** FEAT-33 B5: sube (`File`) o quita (`null`) el logo; se llama al guardar. */
   onLogo?: (file: File | null) => Promise<boolean>;
 }) {
@@ -135,6 +136,12 @@ export default function LiveConfigPanel({
       const next = { ...current };
       delete next[key];
       if (key === "showBackLink") delete next.liveUrl;
+      if (key.startsWith("bag") || key === "allowAccumulation") delete next.bagMode;
+      if (key === "bagEnabled") {
+        delete next.bagDepositPct;
+        delete next.bagDays;
+        delete next.bagSurchargeFrom;
+      }
       return next;
     });
   };
@@ -308,10 +315,11 @@ export default function LiveConfigPanel({
             </span>
           </div>
           {toggle("hideSoldOut")}
-          {toggle("allowAccumulation")}
+          {draft.bagEnabled ? null : toggle("allowAccumulation")}
           {toggle("allowReservations")}
           {toggle("combineShipping")}
         </div>
+        <LiveBagSettings draft={draft} errors={errors} disabled={disabled} set={set} />
         <div className="grid gap-4 md:grid-cols-3">
           <div className="grid content-start gap-2 text-sm font-medium">
             <label htmlFor="live-reservation-minutes">Minutos para pagar</label>
