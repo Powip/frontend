@@ -112,7 +112,8 @@ import {
 } from "@/components/tracking/CourierStatusBadge";
 import { STATUS_LABEL as EVA_STATUS_LABEL } from "@/components/eva/EvaStatusBadge";
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
-import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
+import { orderFinancialState } from "@/utils/orderState";
 import { guardarGuiaEnFila } from "@/components/guides-v23/registros";
 import { isValidManualGuideNumber, isValidManualTrackingCode } from "@/components/shalom/ShalomManualRegisterForm";
 import { claveValida } from "@/components/guides-v23/solicitudes";
@@ -411,7 +412,11 @@ function TrackingInputCells({
         if (isKeyCol && keyPadlocked) {
           return (
             <TableCell key={key} className={`${STICKY_RIGHT_BODY} w-28 min-w-28 border-l px-2 py-2`}>
-              <ShippingKeyPadlock orderId={order.id} orderNumber={order.orderNumber} onRevealed={(k) => setRevealedKey(k)} />
+              <ClaveOEnviar
+                order={{ ...order, customerName: order.customer?.fullName ?? null, phone: order.customer?.phoneNumber ?? null }}
+                listo={orderFinancialState(order).isPaid}
+                onRevealed={(k) => setRevealedKey(k)}
+              />
             </TableCell>
           );
         }

@@ -422,8 +422,8 @@ export function DeliveryReviewView({ initialView = "pending", codes }: DeliveryR
                   </Button>
                   <p className="flex-1 basis-64 text-xs text-muted-foreground">
                     {withoutPhoto > 0 && `${withoutPhoto} sin foto: revísalas una por una. `}
-                    Al confirmar, pasan a Entregado con la fecha que marcó el repartidor. El dinero
-                    lo valida Finanzas aparte.
+                    Al confirmar, pasan a Entregado con la fecha que marcó el repartidor. Los pagos
+                    que registró el repartidor se validan antes de aprobar.
                     {rest.some((order) => order.status === "ASSIGNED") &&
                       " El repartidor todavía está en ruta."}
                   </p>

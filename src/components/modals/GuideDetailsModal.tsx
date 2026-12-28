@@ -2,7 +2,7 @@
 
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
-import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 
@@ -1437,7 +1437,7 @@ export default function GuideDetailsModal({
                   </div>
                 )}
                 {!isCourierView && deliveryLinkGuide && canSeeDeliveryModule(auth?.user?.email) && (
-                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} />
+                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} guiasV23={guiasV23} />
                 )}
               </div>
 
@@ -1973,6 +1973,11 @@ export default function GuideDetailsModal({
                               <p className="text-xs font-medium text-orange-700 mb-2 flex items-center gap-1">
                                 📦 Datos de Tracking
                               </p>
+                              {shalomV23 && (
+                                <p className="mb-2 text-[11px] text-muted-foreground">
+                                  Solo lectura. Para corregirlos usa «Ya lo registré en Shalom» o corrige la guía a mano, arriba.
+                                </p>
+                              )}
                               {keyLocked && (
                                 <div className="mb-2 flex items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
                                   <Lock className="h-3 w-3 mt-0.5 shrink-0" />
@@ -2002,6 +2007,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -2010,9 +2016,9 @@ export default function GuideDetailsModal({
                                     Clave de Envío
                                   </label>
                                   {!keyLocked && keyGate.isPadlocked(order) ? (
-                                    <ShippingKeyPadlock
-                                      orderId={order.id}
-                                      orderNumber={order.orderNumber}
+                                    <ClaveOEnviar
+                                      order={{ ...order, guideNumber: guide?.guideNumber, customerName: order.customer.fullName, phone: order.customer.phoneNumber }}
+                                      listo
                                       onRevealed={(key) => {
                                         keyGate.markRevealed(order.id, key);
                                         updateOrderTrackingField(order.id, "shippingKey", key);
@@ -2028,13 +2034,13 @@ export default function GuideDetailsModal({
                                           : "focus:border-orange-500"
                                       }`}
                                       placeholder={
-                                        keyLocked ? "Registrar nueva clave (oculta)" : "Ej: ABC123"
+                                        shalomV23 ? (keyLocked ? "Oculta" : "") : keyLocked ? "Registrar nueva clave (oculta)" : "Ej: ABC123"
                                       }
                                       value={
                                         orderTrackingFields[order.id]?.shippingKey || ""
                                       }
                                       title={
-                                        keyLocked
+                                        keyLocked && !shalomV23
                                           ? "Puedes registrar la clave; se revelará al aprobar el pago completo"
                                           : undefined
                                       }
@@ -2045,7 +2051,8 @@ export default function GuideDetailsModal({
                                           e.target.value,
                                         )
                                       }
-                                      onClick={(e) => e.stopPropagation()}
+                                      readOnly={shalomV23}
+                                    onClick={(e) => e.stopPropagation()}
                                     />
                                   </div>
                                   )}
@@ -2069,6 +2076,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -2091,6 +2099,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -2113,11 +2122,13 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
                               </div>
 
+                              {!shalomV23 && (
                               <Button
                                 size="sm"
                                 className="mt-2 w-full bg-orange-600 hover:bg-orange-700 text-xs"
@@ -2132,6 +2143,7 @@ export default function GuideDetailsModal({
                                 ) : null}
                                 Guardar Tracking
                               </Button>
+                              )}
                             </div>
 
                             {/* Prueba de Entrega por Pedido */}

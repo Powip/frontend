@@ -52,10 +52,21 @@ const CODE: Record<DeliveryRouteOrder["code"], { label: string; tone: string }> 
   void: { label: "—", tone: "bg-[#f3f5f7] text-[#3f4654]" },
 };
 
+/** La entrega sin código dice más que el código mientras el pedido sigue en ruta. */
+const RELEASE: Partial<Record<NonNullable<DeliveryRouteOrder["releaseStatus"]>, { label: string; tone: string }>> = {
+  APPROVED: { label: "Liberado", tone: "bg-[#dff7ea] text-[#17663a]" },
+  REQUESTED: { label: "Pide liberar", tone: "bg-[#fff3d6] text-[#8a5a00]" },
+};
+
 /** El código del cliente solo importa mientras el pedido está en ruta o si ya se usó. */
 export function RouteCodePill({ order }: { order: DeliveryRouteOrder }) {
+  const release =
+    order.status === "ASSIGNED" && order.code !== "used" && order.releaseStatus
+      ? RELEASE[order.releaseStatus]
+      : undefined;
   const code =
-    order.code === "used" || order.status === "ASSIGNED" ? CODE[order.code] : CODE.missing;
+    release ??
+    (order.code === "used" || order.status === "ASSIGNED" ? CODE[order.code] : CODE.missing);
   return (
     <span
       className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${code?.tone ?? CODE.missing.tone}`}

@@ -36,9 +36,11 @@ jest.mock('next/navigation', () => ({
 }));
 
 let mockOwner = true;
+let mockRole: string | undefined;
+jest.mock('@/hooks/useGuiasV23', () => ({ useGuiasV23: () => true }));
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    auth: { accessToken: 'token', user: { id: 'u-1' }, company: { stores: [], userId: mockOwner ? 'u-1' : 'u-dueno' } },
+    auth: { accessToken: 'token', user: { id: 'u-1', role: mockRole }, company: { stores: [], userId: mockOwner ? 'u-1' : 'u-dueno' } },
     hasPermission: () => false,
   }),
 }));
@@ -130,6 +132,27 @@ describe('CustomerServiceModal — visibilidad de la clave', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockOwner = true;
+    mockRole = undefined;
+  });
+
+  it.each([
+    ['Ventas', 'VENTAS', true],
+    ['otro rol', 'OPERACIONES', false],
+  ])('pedido que ya salió, %s: enviar en vez del candado', async (_n, role, envia) => {
+    mockOwner = false;
+    mockRole = role;
+    const impl = (url: string) => {
+      if (url.endsWith('/receipt')) return Promise.resolve({ data: { ...buildReceipt(0, ''), status: 'EN_ENVIO', shippingKey: null, hasShippingKey: true } });
+      if (url.endsWith('/evidence') || url.includes('/log-ventas/')) return Promise.resolve({ data: [] });
+      if (url.includes('/order-header/')) return Promise.resolve({ data: { id: 'order-1', status: 'EN_ENVIO', payments: [] } });
+      return Promise.reject(new Error('not found'));
+    };
+    axios.get.mockImplementation(impl);
+    axios.default.get.mockImplementation(impl);
+    renderModal(false);
+    expect(await screen.findByText('TRK-1')).toBeInTheDocument();
+    expect(screen.queryAllByText('Enviar clave')).toHaveLength(envia ? 1 : 0);
+    expect(screen.queryAllByText('Ver clave')).toHaveLength(envia ? 0 : 1);
   });
 
   it('no dueño, sin saldo, la API manda la clave oculta: muestra el candado y no la clave', async () => {

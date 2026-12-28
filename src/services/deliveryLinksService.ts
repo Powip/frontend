@@ -200,6 +200,8 @@ export interface DeliveryRouteOrder {
   district: string | null;
   photos: number;
   code: "ready" | "locked" | "missing" | "void" | "used";
+  /** Entrega sin código: pedida por el repartidor o ya liberada. Un ms-ventas anterior no lo manda. */
+  releaseStatus?: "NONE" | "REQUESTED" | "APPROVED" | "REJECTED";
   toCollect: number;
   collected: number;
   shortRequested: boolean;

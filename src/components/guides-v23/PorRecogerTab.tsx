@@ -16,9 +16,11 @@ import { WhatsAppMessageModal, type WhatsAppRecipient } from "@/components/liqui
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePorRecoger } from "@/hooks/useGuiasT4";
+import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import {
   type AgencyPickupAction, type AgencyPickupOrder, liquidationErrorMessage, logWhatsapp, markAgencyPickup,
 } from "@/services/courierLiquidationsService";
+import { useMensajesClave } from "./EnviarClave";
 import { Aviso, Chip, Indicadores, Pildora, type Tono } from "./piezas";
 import { plural } from "./pickupKeys";
 
@@ -89,6 +91,9 @@ export function PorRecogerTab() {
   const [confirmar, setConfirmar] = useState<{ accion: "perdido" | "recibido"; pedido: AgencyPickupOrder } | null>(null);
   const [ver, setVer] = useState<string | null>(null);
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
+  const [destinatariosClave, setDestinatariosClave] = useState<WhatsAppRecipient[] | null>(null);
+  const { preparar, preparando } = useMensajesClave();
+  const esDueno = isCompanyOwnerAuth(auth);
   const [fechaLlegada, setFechaLlegada] = useState(() => limaToday());
 
   const todos = useMemo(() => data?.pedidos ?? [], [data]);
@@ -157,6 +162,17 @@ export function PorRecogerTab() {
     const guideId = todos.find((o) => o.orderId === orderIds[0])?.guideId;
     logWhatsapp(companyId, { kind: "recordatorio_agencia", guideId, orderIds })
       .catch((error) => toast.error(liquidationErrorMessage(error, "No se pudo registrar el recordatorio.")))
+      .finally(() => void refetch());
+  };
+
+  const enviarClave = async (o: AgencyPickupOrder) => {
+    const lista = await preparar([{ ...o, province: null, olvaStatus: null, shippingKey: null }]);
+    if (lista.length) setDestinatariosClave(lista);
+  };
+  const claveEnviada = (orderIds: string[]) => {
+    const guideId = todos.find((o) => o.orderId === orderIds[0])?.guideId;
+    logWhatsapp(companyId, { kind: "clave_recojo", guideId, orderIds })
+      .catch((error) => toast.error(liquidationErrorMessage(error, "No se pudo registrar el envío de la clave.")))
       .finally(() => void refetch());
   };
 
@@ -263,6 +279,11 @@ export function PorRecogerTab() {
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     {porQueSigueAhi(o)}
+                    {!esDueno && espera && o.clave?.estado === "lista" && !o.solicitud && (
+                      <Button size="sm" variant="link" className="block h-auto px-0 pt-1 text-xs" disabled={preparando} onClick={() => void enviarClave(o)}>
+                        Enviar clave
+                      </Button>
+                    )}
                     {o.entregadoAMano && (
                       <p className="mt-1 text-xs text-[#8a3f05] dark:text-amber-300">
                         Figura como entregado, pero {o.courierName} dice que sigue en agencia.
@@ -375,6 +396,7 @@ export function PorRecogerTab() {
         </AlertDialogContent>
       </AlertDialog>
       <WhatsAppMessageModal open={!!destinatarios} title="Recordatorio de recojo" recipients={destinatarios ?? []} onClose={() => setDestinatarios(null)} onSent={recordado} />
+      <WhatsAppMessageModal open={!!destinatariosClave} title="Clave de recojo" recipients={destinatariosClave ?? []} onClose={() => setDestinatariosClave(null)} onSent={claveEnviada} />
       {ver && (
         <Suspense fallback={null}>
           <CustomerServiceModal open orderId={ver} onClose={() => setVer(null)} onOrderUpdated={() => void refetch()} hideCallManagement isOperaciones showTracking />
