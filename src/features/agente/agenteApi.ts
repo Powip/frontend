@@ -200,6 +200,11 @@ export async function quitarAgenteClave(): Promise<AgenteClaveEstado> {
   return data;
 }
 
+/** true si el modelo no puede con una conversación tan larga: lo que sirve es empezar un chat nuevo. */
+export function errorPideChatNuevo(error: unknown): boolean {
+  return axios.isAxiosError<{ code?: unknown }>(error) && error.response?.data?.code === "AGENTE_IA_LARGA";
+}
+
 /** Textos que pone el servidor o la red por su cuenta, en inglés: no le sirven al usuario. */
 const TEXTO_TECNICO =
   /^(internal server error|bad request|unauthorized|forbidden|not found|service unavailable|bad gateway|gateway timeout|request entity|payload too large|too many requests|throttler|cannot )/i;

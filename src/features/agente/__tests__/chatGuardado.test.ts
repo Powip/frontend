@@ -1,8 +1,12 @@
 import {
+  accionesPendientes,
+  chatVacio,
   claveChat,
   guardarChat,
+  hayConfirmandose,
   leerChat,
   RECARGA_VIGENTE_MS,
+  type MensajeChat,
   recargaVigente,
 } from "../conversacion";
 
@@ -38,6 +42,33 @@ describe("conversación guardada en la pestaña", () => {
     sessionStorage.setItem("y", JSON.stringify({ mensajes: "no" }));
     expect(leerChat("y")).toBeNull();
     expect(leerChat("nada")).toBeNull();
+  });
+
+  it("chat nuevo: sin mensajes, conversación, automáticos ni recarga pendiente, y lo guardado queda vacío", () => {
+    const clave = claveChat("u1", "e1");
+    guardarChat(clave, {
+      mensajes: [{ id: "1", rol: "usuario", texto: "hola" }],
+      conversacionId: "c1",
+      abierto: true,
+      automaticos: 2,
+      recargaPendienteEn: 1_000,
+    });
+    guardarChat(clave, chatVacio(true));
+    expect(leerChat(clave)).toEqual({ mensajes: [], conversacionId: undefined, abierto: true, automaticos: 0, recargaPendienteEn: undefined });
+    expect(recargaVigente(leerChat(clave), 1_500)).toBe(false);
+  });
+
+  it("encuentra las acciones que esperan confirmar y las que se están confirmando", () => {
+    const accion = (id: string) => ({ id } as NonNullable<MensajeChat["accion"]>);
+    const mensajes: MensajeChat[] = [
+      { id: "1", rol: "agente", texto: "a", accion: accion("acc-1"), estadoAccion: "pendiente" },
+      { id: "2", rol: "agente", texto: "b", accion: accion("acc-2"), estadoAccion: "confirmada" },
+      { id: "3", rol: "agente", texto: "c", accion: accion("acc-3"), estadoAccion: "cancelada" },
+      { id: "4", rol: "agente", texto: "d", accion: accion("acc-4"), estadoAccion: "pendiente" },
+    ];
+    expect(accionesPendientes(mensajes)).toEqual(["acc-1", "acc-4"]);
+    expect(hayConfirmandose(mensajes)).toBe(false);
+    expect(hayConfirmandose([...mensajes, { id: "5", rol: "agente", texto: "e", accion: accion("acc-5"), estadoAccion: "confirmando" }])).toBe(true);
   });
 
   it("solo sigue solo si la recarga es reciente", () => {
