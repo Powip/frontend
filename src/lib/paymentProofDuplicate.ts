@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import axiosAuth from "@/lib/axiosAuth";
-import { NRO_OPERACION_MIN } from "@/lib/validarPagos";
+import { nroOperacionValido } from "@/lib/validarPagos";
 
 /** Código que ms-ventas pone en el 409 cuando el Nº de operación o la captura ya se usó (Validar pagos v2.0, secciones 5 y 8; ver ms-ventas payment-proof-guard). */
 export const PAYMENT_PROOF_DUPLICATE = "PAYMENT_PROOF_DUPLICATE";
@@ -42,7 +42,8 @@ export function useOperationCheck(
   const code = operation.trim();
 
   useEffect(() => {
-    if (!paymentMethod || code.length < NRO_OPERACION_MIN) {
+    // Un código que no es válido (corto o solo ceros, como «000») no se consulta: la pantalla ya dice «Falta el Nº de operación».
+    if (!paymentMethod || !nroOperacionValido(code)) {
       setResult({ state: "idle" });
       return;
     }

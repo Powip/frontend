@@ -191,7 +191,11 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
               validate={validarArchivo}
               globalPaste
             />
-            <p className="mt-1 text-xs text-[#6B7280]">El comprobante es opcional para efectivo.</p>
+            <p className="mt-1 text-xs text-[#6B7280]" data-testid="ayuda-comprobante">
+              {perfilExento
+                ? "Tu perfil puede registrar un pago sin comprobante. Un voucher de varios pedidos sí lo necesita."
+                : "El comprobante es opcional para efectivo."}
+            </p>
           </div>
         )}
 
