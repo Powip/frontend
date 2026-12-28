@@ -158,6 +158,28 @@ describe("GuideDetailsModal · historial de guías de Shalom (v2.3)", () => {
     expect(screen.queryByText(/Trayendo de API/)).not.toBeInTheDocument();
   });
 
+  /** `vigente` lo marcó el servidor; `vencido` solo lo calcula la pantalla. */
+  const registrarLosDos = async (segunShalom: Record<string, string>) => {
+    conRegistro({ vencidoEn: ago(1), venceEn: ago(1) });
+    jest.mocked(axios.post).mockImplementation(async (_url, body) => track(segunShalom[(body as { orderNumber: string }).orderNumber]));
+    render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Registrar en Shalom (2)" }));
+  };
+
+  it("si Shalom ya borró la guía, alcanza con que el servidor la haya dado por vencida", async () => {
+    await registrarLosDos({ "11111111": "", "22222222": "" });
+    await screen.findByTestId("shalom-pro");
+    expect([...shalom.props!.guiasV23!.vencidos!]).toEqual(["vigente"]);
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("PED-vencido"));
+  });
+
+  it("si ya ingresó no se registra otra vez, aunque el servidor la haya dado por vencida", async () => {
+    await registrarLosDos({ "11111111": "origen", "22222222": "transito" });
+    await screen.findByTestId("shalom-pro");
+    expect([...shalom.props!.guiasV23!.vencidos!]).toEqual(["vencido"]);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("PED-vigente"));
+  });
+
   it("si Shalom ya movió el paquete no se da por vencido", async () => {
     conRegistro({ vencidoEn: ago(1) });
     jest.mocked(trackShalomMassive).mockResolvedValue([

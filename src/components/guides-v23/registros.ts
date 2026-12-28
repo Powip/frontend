@@ -100,6 +100,10 @@ export function useGuiaRegistros(guide: { id: string } | null): ReadonlyMap<stri
 export const registroAbierto = (registros: readonly RegistroGuia[] | undefined): RegistroGuia | undefined =>
   registros?.find((r) => r.estado === "en_proceso" || r.estado === "por_verificar");
 
+/** El servidor ya preguntó a Shalom por la guía que tiene el pedido y la dio por vencida. */
+export const vencidoEnServidor = (order: GuideOrder, registros: readonly RegistroGuia[] | undefined): boolean =>
+  !!registros?.some((r) => r.estado === "vigente" && !!r.vencidoEn && r.numeroGuia === order.externalTrackingNumber);
+
 /** Pasaron 24 horas, Shalom no lo movió y el pedido todavía no salió: lo marcó el servidor o lo dice el último estado. */
 export function registroVencido(
   guide: { courierName?: string | null; status?: string | null },
@@ -111,7 +115,7 @@ export function registroVencido(
   if (!isProviderSendableOrder(order)) return false;
   const estado = decideReRegister(snapshot, now).kind;
   if (estado === "moved") return false;
-  if (registros?.some((r) => r.estado === "vigente" && !!r.vencidoEn && r.numeroGuia === order.externalTrackingNumber)) return true;
+  if (vencidoEnServidor(order, registros)) return true;
   return canCheckReRegister(guide, order) && estado === "offer";
 }
 
@@ -134,10 +138,15 @@ export function costoSinInformar(registro: RegistroGuia | undefined): "Trayendo 
 }
 
 /**
- * Consulta a Shalom las guías vencidas justo antes de registrarlas otra vez: el servidor no lo revisa. Devuelve las que se
- * pueden registrar; las demás ya ingresaron o no se pudieron confirmar.
+ * Consulta a Shalom las guías vencidas justo antes de registrarlas otra vez. Devuelve las que se pueden registrar; las demás
+ * ya ingresaron o no se pudieron confirmar. Shalom borra las vencidas y entonces no hay estado que leer: si `enServidor` ya la
+ * dio por vencida, solo la frena un ingreso (ms-integrations la vuelve a revisar al registrar).
  */
-export async function vencidosConfirmados<T extends GuideOrder>(companyId: string, orders: readonly T[]) {
+export async function vencidosConfirmados<T extends GuideOrder>(
+  companyId: string,
+  orders: readonly T[],
+  enServidor: (order: T) => boolean = () => false,
+) {
   const estados = await mapWithLimit([...orders], 3, async (order) => {
     try {
       const { data } = await axiosAuth.post<ShalomTrackSnapshot>(`${API.integrations}/shalom/track`, {
@@ -151,10 +160,11 @@ export async function vencidosConfirmados<T extends GuideOrder>(companyId: strin
       return "unknown" as const;
     }
   });
+  const registrable = (order: T, i: number) => estados[i] === "offer" || (estados[i] !== "moved" && enServidor(order));
   return {
-    registrables: orders.filter((_, i) => estados[i] === "offer"),
+    registrables: orders.filter(registrable),
     ingresados: orders.filter((_, i) => estados[i] === "moved"),
-    sinConfirmar: orders.filter((_, i) => estados[i] !== "offer" && estados[i] !== "moved"),
+    sinConfirmar: orders.filter((order, i) => estados[i] !== "moved" && !registrable(order, i)),
   };
 }
 

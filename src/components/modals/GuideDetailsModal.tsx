@@ -109,7 +109,7 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { pendingFirst, pendingOrdersState } from "@/components/guides-v23/pendingOrders";
 import { PendingOrdersNotice } from "@/components/guides-v23/PendingOrdersNotice";
 import { GuiaRegistros, RegistroPorVerificar } from "@/components/guides-v23/GuiaRegistros";
-import { estadoGuiaShalom, horaDeVencimiento, registroAbierto, registroVencido, useGuiaRegistros, vencidosConfirmados } from "@/components/guides-v23/registros";
+import { estadoGuiaShalom, horaDeVencimiento, registroAbierto, registroVencido, useGuiaRegistros, vencidoEnServidor, vencidosConfirmados } from "@/components/guides-v23/registros";
 import { RemoveFromGuideDialog } from "@/components/guides-v23/RemoveFromGuideDialog";
 
 export interface ShippingGuide {
@@ -559,7 +559,7 @@ export default function GuideDetailsModal({
     if (expired.length > 0) {
       if (checkingVencidos) return;
       setCheckingVencidos(true);
-      const { ingresados, sinConfirmar } = await vencidosConfirmados(companyId || "", expired);
+      const { ingresados, sinConfirmar } = await vencidosConfirmados(companyId || "", expired, (o) => vencidoEnServidor(o, registros.get(o.id)));
       setCheckingVencidos(false);
       excluded = new Set([...ingresados, ...sinConfirmar].map((o) => o.id));
       const names = (orders: OrderDetail[]) => orders.map((o) => o.orderNumber).join(", ");
