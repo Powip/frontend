@@ -81,6 +81,8 @@ export const LABEL_CSS = [
   ".lbl .ft{display:flex;justify-content:space-between;font-size:.74em;font-weight:700}",
   // Nombres, direcciones, SKU, IMEI y números sin espacios se parten dentro de la etiqueta, nunca la desbordan.
   ".lbl .big,.lbl .t2,.lbl .in,.lbl .sr,.lbl .bt{overflow-wrap:anywhere}",
+  // «Tamaño del texto» del bloque (data-sz): la casilla de cantidad crece con el texto en vez de cortarlo.
+  ".lbl .b[data-sz] .q{width:auto;min-width:5mm}",
   ".a4page{background:#fff;box-sizing:border-box;padding:10mm;width:210mm;height:297mm;display:grid;gap:0}",
   ".a4page .slot{outline:.2mm dashed #000;display:flex;align-items:flex-start;justify-content:flex-start}",
 ].join("\n");

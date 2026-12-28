@@ -27,11 +27,11 @@ import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { LABEL_BLOCK_CATALOG, type LabelBlockDisplay } from "@/lib/order-labels/catalog";
 import { DEFAULT_TITLES } from "@/lib/order-labels/titles";
-import type { LabelBlock, LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
+import { BLOCK_TEXT_SCALE, type BlockTextSize, type LabelBlock, type LabelTemplate, type LabelTipo } from "@/lib/order-labels/types";
 import { isBlockVisible, isFieldVisible } from "@/lib/order-labels/visibility";
 import { cn } from "@/lib/utils";
 import { toggleRequired } from "./advancedEdits";
-import { blockHasRequired, isRequired, moveBlock, setTitle, toggleBlock, toggleField } from "./templateEdits";
+import { blockHasRequired, isRequired, moveBlock, setBlockSize, setTitle, toggleBlock, toggleField } from "./templateEdits";
 
 export interface BlocksPanelProps {
   tipo: LabelTipo;
@@ -201,6 +201,46 @@ function TitleInputs({ tipo, keys, labels, onChange }: TitleInputsProps) {
   );
 }
 
+const TEXT_SIZES: { value: BlockTextSize | null; label: string }[] = [
+  { value: null, label: "Normal" },
+  { value: "l", label: "Grande" },
+  { value: "xl", label: "Muy grande" },
+];
+
+interface TextSizeControlProps {
+  name: string;
+  value: BlockTextSize | null;
+  onPick(size: BlockTextSize | null): void;
+}
+
+/** «Tamaño del texto» del bloque: Normal (como siempre) / Grande (×1.25) / Muy grande (×1.5). Agranda todo el texto del bloque. */
+function TextSizeControl({ name, value, onPick }: TextSizeControlProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 pb-2.5 pl-[46px] pr-3">
+      <span className="text-[11.5px] font-semibold text-muted-foreground">Tamaño del texto</span>
+      <div role="radiogroup" aria-label={`Tamaño del texto de ${name}`} className="inline-flex overflow-hidden rounded-full border">
+        {TEXT_SIZES.map((opt) => {
+          const checked = opt.value === value;
+          return (
+            <button
+              key={opt.label}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              data-size={opt.value ?? "n"}
+              title={opt.value ? `Texto ×${BLOCK_TEXT_SCALE[opt.value]}` : "Tamaño de siempre"}
+              onClick={() => onPick(opt.value)}
+              className={cn("px-2.5 py-1 text-[12px]", checked ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted")}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface BlockRowViewProps {
   tipo: LabelTipo;
   template: LabelTemplate;
@@ -268,6 +308,8 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requir
           onCheckedChange={() => onChange((t) => toggleBlock(t, id))}
         />
       </div>
+
+      {visible && <TextSizeControl name={display.name} value={block.size ?? null} onPick={(size) => onChange((t) => setBlockSize(t, id, size))} />}
 
       {open && !isCustom && (
         <div id={fieldsId}>
