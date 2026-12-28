@@ -462,7 +462,10 @@ export interface LiveSellersData {
   advisors: { id: string; name: string; code: string }[];
   kpis: { sales: number; earned: number; toPay: number; pendingConfirmation: number; sellers: number };
   suggestedAgreement: LiveAgreement;
+  /** Punto 14: quién asume el descuento en las ventas de creadoras. Sin valor = SELLER (como siempre). */
+  discountBearer?: LiveDiscountBearer;
 }
+export type LiveDiscountBearer = "SELLER" | "BUSINESS";
 export interface LiveSellerSaleLine {
   id: string;
   orderId: string;

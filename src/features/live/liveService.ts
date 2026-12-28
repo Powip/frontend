@@ -269,9 +269,13 @@ export async function changeLiveSellerAccess(
       : await axiosAuth.post<{ access: import("./types").LiveSellerAccess }>(`${path}/${action}`)
   ).data;
 }
-export async function updateLiveSuggestedAgreement(storeId: string, agreement: LiveAgreement) {
+export async function updateLiveSuggestedAgreement(
+  storeId: string,
+  agreement: LiveAgreement,
+  discountBearer?: import("./types").LiveDiscountBearer,
+) {
   return (
-    await axiosAuth.put<{ suggestedAgreement: LiveAgreement }>(
+    await axiosAuth.put<{ suggestedAgreement: LiveAgreement; discountBearer?: import("./types").LiveDiscountBearer }>(
       `${sellersPath(storeId)}/suggested-agreement`,
       agreement,
     )
