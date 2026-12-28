@@ -8,13 +8,15 @@ import { Input } from "@/components/ui/input";
 import type { PagoFinanzas } from "@/services/validarPagosService";
 import { cuentaLabel, fechaLima, motivoLabel, ORIGEN_LABEL, sinComprobante, soles } from "@/lib/validarPagos";
 
-export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, puedeValidar, q, setQ, setPage, onAbrir, onRevertir, onExportar }: {
+export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, puedeValidar, q, setQ, desde, hasta, setDesde, setHasta, exportando, setPage, onAbrir, onRevertir, onExportar }: {
   tipo: "APROBADO" | "RECHAZADO"; items: PagoFinanzas[]; total: number; page: number; pageSize: number;
   isAdmin: boolean; puedeValidar: boolean; q: string; setQ: (v: string) => void; setPage: (p: number) => void;
+  desde: string; hasta: string; setDesde: (v: string) => void; setHasta: (v: string) => void; exportando: boolean;
   onAbrir: (p: PagoFinanzas) => void; onRevertir: (p: PagoFinanzas) => void; onExportar: () => void;
 }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const paginas = Math.max(1, Math.ceil(total / pageSize));
+  const fechasAlReves = !!desde && !!hasta && desde > hasta;
   const alternar = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const copiar = async () => {
     const filas = items.filter((i) => sel.has(i.id)).map((i) => [i.orderNumber, i.cliente, i.monto, i.nroOperacion ?? ""].join("\t"));
@@ -24,12 +26,26 @@ export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, pu
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid={`tabla-${tipo.toLowerCase()}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="h-9 max-w-xs" placeholder="Buscar pedido, cliente o Nº de operación" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <span className="ml-auto flex gap-2">
+        <Input className="h-9 w-full sm:max-w-xs" placeholder="Buscar pedido, cliente o Nº de operación" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <label className="flex items-center gap-1.5 text-xs text-[#6B7280]">
+          Desde
+          <Input type="date" className="h-9 w-[9.5rem]" value={desde} max={hasta || undefined} data-testid="filtro-desde" onChange={(e) => { setDesde(e.target.value); setPage(1); }} />
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-[#6B7280]">
+          Hasta
+          <Input type="date" className="h-9 w-[9.5rem]" value={hasta} min={desde || undefined} data-testid="filtro-hasta" onChange={(e) => { setHasta(e.target.value); setPage(1); }} />
+        </label>
+        {(desde || hasta) && (
+          <Button size="sm" variant="ghost" onClick={() => { setDesde(""); setHasta(""); setPage(1); }} data-testid="btn-limpiar-fechas">Limpiar fechas</Button>
+        )}
+        <span className="ml-auto flex flex-wrap gap-2">
           {tipo === "APROBADO" && <Button size="sm" variant="outline" disabled={sel.size === 0} onClick={copiar}><Copy /> Copiar seleccionados</Button>}
-          <Button size="sm" variant="outline" onClick={onExportar} data-testid="btn-exportar"><Download /> Exportar</Button>
+          <Button size="sm" variant="outline" onClick={onExportar} disabled={exportando} aria-busy={exportando} data-testid="btn-exportar">
+            <Download /> {exportando ? "Preparando…" : "Exportar"}
+          </Button>
         </span>
       </div>
+      {fechasAlReves && <p className="text-xs text-red-600" data-testid="aviso-fechas">«Desde» es posterior a «Hasta»: no hay pagos en ese rango.</p>}
       <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-white">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-gray-50 text-left text-[11px] uppercase tracking-wide text-[#6B7280]">

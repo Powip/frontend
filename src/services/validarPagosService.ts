@@ -226,6 +226,36 @@ export const validarPagosService = {
   guardarPrecuadre: async (b: { fecha: string; cuentaId: string; montoBanco: number | null }) =>
     (await axiosAuth.put(`${BASE}/precuadre`, b)).data,
   avisos: async () => (await axiosAuth.get<Avisos>(`${BASE}/avisos`)).data,
-  exportar: async (f: Partial<FiltrosLista>) =>
-    (await axiosAuth.get<Blob>(`${BASE}/pagos/export`, { params: f, responseType: "blob" })).data,
+  /** Excel con TODOS los pagos de la pestaña según búsqueda y fechas. `null` = no hay ningún pago con esos filtros (204). */
+  exportar: async (f: Pick<FiltrosLista, "estado" | "q" | "desde" | "hasta">): Promise<Blob | null> => {
+    const r = await axiosAuth.get<Blob>(`${BASE}/pagos/export.xlsx`, { params: f, responseType: "blob" });
+    return r.status === 204 ? null : r.data;
+  },
 };
+
+function leerBlob(b: Blob): Promise<string> {
+  if (typeof b.text === "function") return b.text();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result ?? ""));
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
+}
+
+/** Como `mensajeError`, pero para descargas: con `responseType: "blob"` el cuerpo del error llega como Blob y hay que leerlo. */
+export async function mensajeErrorArchivo(e: unknown, fallback: string): Promise<string> {
+  const data = (e as { response?: { data?: unknown } })?.response?.data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const texto = await leerBlob(data);
+      const m = (JSON.parse(texto) as { message?: unknown })?.message;
+      if (typeof m === "string") return m;
+      if (Array.isArray(m)) return m.join(" ");
+    } catch {
+      /* cuerpo que no es JSON: se usa el texto por defecto */
+    }
+    return fallback;
+  }
+  return mensajeError(e, fallback);
+}
