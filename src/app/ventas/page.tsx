@@ -10,7 +10,7 @@ import { formatSalesMoney } from "@/utils/salesMoney";
 import { operationalStatus, orderFinancialState } from "@/utils/orderState";
 import { shouldShowReprogramado } from "@/utils/domain/reprogramado";
 import { SaleAmounts } from "@/components/shared/SaleAmounts";
-import { deliveryLabel, saleSourceKey } from "@/utils/saleLabels";
+import { channelChipLabel, deliveryLabel, saleSourceKey } from "@/utils/saleLabels";
 import { paymentAttention, pendingApprovalSummary, type PendingApprovalSummary } from "@/utils/pendingApproval";
 import { StockStateBadge } from "@/components/orders/StockStateBadge";
 
@@ -319,21 +319,10 @@ function ReprogramadoChip({ sale }: { sale: Pick<Sale, "status" | "callStatus" |
    Mapper
 ----------------------------------------- */
 
-const CHANNEL_LABELS: Record<string, string> = {
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  FACEBOOK: "Facebook",
-  TIENDA_FISICA: "Tienda física",
-  MARKETPLACE: "Marketplace",
-  MERCADOLIBRE: "Mercado Libre",
-  WEB: "Web",
-  OTRO: "Otro",
-};
-
 /** Origen de la venta como en el mockup: icono del canal + nombre. Ventas del chat se marcan en verde. */
 function OrigenChip({ sale }: { sale: Sale }) {
   const key = (sale.salesChannel ?? "").toUpperCase();
-  const label = CHANNEL_LABELS[key] ?? (key ? key : "—");
+  const label = channelChipLabel(sale.salesChannel);
   const Icon = key === "WHATSAPP" ? MessageCircle : key === "INSTAGRAM" ? Instagram : key === "FACEBOOK" ? Facebook : MessageSquare;
   const fromChat = Boolean(sale.conversationId);
   return (

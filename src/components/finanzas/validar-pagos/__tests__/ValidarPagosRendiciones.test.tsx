@@ -5,6 +5,7 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { validarPagosService } from "@/services/validarPagosService";
 import { ValidarPagosScreen } from "../ValidarPagosScreen";
 
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), message: jest.fn() },
 }));

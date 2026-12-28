@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { LIVE_PAYMENTS_HREF } from "@/features/live/liveService";
 import {
   mensajeError,
   validarPagosService,
@@ -25,6 +27,7 @@ import {
   cuentaLabel,
   csvDownload,
   haceX,
+  pideUnidadesLive,
   ORIGEN_LABEL,
   REVISION_LABEL,
   soles,
@@ -67,6 +70,7 @@ function Kpi({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta
 
 export function ValidarPagosScreen() {
   const qc = useQueryClient();
+  const router = useRouter();
   const [pestana, setPestana] = useState<Pestana>("POR_VALIDAR");
   const [cuenta, setCuenta] = useState<string>("");
   const [chip, setChip] = useState("all");
@@ -194,16 +198,23 @@ export function ValidarPagosScreen() {
       refrescar();
       toast.success(`Aprobado ${soles(p.monto)} · ${p.orderNumber}`, {
         duration: UNDO_MS,
-        action: isAdmin
+        action: isAdmin && !p.esLive
           ? { label: "Deshacer", onClick: () => validarPagosService.revertir(p.id).then(() => { refrescar(); toast.message("Aprobación deshecha."); }).catch((e) => toast.error(mensajeError(e, "No se pudo deshacer."))) }
           : undefined,
       });
     } catch (e) {
-      toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      if (pideUnidadesLive(e)) {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR), {
+          duration: 10000,
+          action: { label: "Ir a POWIP Live", onClick: () => router.push(LIVE_PAYMENTS_HREF) },
+        });
+      } else {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      }
     } finally {
       setOcupado(false);
     }
-  }, [ocupado, isAdmin, refrescar, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ocupado, isAdmin, refrescar, items, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rechazar = async (motivo: MotivoRechazo, nota: string) => {
     if (!rechazando) return;
@@ -211,7 +222,7 @@ export function ValidarPagosScreen() {
     try {
       const sig = siguienteDe(rechazando.id);
       await validarPagosService.rechazar(rechazando.id, motivo, nota || undefined);
-      toast.success("Pago rechazado. Se avisó a la vendedora.");
+      toast.success(rechazando.esLive ? "Pago rechazado." : "Pago rechazado. Se avisó a la vendedora.");
       setRechazando(null); setSelId(sig); refrescar();
     } catch (e) {
       toast.error(mensajeError(e, "No se pudo rechazar. Intenta de nuevo."));
@@ -264,9 +275,14 @@ export function ValidarPagosScreen() {
       const r = await validarPagosService.aprobarLote(enLote.map((i) => i.id));
       setLote(false); refrescar();
       const total = r.aprobados.reduce((s, a) => s + a.monto, 0);
+      // Un pago de POWIP Live aprobado no se revierte desde aquí: el «Deshacer» solo cubre los demás.
+      const idsLive = new Set(enLote.filter((i) => i.esLive).map((i) => i.id));
+      const deshacibles = r.aprobados.filter((a) => !idsLive.has(a.id));
       toast.success(`${r.aprobados.length} pagos aprobados · ${soles(total)}`, {
         duration: UNDO_MS,
-        action: { label: "Deshacer", onClick: async () => { await Promise.allSettled(r.aprobados.map((a) => validarPagosService.revertir(a.id))); refrescar(); toast.message("Aprobación masiva deshecha."); } },
+        action: deshacibles.length > 0
+          ? { label: "Deshacer", onClick: async () => { await Promise.allSettled(deshacibles.map((a) => validarPagosService.revertir(a.id))); refrescar(); toast.message("Aprobación masiva deshecha."); } }
+          : undefined,
       });
       if (r.fallidos.length) toast.warning(`${r.fallidos.length} no se pudieron aprobar y siguen por validar.`);
     } catch (e) {

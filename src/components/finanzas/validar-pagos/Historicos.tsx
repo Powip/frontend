@@ -66,8 +66,8 @@ export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, pu
                 </td>
                 <td className="px-3 py-2 text-xs text-[#6B7280]">{fechaLima(p.validadoEn ?? p.subidoEn)}</td>
                 <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                  {tipo === "APROBADO" && isAdmin && <Button size="sm" variant="outline" onClick={() => onRevertir(p)}>Revertir</Button>}
-                  {tipo === "RECHAZADO" && puedeValidar && <Button size="sm" variant="outline" onClick={() => onRevertir(p)} data-testid="btn-volver-revisar-fila">Volver a revisar</Button>}
+                  {tipo === "APROBADO" && isAdmin && !p.esLive && <Button size="sm" variant="outline" onClick={() => onRevertir(p)}>Revertir</Button>}
+                  {tipo === "RECHAZADO" && puedeValidar && !p.esLive && <Button size="sm" variant="outline" onClick={() => onRevertir(p)} data-testid="btn-volver-revisar-fila">Volver a revisar</Button>}
                 </td>
               </tr>
             ))}

@@ -60,6 +60,32 @@ const panel = () =>
 const accessRow = async (id = "s1") => within(await screen.findByTestId(`access-${id}`));
 beforeEach(() => jest.resetAllMocks());
 
+test("the dialog says whether the server sent the email", async () => {
+  load([seller({})]);
+  (issueLiveSellerLink as jest.Mock).mockResolvedValue({
+    token: TOKEN,
+    kind: "INVITE",
+    expiresAt: "2026-12-01T10:00:00Z",
+    email: { sent: true, mode: "resend", to: "ana@example.invalid" },
+  });
+  panel();
+  fireEvent.click((await accessRow()).getByRole("button", { name: "Darle acceso" }));
+  expect(await screen.findByText(/Le enviamos un correo a .* con este enlace/)).toBeInTheDocument();
+});
+
+test("without email delivery the dialog says nothing was sent", async () => {
+  load([seller({})]);
+  (issueLiveSellerLink as jest.Mock).mockResolvedValue({
+    token: TOKEN,
+    kind: "INVITE",
+    expiresAt: "2026-12-01T10:00:00Z",
+    email: { sent: false, mode: "sin-proveedor", to: "ana@example.invalid" },
+  });
+  panel();
+  fireEvent.click((await accessRow()).getByRole("button", { name: "Darle acceso" }));
+  expect(await screen.findByText(/No se envió ningún correo/)).toBeInTheDocument();
+});
+
 test("inviting shows the one-use portal link once, ready to copy or send by WhatsApp", async () => {
   load([seller({})]);
   (issueLiveSellerLink as jest.Mock).mockResolvedValue({ token: TOKEN, kind: "INVITE", expiresAt: "2026-12-01T10:00:00Z" });

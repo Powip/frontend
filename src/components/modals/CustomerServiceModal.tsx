@@ -131,7 +131,7 @@ import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { OrderEvidenceSection } from "@/components/orders/OrderEvidenceSection";
 import { OrderWhatsAppMessages } from "@/components/whatsapp/OrderWhatsAppMessages";
-import { channelLabel, saleOriginLabel } from "@/utils/saleLabels";
+import { channelLabel, orderOriginLabel, saleOriginLabel } from "@/utils/saleLabels";
 import { historyActor, historyAuthor, isRawHistoryCode } from "@/lib/orderHistory";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
@@ -1198,7 +1198,7 @@ export default function CustomerServiceModal({
                         Vendedor: {orderHeader?.sellerName || "—"}
                       </div>
                       <div className="text-sm text-muted-foreground">
-                        Origen: {saleOriginLabel(receipt) ?? channelLabel(receipt.salesChannel)}
+                        Origen: {orderOriginLabel(receipt, orderHeader) ?? channelLabel(receipt.salesChannel)}
                         {storeName ? ` · ${storeName}` : ""}
                       </div>
                     </div>

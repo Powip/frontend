@@ -122,3 +122,8 @@ export function agruparVouchers<T extends PagoFinanzas>(items: T[]): T[] {
     })
     .map(comoVoucher);
 }
+
+/** El pedido Live lleva IMEI o serie: se aprueba desde POWIP Live, donde se elige la unidad. */
+export function pideUnidadesLive(e: unknown): boolean {
+  return (e as { response?: { data?: { code?: string } } })?.response?.data?.code === "LIVE_UNITS_REQUIRED";
+}
