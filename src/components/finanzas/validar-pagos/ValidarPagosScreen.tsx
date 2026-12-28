@@ -10,6 +10,7 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { LIVE_PAYMENTS_HREF } from "@/features/live/liveService";
 import {
   mensajeError,
+  mensajeErrorArchivo,
   validarPagosService,
   type EstadoPago,
   type MotivoRechazo,
@@ -80,6 +81,10 @@ export function ValidarPagosScreen() {
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [q, setQ] = useState("");
   const [qDeb, setQDeb] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [exportando, setExportando] = useState(false);
+  const exportandoRef = useRef(false);
   const [page, setPage] = useState(1);
   const [selId, setSelId] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -112,9 +117,11 @@ export function ValidarPagosScreen() {
     revision: pestana === "POR_VALIDAR" && chipDef.tipo === "revision" ? chipDef.v : undefined,
     origen: pestana === "POR_VALIDAR" && chipDef.tipo === "origen" ? chipDef.v : undefined,
     q: qDeb || undefined,
+    desde: pestana === "APROBADO" || pestana === "RECHAZADO" ? desde || undefined : undefined,
+    hasta: pestana === "APROBADO" || pestana === "RECHAZADO" ? hasta || undefined : undefined,
     page: pestana === "POR_VALIDAR" ? undefined : page,
     rendiciones: pestana === "POR_VALIDAR" ? conRendiciones : undefined,
-  }), [pestana, cuenta, chipDef, qDeb, page, conRendiciones]);
+  }), [pestana, cuenta, chipDef, qDeb, desde, hasta, page, conRendiciones]);
 
   const lista = useQuery({
     queryKey: ["vp-lista", filtros],
@@ -295,11 +302,18 @@ export function ValidarPagosScreen() {
     } finally { setOcupado(false); }
   };
 
+  // Baja TODOS los pagos de la pestaña que coinciden con lo que se ve (búsqueda y fechas), no solo la página.
   const exportar = async () => {
+    if (exportandoRef.current) return;
+    exportandoRef.current = true;
+    setExportando(true);
     try {
-      const blob = await validarPagosService.exportar({ estado: pestana === "RECHAZADO" ? "RECHAZADO" : "APROBADO", q: qDeb || undefined });
-      csvDownload(blob, `pagos-${pestana.toLowerCase()}.csv`);
-    } catch (e) { toast.error(mensajeError(e, "No se pudo exportar.")); }
+      const estado = pestana === "RECHAZADO" ? "RECHAZADO" : "APROBADO";
+      const archivo = await validarPagosService.exportar({ estado, q: qDeb || undefined, desde: desde || undefined, hasta: hasta || undefined });
+      if (!archivo) { toast.info("No hay pagos para exportar con estos filtros."); return; }
+      csvDownload(archivo, `pagos-${estado === "RECHAZADO" ? "rechazados" : "validados"}-${new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })}.xlsx`);
+    } catch (e) { toast.error(await mensajeErrorArchivo(e, "No se pudo exportar. Inténtalo de nuevo.")); }
+    finally { exportandoRef.current = false; setExportando(false); }
   };
 
   // Teclado: A aprueba, R rechaza, ↑↓ mueven. Se ignora al escribir o con un modal abierto.
@@ -319,7 +333,7 @@ export function ValidarPagosScreen() {
     return () => window.removeEventListener("keydown", h);
   }, [pestana, lightbox, actual, rend, items, puedeValidar, aprobar]);
 
-  const cambiarPestana = (p: Pestana) => { setPestana(p); setPage(1); setQ(""); setSelId(null); };
+  const cambiarPestana = (p: Pestana) => { setPestana(p); setPage(1); setQ(""); setDesde(""); setHasta(""); setSelId(null); };
 
   if (yo.isLoading) return <div className="p-6 text-sm text-[#6B7280]">Cargando…</div>;
   if (yo.isError) {
@@ -337,8 +351,11 @@ export function ValidarPagosScreen() {
     ...(isAdmin ? [{ k: "PRECUADRE" as Pestana, t: "Precuadre" }] : []),
   ];
 
+  // En histórico, bajo lg la pantalla crece y se desplaza: filtros, lista, paginación y ficha van uno debajo de otro.
+  const historico = pestana === "APROBADO" || pestana === "RECHAZADO";
+
   return (
-    <div className="flex h-[calc(100vh-64px)] min-h-0 flex-col gap-3 p-4" data-testid="validar-pagos">
+    <div className={`flex flex-col gap-3 p-4 ${historico ? "min-h-[calc(100vh-64px)] lg:h-[calc(100vh-64px)] lg:min-h-0" : "h-[calc(100vh-64px)] min-h-0"}`} data-testid="validar-pagos">
       <div className="flex flex-wrap items-center gap-2">
         <div>
           <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
@@ -488,7 +505,7 @@ export function ValidarPagosScreen() {
       )}
 
       {(pestana === "APROBADO" || pestana === "RECHAZADO") && (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
           <TablaHistorica
             tipo={pestana}
             items={items}
@@ -499,6 +516,11 @@ export function ValidarPagosScreen() {
             puedeValidar={puedeValidar}
             q={q}
             setQ={setQ}
+            desde={desde}
+            hasta={hasta}
+            setDesde={setDesde}
+            setHasta={setHasta}
+            exportando={exportando}
             setPage={setPage}
             onAbrir={(p) => setSelId(p.id)}
             onRevertir={revertir}
