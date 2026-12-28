@@ -1,6 +1,7 @@
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
+import { LINK_CHANNEL_PARAM } from "./liveLinks";
 import type {
   LiveAgreement,
   LiveCheckout,
@@ -277,7 +278,7 @@ export async function updateLiveSuggestedAgreement(
   return (
     await axiosAuth.put<{ suggestedAgreement: LiveAgreement; discountBearer?: import("./types").LiveDiscountBearer }>(
       `${sellersPath(storeId)}/suggested-agreement`,
-      agreement,
+      discountBearer ? { ...agreement, discountBearer } : agreement,
     )
   ).data;
 }
@@ -678,7 +679,9 @@ export function liveEntryContext() {
   const sellerCode = query.get("v") || undefined;
   // FEAT-33 A12/D2: el link de asesora o creadora (…/live?a=CÓDIGO) y el formato viejo /catalogo son POWIP Link,
   // salvo que la creadora del link esté en vivo (C5): entonces es su live, con el precio live.
-  const link = window.location.pathname.startsWith("/catalogo") || query.has("a");
+  // Punto 21: `?canal=link` lo agrega el redirect de /catalogo/{tienda} (sin código) para que el link viejo siga a precio normal.
+  const link =
+    window.location.pathname.startsWith("/catalogo") || query.has("a") || query.get(LINK_CHANNEL_PARAM) === "link";
   return {
     channel:
       link && !(creatorOnAir && (advisorCode || sellerCode)) ? ("WHATSAPP" as const) : ("LIVE" as const),
