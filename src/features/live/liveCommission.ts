@@ -65,6 +65,8 @@ export function agreementError(agreement: LiveAgreement): string {
 export function agreementExample(
   agreement: LiveAgreement,
   product: { name: string; regularPrice: number; livePrice: number } | null,
+  /** Punto 14: con «El negocio» asume el descuento, la comisión se calcula sobre el precio de tienda. */
+  bearer: "SELLER" | "BUSINESS" = "SELLER",
 ): string {
   if (agreement.type === "PER_UNIT")
     return `Gana ${soles(agreement.amount || 0)} por cada prenda, sin importar el precio.`;
@@ -76,10 +78,16 @@ export function agreementExample(
   }
   if (!product) return "";
   const live = product.livePrice;
+  const business = bearer === "BUSINESS";
+  if (agreement.type === "PERCENT" && business)
+    return `Si vende 1 ${product.name} a ${soles(live)} el negocio asume el descuento: gana ${soles(
+      (Math.max(live, product.regularPrice) * (agreement.percent || 0)) / 100,
+    )} (sobre ${soles(Math.max(live, product.regularPrice))}).`;
   if (agreement.type === "PERCENT")
     return `Si vende 1 ${product.name} a ${soles(live)} gana ${soles((live * (agreement.percent || 0)) / 100)}.`;
   const own = Math.round(product.regularPrice * (100 - (agreement.percent || 0))) / 100;
+  const atLive = business ? Math.max(live, product.regularPrice) : live;
   return `Ella tiene ${product.name} a ${soles(own)}: si lo vende a ${soles(product.regularPrice)} gana ${soles(
     Math.max(0, product.regularPrice - own),
-  )}; a precio live (${soles(live)}) gana ${soles(Math.max(0, live - own))}.`;
+  )}; a precio live (${soles(live)}) gana ${soles(Math.max(0, atLive - own))}${business ? " (el negocio asume el descuento)" : ""}.`;
 }
