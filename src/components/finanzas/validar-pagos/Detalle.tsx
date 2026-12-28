@@ -152,7 +152,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
               <Tarjeta
                 titulo="Captura repetida"
                 estado={cap}
-                texto={cap === "OK" ? "✓ Captura nueva" : cap === "ROJO" ? "✕ Esta captura ya se usó" : "– Sin captura"}
+                texto={cap === "OK" ? "✓ Captura nueva" : cap === "ROJO" ? "✕ Esta captura ya se usó" : cap === "NO_COMPARADA" ? "– No se comparó" : "– Sin captura"}
               />
             </div>
           </div>

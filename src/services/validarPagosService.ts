@@ -7,7 +7,7 @@ const BASE = `${GATEWAY.ventas}/finanzas`;
 export type EstadoPago = "POR_VALIDAR" | "APROBADO" | "RECHAZADO";
 export type MotivoRechazo = "NO_LLEGO" | "MONTO" | "REPETIDO" | "ILEGIBLE";
 export type RevisionPago = "REPETIDO" | "POR_REVISAR" | "COINCIDE";
-export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR";
+export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR" | "NO_COMPARADA";
 
 export interface CuentaTienda {
   id: string;
