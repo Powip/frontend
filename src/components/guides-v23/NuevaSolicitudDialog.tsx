@@ -26,7 +26,7 @@ import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { AgenciaOlvaField } from "./AgenciaOlvaField";
 import { DestinoVista } from "./DestinoVista";
 import { Opcion } from "./piezas";
-import { abierta, type AgenciaDe, courierDeAgencias, TIPOS, TIPOS_ORDEN } from "./solicitudes";
+import { abierta, type AgenciaDe, courierDeAgencias, pedidoCerrado, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CAPTURA_MAX = 5 * 1024 * 1024;
 
@@ -63,7 +63,7 @@ function Buscador({ onElegir }: { onElegir: (id: string) => void }) {
     retry: false,
     staleTime: 30_000,
   });
-  const pedidos = busca.length >= 3 ? (data?.data ?? []).filter((o) => o.status !== "ENTREGADO") : [];
+  const pedidos = busca.length >= 3 ? (data?.data ?? []).filter((o) => !pedidoCerrado(o)) : [];
   return (
     <>
       <DialogHeader>
@@ -216,7 +216,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
         <DialogDescription>{[ctx.orderNumber, ctx.cliente, ctx.courier].filter(Boolean).join(" · ")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2 sm:grid-cols-3">
-        {TIPOS_ORDEN.map((t) => <Opcion key={t} activa={tipo === t} titulo={TIPOS[t].titulo} nota={TIPOS[t].nota} onClick={() => setTipo(t)} />)}
+        {TIPOS_ORDEN.filter((t) => t !== "clave" || ctx.claveVigente || tipoInicial === "clave").map((t) => <Opcion key={t} activa={tipo === t} titulo={TIPOS[t].titulo} nota={TIPOS[t].nota} onClick={() => setTipo(t)} />)}
       </div>
 
       {ctx.cerrado ? (

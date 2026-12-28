@@ -125,3 +125,15 @@ it("el dueño sigue como hoy en Por recoger", async () => {
   expect(await screen.findByText("ORD-6")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Enviar clave" })).toBeNull();
 });
+
+it("al llegar un retorno pregunta si se anula o vuelve a salir", async () => {
+  markAgencyPickup.mockResolvedValue({ hechos: 1, omitidos: [] });
+  mostrar([pedido(7, { etapa: "retorno", diasRetorno: 3 })]);
+  await userEvent.click(await screen.findByRole("button", { name: "Ya lo recibí" }));
+  expect(markAgencyPickup).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole("button", { name: "Volver a enviar" }));
+  await waitFor(() => expect(markAgencyPickup).toHaveBeenCalledWith("c1", { orderIds: ["o7"], accion: "reenviar" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Ya lo recibí" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Anular el pedido" }));
+  await waitFor(() => expect(markAgencyPickup).toHaveBeenLastCalledWith("c1", { orderIds: ["o7"], accion: "recibido" }));
+});

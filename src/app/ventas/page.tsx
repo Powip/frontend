@@ -210,6 +210,8 @@ export interface Sale extends UnitAssignmentState {
   orderNumber: string;
   /** FEAT-43: con guía o registro en un courier; y el texto escrito donde falta elegir la agencia. */
   yaSalio?: boolean;
+  /** FEAT-43: ya no admite pedir un cambio (anulado o entregado de verdad). */
+  cerrado?: boolean;
   faltaAgencia?: string | null;
   externalOrderNumber?: string | null;
   /** FEAT-24 H12: pedido de cambio («Cambio de ORD-xxxx»). */
@@ -423,6 +425,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     shopifyCancelReason: order.shopifyCancelReason ?? null,
     externalId: order.externalId ?? null,
     yaSalio: yaSalio(order),
+    cerrado: pedidoCerrado({ status: operationalStatus(order.status), shalomStatus: order.shalomStatus, olvaStatus: order.olvaStatus }),
     faltaAgencia: faltaElegirAgencia(order),
     aliclikDispatchStatus: order.aliclikDispatchStatus ?? null,
     aliclikSyncedAt: order.aliclikSyncedAt ?? null,
@@ -1812,7 +1815,7 @@ Estado: ${sale.status}
                         <WhatsAppIcon className="h-4 w-4" />
                         <WhatsAppLastNoticeIndicator notice={sale.waLastNotice} orderId={sale.id} />
                       </Button>
-                      {v23 && !pedidoCerrado(sale) && (
+                      {v23 && !sale.cerrado && (
                         <Button
                           size="icon"
                           className="bg-[#3f2aa5] text-white hover:bg-[#34228a]"
@@ -2658,10 +2661,10 @@ Estado: ${sale.status}
                     {v23 && (
                       <Button
                         className="w-full sm:w-auto"
-                        disabled={!unicoMarcado || pedidoCerrado(unicoMarcado)}
+                        disabled={!unicoMarcado || unicoMarcado.cerrado}
                         title={
                           selectedTodasIds.size > 1 ? "Para pedir un cambio, marca un solo pedido."
-                          : unicoMarcado && pedidoCerrado(unicoMarcado) ? "Ese pedido ya está cerrado."
+                          : unicoMarcado?.cerrado ? "Ese pedido ya está cerrado."
                           : unicoMarcado ? undefined
                           : "Marca un pedido para pedir un cambio de destino, segundo contacto o clave."
                         }

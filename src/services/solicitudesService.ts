@@ -113,7 +113,8 @@ export const crearSolicitud = async (cuerpo: NuevaSolicitud) =>
   (await axiosAuth.post<{ id: string; estado: EstadoSolicitud }>(RUTA, cuerpo)).data;
 export const resolverSolicitud = async (
   id: string,
-  cuerpo: { accion: AccionSolicitud; clave?: string; costo?: number; respuesta?: string },
+  /** `reenviar`, solo con «recibido»: true vuelve a salir, false se anula. */
+  cuerpo: { accion: AccionSolicitud; clave?: string; costo?: number; respuesta?: string; reenviar?: boolean },
 ) => (await axiosAuth.patch(`${RUTA}/${encodeURIComponent(id)}`, cuerpo)).data;
 export const getSolicitudContexto = async (orderId: string, signal?: AbortSignal) =>
   (await axiosAuth.get<SolicitudContexto>(`${pedido(orderId)}/solicitud-contexto`, { signal })).data;
