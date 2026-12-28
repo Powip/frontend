@@ -72,7 +72,7 @@ import PaymentVerificationModal from "./PaymentVerificationModal";
 import ShalomShippingLabelsModal from "./ShalomShippingLabelsModal";
 import SendToShalomModal from "@/components/shalom/SendToShalomModal";
 import ShalomReRegisterButton, { useShalomReRegisterSnapshots } from "@/components/shalom/ShalomReRegisterButton";
-import { canCheckReRegister } from "@/components/shalom/shalomReRegister";
+import { canCheckReRegister, decideReRegister } from "@/components/shalom/shalomReRegister";
 import SendToAliclikGuideModal from "@/components/aliclik/SendToAliclikGuideModal";
 import SendToEvaGuideModal from "@/components/eva/SendToEvaGuideModal";
 import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
@@ -109,7 +109,7 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { pendingFirst, pendingOrdersState } from "@/components/guides-v23/pendingOrders";
 import { PendingOrdersNotice } from "@/components/guides-v23/PendingOrdersNotice";
 import { GuiaRegistros, RegistroPorVerificar } from "@/components/guides-v23/GuiaRegistros";
-import { estadoGuiaShalom, registroAbierto, registroVencido, useGuiaRegistros, vencidosConfirmados } from "@/components/guides-v23/registros";
+import { estadoGuiaShalom, horaDeVencimiento, registroAbierto, registroVencido, useGuiaRegistros, vencidosConfirmados } from "@/components/guides-v23/registros";
 import { RemoveFromGuideDialog } from "@/components/guides-v23/RemoveFromGuideDialog";
 
 export interface ShippingGuide {
@@ -419,11 +419,11 @@ export default function GuideDetailsModal({
       new Set(
         shalomV23 && guide
           ? ordersDetails
-              .filter((o) => !abiertos.has(o.id) && registroVencido(guide, o, shalomSnapshots[o.externalTrackingNumber ?? ""], Date.now()))
+              .filter((o) => !abiertos.has(o.id) && registroVencido(guide, o, shalomSnapshots[o.externalTrackingNumber ?? ""], Date.now(), registros.get(o.id)))
               .map((o) => o.id)
           : [],
       ),
-    [shalomV23, guide, ordersDetails, abiertos, shalomSnapshots],
+    [shalomV23, guide, ordersDetails, abiertos, shalomSnapshots, registros],
   );
   // Los confirmados al abrir Shalom Pro: una recarga de la guía en medio del envío no los cambia.
   const [shalomVencidos, setShalomVencidos] = useState<Set<string>>(new Set());
@@ -1629,6 +1629,11 @@ export default function GuideDetailsModal({
                     const financial = order.totals ? receiptFinancialState({ totals: order.totals, payments: order.payments }) : orderFinancialState(order);
                     const { totalPaid: paid, pendingAmount: pending } = financial;
                     const keyLocked = !financial.isPaid;
+                    const estadoShalom = decideReRegister(shalomSnapshots[order.externalTrackingNumber ?? ""], Date.now()).kind;
+                    const vence =
+                      shalomV23 && !vencidos.has(order.id) && estadoShalom !== "moved"
+                        ? horaDeVencimiento(registros.get(order.id)?.find((r) => r.estado === "vigente"), order, Date.now())
+                        : null;
 
                     return (
                       <div key={`${order.id}-${idx}`} className="bg-background">
@@ -1858,7 +1863,9 @@ export default function GuideDetailsModal({
                                   </Button>
                                 )}
                               {/* Guía de Shalom sin movimiento tras 24 h: crear otra para el mismo pedido */}
-                              {guide && !abiertos.has(order.id) && canCheckReRegister(guide, order) && (
+                              {guide && !abiertos.has(order.id) && canCheckReRegister(guide, order) &&
+                                // Vencido según el servidor, sin que lo diga el último estado: se registra desde el aviso de arriba.
+                                !(vencidos.has(order.id) && estadoShalom !== "offer") && (
                                 <div onClick={(e) => e.stopPropagation()}>
                                   <ShalomReRegisterButton
                                     key={order.externalTrackingNumber}
@@ -1904,7 +1911,7 @@ export default function GuideDetailsModal({
                         {shalomV23 && order.externalTrackingNumber && !abiertos.has(order.id) && (
                           <p className="px-3 pb-2 pl-14 text-[13px] text-muted-foreground">
                             Guía Shalom {order.externalTrackingNumber}
-                            {vencidos.has(order.id) && ". Pasaron 24 horas y Shalom eliminó este registro. Regístralo de nuevo."}
+                            {vencidos.has(order.id) ? ". Pasaron 24 horas y Shalom eliminó este registro. Regístralo de nuevo." : vence && `. Vence ${vence}, si no ingresa antes`}
                           </p>
                         )}
                         {shalomV23 && guide && registroAbierto(registros.get(order.id))?.estado === "por_verificar" && (
@@ -1964,6 +1971,8 @@ export default function GuideDetailsModal({
                                 guideId={guide.id}
                                 order={order}
                                 registros={registros.get(order.id) ?? []}
+                                vencido={vencidos.has(order.id)}
+                                vence={vence}
                                 onChanged={refreshAfterGuideChange}
                               />
                             )}

@@ -46,6 +46,9 @@ import {
 } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
+import { REGISTRO_VENCIDO } from "@/components/guides-v23/registros";
+import { sinGuiaVencida, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { OrderHeader } from "@/interfaces/IOrder";
@@ -256,13 +259,21 @@ export default function ShalomOrderTrackingView() {
   // abajo no reciba una referencia nueva en cada render — si no, el rastreo en
   // vivo de Shalom se dispararía otra vez con cualquier estado no relacionado
   // (hover, edición de clave, etc.), no solo al cambiar de página o filtro.
-  const pagedOrders = useMemo(
+  const pageItems = useMemo(
     () =>
       filteredOrders.slice(
         (page - 1) * ITEMS_PER_PAGE,
         page * ITEMS_PER_PAGE,
       ),
     [filteredOrders, page],
+  );
+  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido.
+  const guiasV23 = useGuiasV23();
+  const pageOrders = useMemo(() => pageItems.map(({ order }) => order), [pageItems]);
+  const registros = useRegistrosRastreo(pageOrders, guideQuery.guides, guiasV23);
+  const pagedOrders = useMemo(
+    () => pageItems.map((item) => ({ ...item, order: sinGuiaVencida(item.order, registros.get(item.order.id)) })),
+    [pageItems, registros],
   );
 
   // Estado en vivo de Shalom SOLO sobre la página visible (máx. ITEMS_PER_PAGE
@@ -794,6 +805,18 @@ export default function ShalomOrderTrackingView() {
                       </TableCell>
                       <TableCell className="text-center">
                         {(() => {
+                          if (registros.get(order.id)?.vencidoEn) {
+                            return (
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] ${REGISTRO_VENCIDO.clase}`}
+                                title="Pasaron 24 horas y Shalom eliminó este registro. Registra una guía nueva."
+                              >
+                                {REGISTRO_VENCIDO.texto}
+                              </Badge>
+                            );
+                          }
+
                           const liveLabel = liveStatuses[order.id];
 
                           if (liveLabel) {

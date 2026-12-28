@@ -3,6 +3,7 @@ import { API } from "@/lib/api";
 import axiosAuth from "@/lib/axiosAuth";
 import { mapWithLimit } from "@/lib/mapWithLimit";
 import { isProviderSendableOrder } from "@/app/operaciones/guias/_components/guideProviderPending";
+import { formatLimaDate, formatLimaTime } from "@/features/whatsapp/utils/lima-time.util";
 import { canCheckReRegister, decideReRegister, type ShalomTrackSnapshot } from "@/components/shalom/shalomReRegister";
 
 /** FEAT-43 T1c — una guía de Shalom de un pedido (`couriers.registros_courier`). */
@@ -18,6 +19,14 @@ export interface RegistroGuia {
   costoEnvio: string | null;
   errorMensaje: string | null;
   creadoEn: string;
+  /** Fecha de registro en Shalom + 24 h. */
+  venceEn?: string | null;
+  // FEAT-43 C2: faltan si responde un ms-courier anterior.
+  /** El servidor confirmó que venció sin ingresar: sigue `vigente`, pero solo queda registrar otra guía. */
+  vencidoEn?: string | null;
+  ingresoEn?: string | null;
+  costoFuente?: "api_guia" | null;
+  consultaShalom?: "encontrada" | "no_encontrada" | "pendiente";
 }
 
 export interface DatosGuiaManual {
@@ -91,14 +100,37 @@ export function useGuiaRegistros(guide: { id: string } | null): ReadonlyMap<stri
 export const registroAbierto = (registros: readonly RegistroGuia[] | undefined): RegistroGuia | undefined =>
   registros?.find((r) => r.estado === "en_proceso" || r.estado === "por_verificar");
 
-/** Pasaron 24 horas, Shalom no lo movió y el pedido todavía no salió: hay que registrarlo de nuevo. */
+/** Pasaron 24 horas, Shalom no lo movió y el pedido todavía no salió: lo marcó el servidor o lo dice el último estado. */
 export function registroVencido(
   guide: { courierName?: string | null; status?: string | null },
   order: GuideOrder,
   snapshot: ShalomTrackSnapshot | null | undefined,
   now: number,
+  registros?: readonly RegistroGuia[],
 ): boolean {
-  return canCheckReRegister(guide, order) && isProviderSendableOrder(order) && decideReRegister(snapshot, now).kind === "offer";
+  if (!isProviderSendableOrder(order)) return false;
+  const estado = decideReRegister(snapshot, now).kind;
+  if (estado === "moved") return false;
+  if (registros?.some((r) => r.estado === "vigente" && !!r.vencidoEn && r.numeroGuia === order.externalTrackingNumber)) return true;
+  return canCheckReRegister(guide, order) && estado === "offer";
+}
+
+/** «29/12 14:30», hora de Lima, si la guía vigente todavía no ingresó ni venció. */
+export function horaDeVencimiento(
+  registro: RegistroGuia | undefined,
+  order: { shalomStatus?: string | null },
+  now: number,
+): string | null {
+  if (registro?.estado !== "vigente" || registro.vencidoEn || registro.ingresoEn !== null || !registro.venceEn) return null;
+  if (order.shalomStatus && !["PENDIENTE", "EXITOSO"].includes(order.shalomStatus)) return null;
+  if (!(Date.parse(registro.venceEn) > now)) return null;
+  return `${formatLimaDate(registro.venceEn).slice(0, 5)} ${formatLimaTime(registro.venceEn)}`;
+}
+
+/** Qué pasa con el costo que todavía no llegó. `null`: ya está, la guía no sirve o el servidor no lo informa. */
+export function costoSinInformar(registro: RegistroGuia | undefined): "Trayendo de API" | "No encontrada en Shalom" | null {
+  if (registro?.estado !== "vigente" || registro.vencidoEn || registro.costoEnvio || !registro.consultaShalom) return null;
+  return registro.consultaShalom === "no_encontrada" ? "No encontrada en Shalom" : "Trayendo de API";
 }
 
 /**
@@ -132,6 +164,8 @@ const NARANJA = "border-[#f1bf8e] bg-[#fff0e0] text-[#9a3f05] dark:border-orange
 const VERDE = "border-[#a9dcbd] bg-[#eaf7ef] text-[#17663a] dark:border-green-800 dark:bg-green-950/40 dark:text-green-300";
 const AZUL = "border-[#b7cff5] bg-[#eff5ff] text-[#1f4fc7] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300";
 
+export const REGISTRO_VENCIDO = { texto: "Registro vencido", clase: NARANJA };
+
 /** Estado de la guía de Shalom del pedido, con los textos y colores de la versión 2.3. */
 export function estadoGuiaShalom(
   order: GuideOrder,
@@ -139,7 +173,7 @@ export function estadoGuiaShalom(
   vencido: boolean,
 ): { texto: string; clase: string } {
   if (abierto) return abierto.estado === "en_proceso" ? { texto: "Registrando", clase: AZUL } : { texto: "Por verificar", clase: NARANJA };
-  if (vencido) return { texto: "Registro vencido", clase: NARANJA };
+  if (vencido) return REGISTRO_VENCIDO;
   const estado = order.shalomStatus;
   if (estado === "FALLIDO") return { texto: "Falló registro", clase: ROJO };
   if (!estado) return order.externalTrackingNumber ? { texto: "REGISTRADO", clase: VERDE } : { texto: "Sin enviar", clase: GRIS };
