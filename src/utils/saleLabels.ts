@@ -19,6 +19,24 @@ export function saleOriginLabel(order: OriginInput): string | null {
   return null;
 }
 
+/**
+ * Origen en el detalle del pedido. /receipt devuelve closingChannel pero no externalSource, así que la fuente sale del
+ * encabezado del pedido; si ninguno la trae, el canal de cierre POWIP_LIVE/POWIP_LINK basta (igual que isLiveSale).
+ */
+export function orderOriginLabel(
+  receipt: OriginInput,
+  header?: { externalSource?: string | null } | null,
+): string | null {
+  const byOrder = saleOriginLabel({
+    externalSource: receipt.externalSource ?? header?.externalSource,
+    closingChannel: receipt.closingChannel,
+  });
+  if (byOrder) return byOrder;
+  if (receipt.closingChannel === "POWIP_LIVE") return "POWIP Live";
+  if (receipt.closingChannel === "POWIP_LINK") return "POWIP Link";
+  return null;
+}
+
 /** «TIKTOK_LIVE» → «TIKTOK LIVE». */
 export function channelLabel(value?: string | null): string {
   const text = (value ?? "").trim();
