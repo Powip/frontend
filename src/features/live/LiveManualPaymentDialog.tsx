@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import { createLivePolling, type LivePollingController } from "./livePolling";
-import { bagDepositLine, bagPayNow } from "./liveBag";
+import { bagDate, bagDepositLine, bagPayNow } from "./liveBag";
 import { isLiveReadDenied } from "./liveService";
 import LivePayFrame, {
   COURIER_NAMES,
@@ -175,6 +175,7 @@ export default function LiveManualPaymentDialog({
       : combined
         ? "Envío ya pagado hoy"
         : `Envío ${liveMoney(snapshot?.quote?.shipping || 0)}${carrier}`;
+  const bagInfo = snapshot?.quote?.bag || null;
   const depositLine = snapshot?.quote ? bagDepositLine(snapshot.quote, liveMoney) : null;
   const firstName = snapshot?.customer?.name?.trim().split(/\s+/)[0] || "";
   const trackingUrl =
@@ -230,6 +231,22 @@ export default function LiveManualPaymentDialog({
                 <dd className="font-bold">{units}</dd>
               </div>
             ) : null}
+            {bagInfo ? (
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--b-mut)]">Tu bolsa se envía</dt>
+                <dd data-testid="done-bag-date" className="font-bold">
+                  {bagDate(bagInfo.expiresAt)}
+                </dd>
+              </div>
+            ) : null}
+            {bagInfo && bagInfo.balance > 0 ? (
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--b-mut)]">Falta pagar antes del envío</dt>
+                <dd data-testid="done-bag-balance" className="font-bold">
+                  {liveMoney(bagInfo.balance)}
+                </dd>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-3">
               <dt className="text-[var(--b-mut)]">Estado</dt>
               <dd className="rounded-full bg-[var(--b-warn-bg)] px-2.5 py-1 text-xs font-bold text-[var(--b-warn)]">
@@ -242,10 +259,15 @@ export default function LiveManualPaymentDialog({
           </button>
           {trackingUrl ? (
             <a href={trackingUrl} className={payLink}>
-              Ver mi pedido
+              {bagInfo ? "Ver mi bolsa" : "Ver mi pedido"}
             </a>
           ) : null}
-          {combineShipping ? (
+          {bagInfo ? (
+            <p data-testid="done-bag-return" className={payTiny}>
+              Puedes volver otro día con tu mismo WhatsApp: lo nuevo se suma a tu bolsa.
+            </p>
+          ) : null}
+          {combineShipping && !bagInfo ? (
             <p className={payTiny}>Si vuelves a comprar hoy, se suma al mismo envío.</p>
           ) : null}
         </div>

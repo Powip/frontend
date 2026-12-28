@@ -65,6 +65,40 @@ test("una compra con adelanto pide por Yape solo el adelanto y dice cuánto falt
   expect(screen.getByText("Envío: lo pagas al cerrar tu bolsa")).toBeInTheDocument();
 });
 
+const proof = (quote: Partial<LiveQuote>) => ({
+  ...snapshot(quote),
+  status: "PENDING",
+  buyerStatus: "UNDER_REVIEW",
+  manualPayment: { ...manual, status: "UNDER_REVIEW" as const },
+});
+const depositBag = {
+  orderNumber: "LIVE-0042",
+  units: 1,
+  expiresAt: "2027-01-02T15:00:00Z",
+  pendingShipping: 0,
+  surcharge: 0,
+  canDeposit: true,
+  depositPct: 30,
+  deposit: 30,
+  payMode: "DEPOSIT" as const,
+  payNow: 30,
+  balance: 70,
+};
+test("al mandar el comprobante de una compra con bolsa dice cuándo se envía y cuánto falta", async () => {
+  show(proof({ bag: depositBag }) as LiveCheckoutSnapshot);
+  expect(await screen.findByTestId("done-bag-date")).toHaveTextContent("2 ene");
+  expect(screen.getByTestId("done-bag-balance")).toHaveTextContent("70.00");
+  expect(screen.getByRole("link", { name: "Ver mi bolsa" })).toBeInTheDocument();
+  expect(screen.getByTestId("done-bag-return")).toHaveTextContent("lo nuevo se suma a tu bolsa");
+});
+
+test("sin bolsa la pantalla final sigue igual: Ver mi pedido", async () => {
+  show(proof({}) as LiveCheckoutSnapshot);
+  expect(await screen.findByRole("link", { name: "Ver mi pedido" })).toBeInTheDocument();
+  expect(screen.queryByTestId("done-bag-date")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("done-bag-return")).not.toBeInTheDocument();
+});
+
 test("el cobro del saldo de la bolsa pide lo que falta, sin productos ni envío", async () => {
   show(snapshot({ items: [], subtotal: 70, total: 70 }));
   expect(await screen.findByText("Lo que falta de tu bolsa")).toBeInTheDocument();
