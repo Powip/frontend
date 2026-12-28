@@ -351,8 +351,11 @@ export function ValidarPagosScreen() {
     ...(isAdmin ? [{ k: "PRECUADRE" as Pestana, t: "Precuadre" }] : []),
   ];
 
+  // En histórico, bajo lg la pantalla crece y se desplaza: filtros, lista, paginación y ficha van uno debajo de otro.
+  const historico = pestana === "APROBADO" || pestana === "RECHAZADO";
+
   return (
-    <div className="flex h-[calc(100vh-64px)] min-h-0 flex-col gap-3 p-4" data-testid="validar-pagos">
+    <div className={`flex flex-col gap-3 p-4 ${historico ? "min-h-[calc(100vh-64px)] lg:h-[calc(100vh-64px)] lg:min-h-0" : "h-[calc(100vh-64px)] min-h-0"}`} data-testid="validar-pagos">
       <div className="flex flex-wrap items-center gap-2">
         <div>
           <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
@@ -502,7 +505,7 @@ export function ValidarPagosScreen() {
       )}
 
       {(pestana === "APROBADO" || pestana === "RECHAZADO") && (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
           <TablaHistorica
             tipo={pestana}
             items={items}

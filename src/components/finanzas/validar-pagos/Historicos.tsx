@@ -24,16 +24,16 @@ export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, pu
     toast.success(`${filas.length} copiados.`);
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid={`tabla-${tipo.toLowerCase()}`}>
+    <div className="flex min-h-0 flex-col gap-2 lg:flex-1" data-testid={`tabla-${tipo.toLowerCase()}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="h-9 w-full sm:max-w-xs" placeholder="Buscar pedido, cliente o Nº de operación" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <label className="flex items-center gap-1.5 text-xs text-[#6B7280]">
           Desde
-          <Input type="date" className="h-9 w-[9.5rem]" value={desde} max={hasta || undefined} data-testid="filtro-desde" onChange={(e) => { setDesde(e.target.value); setPage(1); }} />
+          <Input type="date" className="h-9 w-[10.5rem]" value={desde} max={hasta || undefined} data-testid="filtro-desde" onChange={(e) => { setDesde(e.target.value); setPage(1); }} />
         </label>
         <label className="flex items-center gap-1.5 text-xs text-[#6B7280]">
           Hasta
-          <Input type="date" className="h-9 w-[9.5rem]" value={hasta} min={desde || undefined} data-testid="filtro-hasta" onChange={(e) => { setHasta(e.target.value); setPage(1); }} />
+          <Input type="date" className="h-9 w-[10.5rem]" value={hasta} min={desde || undefined} data-testid="filtro-hasta" onChange={(e) => { setHasta(e.target.value); setPage(1); }} />
         </label>
         {(desde || hasta) && (
           <Button size="sm" variant="ghost" onClick={() => { setDesde(""); setHasta(""); setPage(1); }} data-testid="btn-limpiar-fechas">Limpiar fechas</Button>
@@ -46,7 +46,7 @@ export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, pu
         </span>
       </div>
       {fechasAlReves && <p className="text-xs text-red-600" data-testid="aviso-fechas">«Desde» es posterior a «Hasta»: no hay pagos en ese rango.</p>}
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-white">
+      <div className="max-h-[60vh] min-h-0 overflow-auto rounded-xl border bg-white lg:max-h-none lg:flex-1">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-gray-50 text-left text-[11px] uppercase tracking-wide text-[#6B7280]">
             <tr>

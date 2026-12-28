@@ -144,6 +144,17 @@ describe("Validar pagos › Exportar todos los pagos", () => {
 });
 
 describe("mensajeErrorArchivo", () => {
+  it("en Validados y Rechazados la pantalla crece y se desplaza en móvil (lista, paginación y ficha no se tapan); en escritorio conserva el alto fijo", async () => {
+    await abrir("validados");
+    const raiz = screen.getByTestId("validar-pagos");
+    expect(raiz.className).toContain("min-h-[calc(100vh-64px)]");
+    expect(raiz.className).toContain("lg:h-[calc(100vh-64px)]");
+    expect(screen.getByTestId("tabla-aprobado").className).toContain("lg:flex-1");
+    fireEvent.click(screen.getByTestId("tab-rechazado"));
+    await screen.findByTestId("tabla-rechazado");
+    expect(screen.getByTestId("validar-pagos").className).toContain("lg:h-[calc(100vh-64px)]");
+  });
+
   it("lee el mensaje de un error que llegó como Blob", async () => {
     expect(await mensajeErrorArchivo({ response: { data: new Blob([JSON.stringify({ message: "Acota las fechas." })]) } }, "x")).toBe("Acota las fechas.");
   });
