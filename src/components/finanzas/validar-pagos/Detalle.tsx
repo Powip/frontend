@@ -215,7 +215,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <span className="mr-auto hidden text-[11px] text-[#6B7280] 2xl:block">
               <kbd className="rounded border px-1">A</kbd> aprobar · <kbd className="rounded border px-1">R</kbd> rechazar · <kbd className="rounded border px-1">↑</kbd><kbd className="rounded border px-1">↓</kbd> moverse
             </span>
-            {!p.repetido && !p.voucher && (
+            {!p.repetido && !p.voucher && !p.esLive && (
               <Button variant="outline" size="sm" onClick={onCorregir} disabled={ocupado} data-testid="btn-corregir"><Pencil /> Corregir monto</Button>
             )}
             <Button variant="destructive" size="sm" onClick={onRechazar} disabled={ocupado} data-testid="btn-rechazar">
@@ -227,10 +227,10 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
           </>
         )}
         {pendiente && !puedeValidar && <p className="text-xs text-[#6B7280]">No tienes permiso para esta acción.</p>}
-        {p.estado === "APROBADO" && isAdmin && (
+        {p.estado === "APROBADO" && isAdmin && !p.esLive && (
           <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-revertir">{p.voucher ? "Revertir voucher a por validar" : "Revertir a por validar"}</Button>
         )}
-        {p.estado === "RECHAZADO" && puedeValidar && (
+        {p.estado === "RECHAZADO" && puedeValidar && !p.esLive && (
           <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-volver-revisar">Volver a revisar</Button>
         )}
       </div>

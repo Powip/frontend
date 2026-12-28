@@ -56,6 +56,8 @@ export interface PagoFinanzas {
   enLote: boolean;
   revision: RevisionPago;
   repetido: boolean;
+  /** Pago creado por POWIP Live: no se revierte ni se le corrige el monto desde aquí. */
+  esLive?: boolean;
   chequeos: { monto: Chequeo; fecha: Chequeo; destino: Chequeo; autenticidad: Chequeo; nroOperacion: Chequeo; captura: Chequeo };
   pedido: { total: number; pagadoValidado: number; saldoSiApruebas: number; estado: string | null };
   apruebaEnLote: boolean;
