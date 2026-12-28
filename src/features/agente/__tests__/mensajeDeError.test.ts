@@ -1,6 +1,6 @@
 import { AxiosError, type AxiosResponse } from "axios";
 import axiosAuth from "@/lib/axiosAuth";
-import { ESPERA_MAXIMA_MS, enviarMensaje, mensajeDeError } from "../agenteApi";
+import { ESPERA_MAXIMA_MS, enviarMensaje, errorPideChatNuevo, mensajeDeError } from "../agenteApi";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { post: jest.fn() } }));
 
@@ -26,6 +26,17 @@ describe("mensajeDeError", () => {
   it("respeta el mensaje propio de ms-agente", () => {
     const message = "Pau está apagada por ahora. Intenta más tarde.";
     expect(mensajeDeError(conRespuesta(503, { code: "PAU_APAGADO", message }))).toBe(message);
+  });
+});
+
+describe("errorPideChatNuevo", () => {
+  it("solo con el código AGENTE_IA_LARGA", () => {
+    const message = "Esta conversación ya es demasiado larga para el modelo. Empieza un chat nuevo y vuelve a preguntar.";
+    expect(errorPideChatNuevo(conRespuesta(503, { code: "AGENTE_IA_LARGA", message }))).toBe(true);
+    expect(mensajeDeError(conRespuesta(503, { code: "AGENTE_IA_LARGA", message }))).toBe(message);
+    expect(errorPideChatNuevo(conRespuesta(503, { code: "PAU_APAGADO", message: "x" }))).toBe(false);
+    expect(errorPideChatNuevo(conRespuesta(500, "<html>"))).toBe(false);
+    expect(errorPideChatNuevo(new Error("boom"))).toBe(false);
   });
 });
 
