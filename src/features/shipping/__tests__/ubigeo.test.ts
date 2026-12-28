@@ -1,9 +1,17 @@
-import { allDistricts, districtKey, LIMA_GROUPS, regionOf } from "../ubigeo";
+import { allDistricts, districtKey, districtLocalities, LIMA_GROUPS, regionOf } from "../ubigeo";
 
 describe("catálogo de distritos (igual que ms-courier)", () => {
   it("normaliza tildes, mayúsculas y espacios en la clave del distrito", () => {
     expect(districtKey("Lima", "Lima", "Breña")).toBe("LIMA|LIMA|BRENA");
     expect(districtKey("LIMA", " lima ", "BRENA")).toBe("LIMA|LIMA|BRENA");
+  });
+
+  it("ofrece Chosica en Lima y la cuenta como Lurigancho para zonas y tarifas", () => {
+    expect(districtLocalities("Lima", "Lima")).toEqual(["Chosica"]);
+    expect(districtLocalities("Junín", "Huancayo")).toEqual([]);
+    expect(districtKey("Lima", "Lima", "Chosica")).toBe("LIMA|LIMA|LURIGANCHO");
+    expect(districtKey("Lima", "Lima", "Lurigancho-Chosica")).toBe("LIMA|LIMA|LURIGANCHO");
+    expect(districtKey("Junín", "Huancayo", "Chosica")).toBe("JUNIN|HUANCAYO|CHOSICA");
   });
 
   it("trata la Provincia Constitucional del Callao como Callao", () => {

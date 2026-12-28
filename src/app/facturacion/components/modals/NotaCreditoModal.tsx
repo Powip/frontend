@@ -51,6 +51,7 @@ import {
 } from "@/features/sunat/sunat-document/utils/build-credit-note-request";
 import { roundCurrency } from "@/features/sunat/sunat-document/utils/calculate-sunat-document-totals";
 import { getEmissionErrorMessage } from "@/features/sunat/sunat-document/utils/get-emission-error-message";
+import { useInitializeSunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/hooks/use-initialize-sunat-document-sequence";
 import { useSunatDocumentSequences } from "@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences";
 import type { SunatProfile } from "@/features/sunat/sunat-profile/models/sunat-profile";
 import { findIssuerByRuc } from "@/features/sunat/sunat-profile/utils/issuers";
@@ -135,6 +136,21 @@ export default function NotaCreditoModal({
     ? resolveCreditNoteSeries(sequences, original.taxDocumentType)
     : undefined;
   const seriesPrefix = original?.taxDocumentType === "01" ? "F" : "B";
+  // Boletas need a B-series credit note (BC01) and the «Agregar serie» form
+  // only ever suggests FC01/FC02: let the user create the missing series here.
+  const missingSeriesCode = `${seriesPrefix}C01`;
+  const initializeSequence = useInitializeSunatDocumentSequence();
+  const canCreateMissingSeries =
+    Boolean(original && issuerProfile) && !loadingSequences && !series;
+  const createMissingSeries = () => {
+    if (!issuerProfile || initializeSequence.isPending) return;
+    initializeSequence.mutate({
+      taxDocumentType: "07",
+      series: missingSeriesCode,
+      lastCorrelative: 0,
+      sunatProfileId: issuerProfile.id,
+    });
+  };
   // Nuevo RUS: the note amends a boleta without IGV, so no amount shows IGV.
   const nuevoRus = isNuevoRus(issuerProfile?.taxRegime);
 
@@ -347,10 +363,30 @@ export default function NotaCreditoModal({
                     <b>{series}</b>
                   ) : (
                     <span className="font-medium text-red-600">
-                      falta una serie {seriesPrefix}C01 en Series y Correlativos
+                      falta una serie {missingSeriesCode} en Series y Correlativos
                     </span>
                   )}
                 </p>
+              )}
+              {canCreateMissingSeries && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={createMissingSeries}
+                    disabled={initializeSequence.isPending}
+                  >
+                    {initializeSequence.isPending ? (
+                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                    ) : null}
+                    Crear serie {missingSeriesCode}
+                  </Button>
+                  <span>
+                    Empieza en {missingSeriesCode}-00000001. Si ya emitiste notas {missingSeriesCode}{" "}
+                    fuera de Powip, configúrala en Series y Correlativos con tu último número.
+                  </span>
+                </div>
               )}
             </div>
 

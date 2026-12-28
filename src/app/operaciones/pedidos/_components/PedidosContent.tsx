@@ -123,8 +123,8 @@ export function PedidosContent() {
     sub: activeTab === "preparados" ? state.sub : undefined,
     view: state.view === "guia" && (activeTab === "camino" || activeTab === "despachados") ? "guia" : undefined,
     minAgeDays: activeTab === "preparados" || activeTab === "camino" || activeTab === "despachados" ? state.minAgeDays : undefined,
-    // «En agencia» vale en En camino y Despachados; los filtros de tracking solo en Despachados.
-    quick: activeTab === "despachados" || (activeTab === "camino" && state.quick === "en-agencia") ? state.quick : undefined,
+    // «En agencia» y «Retornos Shalom» valen en En camino y Despachados; los filtros de tracking solo en Despachados.
+    quick: activeTab === "despachados" || (activeTab === "camino" && (state.quick === "en-agencia" || state.quick === "retornos-shalom")) ? state.quick : undefined,
     page: state.page,
     limit: pageSize,
     filters: state.filters,

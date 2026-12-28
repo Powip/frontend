@@ -85,6 +85,16 @@ describe("Dinsides en la guía", () => {
     });
     expect(dinsidesPhone("51987654321")).toBe("987654321");
     expect(matchDinsidesDistrict([{ name: "Surco", hasCoverage: true }], "Lince")).toBe("");
+    expect(matchDinsidesDistrict([{ name: "Lurigancho", hasCoverage: true }], "Chosica")).toBe("Lurigancho");
+    expect(
+      matchDinsidesDistrict(
+        [
+          { name: "Lurigancho", hasCoverage: true },
+          { name: "Chosica", hasCoverage: true },
+        ],
+        "Chosica",
+      ),
+    ).toBe("Chosica");
   });
 
   it("el botón cuenta solo las ventas que se pueden registrar", () => {

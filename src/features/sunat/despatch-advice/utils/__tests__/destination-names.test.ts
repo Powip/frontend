@@ -52,6 +52,14 @@ describe("greDestinationNames", () => {
     expect(greDestinationNames(department, province, district)).toEqual({ department, province, district });
   });
 
+  it("sends Chosica to SUNAT as its district, Lurigancho", () => {
+    expect(greDestinationNames("Lima", "Lima", "Chosica")).toMatchObject({
+      department: "Lima",
+      province: "Lima",
+      district: "Lurigancho",
+    });
+  });
+
   it("keeps an unknown address as written", () => {
     expect(greDestinationNames("Springfield", "Ohio", "Centro")).toEqual({ department: "Springfield", province: "Ohio", district: "Centro" });
   });

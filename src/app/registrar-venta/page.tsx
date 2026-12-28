@@ -143,6 +143,7 @@ import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
 import ubigeos from "@/utils/json/ubigeos.json";
+import { districtLocalities } from "@/features/shipping/ubigeo";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
@@ -481,10 +482,14 @@ function RegistrarVentaContent() {
   const districtOptions = useMemo(() => {
     const dept = (ubigeos[0] as any).departments.find((d: any) => d.name === clientForm.department);
     const prov = dept?.provinces.find((p: any) => p.name === clientForm.province);
-    return (prov?.districts || []).map((dist: any) => ({
-      value: dist,
-      label: dist,
-    }));
+    // «Chosica» se elige aparte (el courier la nombra así); zonas, tarifas y la guía la cuentan como Lurigancho.
+    const localities = prov ? districtLocalities(clientForm.department, clientForm.province) : [];
+    return [...(prov?.districts || []), ...localities]
+      .sort((a: string, b: string) => a.localeCompare(b, "es"))
+      .map((dist: string) => ({
+        value: dist,
+        label: localities.includes(dist) ? `${dist} (Lurigancho)` : dist,
+      }));
   }, [clientForm.department, clientForm.province]);
 
   /* ---------------- Pago ---------------- */
