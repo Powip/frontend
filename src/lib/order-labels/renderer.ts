@@ -23,6 +23,7 @@
 import { labelInitials, orderLabelStatus } from "@/utils/orderLabelFormat";
 import { escapePrintHtml } from "@/utils/receiptUnitCodes";
 import { customFieldsHtml } from "./custom";
+import { LABEL_CSS } from "./document";
 import type { LabelRenderOrder } from "./enrich";
 import {
   addressText, hasText, isSafeImageUrl, isStorePickup, labelLocation, labelZona, modalidadText, money, negativeMoney, paymentMethodName,
@@ -31,7 +32,7 @@ import {
 import { num, type LabelSize } from "./sizes";
 import { barcodeSvg, qrSvg } from "./svg";
 import { labelTitle } from "./titles";
-import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTipo } from "./types";
+import { BLOCK_TEXT_SCALE, isBlockTextSize, type LabelOrder, type LabelOrderItem, type LabelTemplate, type LabelTipo } from "./types";
 import { isBlockVisible, isFieldVisible } from "./visibility";
 
 /** Qué parte del pedido lleva esta etiqueta: productos `items.slice(from, to)`, etiqueta `page` de `pages`. */
@@ -134,6 +135,41 @@ function identBlock(c: Ctx, qr: string, bc: string, info: string[]): string {
 
 function block(id: string, cls: string, inner: string, style = ""): string {
   return `<div class="${cls ? `b ${cls}` : "b"}" data-blk="${id}"${style ? ` style="${style}"` : ""}>${inner}</div>`;
+}
+
+/**
+ * Tamaño del texto del bloque (`size` l/xl de la plantilla): multiplica el `font-size` del bloque (en em, así crece todo lo
+ * de adentro: tracking, guía, ítems…) y marca `data-sz`. Sin `size` devuelve el HTML tal cual (idéntico al de siempre).
+ * QR, código de barras, logo y casilla van en mm y no cambian.
+ */
+/**
+ * `font-size` (em) que el bloque ya trae por sus clases (`.t2` .82em en la nota, `.ft` .74em en el pie) y no en línea.
+ * Si el `style` del bloque lo reemplazara sin contar esto, el texto crecería ×1.69 en vez de ×1.25. Se lee de LABEL_CSS
+ * (regla `.lbl .clase{…font-size:Nem…}`, la última gana) para que no se desfase del estilo real. Sin regla: 1.
+ */
+function classFontEm(classes: string): number {
+  const set = new Set(classes.split(/\s+/).filter(Boolean));
+  let em = 1;
+  for (const [, cls, size] of LABEL_CSS.matchAll(/\.lbl \.([\w-]+)\{[^}]*?font-size:([\d.]+)em/g)) {
+    if (set.has(cls)) em = Number(size);
+  }
+  return em;
+}
+const BLOCK_OPEN = /^<div class="([^"]*)" data-blk="([^"]+)"(?: style="([^"]*)")?>/;
+function sized(c: Ctx, id: string, html: string): string {
+  if (!html) return html;
+  const blocks: unknown = c.t.config?.blocks;
+  const cfg = Array.isArray(blocks) ? blocks.find((b: { id?: unknown }) => b?.id === id) : undefined;
+  const size: unknown = cfg?.size;
+  if (!isBlockTextSize(size)) return html;
+  const m = BLOCK_OPEN.exec(html);
+  if (!m) return html;
+  const base = /font-size:([\d.]+)em/.exec(m[3] ?? "");
+  // 3 decimales: con 2, .74em × 1.25 daba .93em (×1.257) en vez de .925em.
+  const em = Math.round((base ? Number(base[1]) : classFontEm(m[1])) * BLOCK_TEXT_SCALE[size] * 1000) / 1000;
+  const rest = (m[3] ?? "").replace(/font-size:[\d.]+em;?/, "");
+  const style = `${rest}${rest && !rest.endsWith(";") ? ";" : ""}font-size:${em}em`;
+  return `<div class="${m[1]}" data-blk="${m[2]}" data-sz="${size}" style="${style}">${html.slice(m[0].length)}`;
 }
 
 function root(cls: string, size: LabelSize, inner: string): string {
@@ -349,7 +385,7 @@ const PICKING: Record<PickingBlock, (c: Ctx) => string> = { cab, ident, cobro, c
 
 function renderPicking(c: Ctx): string {
   let html = c.first ? "" : contHead(c);
-  html += visibleBlocks(c.t, PICKING_BLOCKS).map((id) => PICKING[id](c)).join("");
+  html += visibleBlocks(c.t, PICKING_BLOCKS).map((id) => sized(c, id, PICKING[id](c))).join("");
   if (!c.last) html += `<div class="cont">Continúa en etiqueta ${esc(c.part.page + 1)}/${esc(c.part.pages)}</div>`;
   return root("lbl", c.size, html);
 }
@@ -479,7 +515,7 @@ function pie(c: Ctx): string {
 const DESPACHO: Record<DespachoBlock, (c: Ctx) => string> = { rem, cour, dest, cobro: despCobro, ident: despIdent, pie, custom };
 
 function renderDespacho(c: Ctx): string {
-  const html = visibleBlocks(c.t, DESPACHO_BLOCKS).map((id) => DESPACHO[id](c)).join("");
+  const html = visibleBlocks(c.t, DESPACHO_BLOCKS).map((id) => sized(c, id, DESPACHO[id](c))).join("");
   return root("lbl desp", c.size, `<div class="frame">${html}</div>`);
 }
 

@@ -56,7 +56,7 @@ import { labelDocument } from "@/lib/order-labels/document";
 import { MAX_PAGES } from "@/lib/order-labels/paginator";
 import { printLabelDocument } from "@/lib/order-labels/print";
 import { idKey } from "@/lib/order-labels/resolve";
-import type { LabelTipo } from "@/lib/order-labels/types";
+import { isBlockTextSize, type LabelTipo } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { LabelPreviewStage } from "./LabelPreviewStage";
 import { markPaperNoticeSeen, paperNoticeSeen } from "./paperNotice";
@@ -111,7 +111,10 @@ function overflowMessage(tipo: LabelTipo, group: BuiltLabelGroup, orders: OrderL
     tipo === "picking"
       ? `no entra en ${group.name} aunque se divida en ${MAX_PAGES} etiquetas`
       : `no entra en una etiqueta de ${group.name}`;
-  return `${which} ${where}. Se imprime cortado: desactiva campos o usa un papel más grande.`;
+  // Si la plantilla de este grupo agranda el texto de algún bloque que se imprime, también se puede bajar ese tamaño.
+  const enlarged = group.template.config.blocks.some((b) => b.on !== false && isBlockTextSize(b.size));
+  const hint = enlarged ? ' También puedes bajar el «Tamaño del texto» de algún bloque.' : "";
+  return `${which} ${where}. Se imprime cortado: desactiva campos o usa un papel más grande.${hint}`;
 }
 
 function editTemplateHref(tipo: LabelTipo, groups: BuiltLabelGroup[] | null): string {
