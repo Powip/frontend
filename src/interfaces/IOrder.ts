@@ -348,6 +348,8 @@ export interface OrderHeader extends UnitAssignmentState {
   taxMode?: "AUTOMATICO" | "INCLUIDO";
   callStatus?: "PENDING" | "NO_ANSWER" | "CONFIRMED" | "SCHEDULED" | null;
   callbackAt?: string | null;
+  /** POWIP Live, punto 18: bolsa abierta (OPEN/CLOSING) del pedido; el pedido sale como «Acumulando». */
+  liveBag?: { status: string; expiresAt: string } | null;
   callAttempts?: number;
   cancellationReason: string | null;
   notes: string | null;

@@ -13,6 +13,8 @@ import { SaleAmounts } from "@/components/shared/SaleAmounts";
 import { channelChipLabel, deliveryLabel, saleSourceKey } from "@/utils/saleLabels";
 import { paymentAttention, pendingApprovalSummary, type PendingApprovalSummary } from "@/utils/pendingApproval";
 import { StockStateBadge } from "@/components/orders/StockStateBadge";
+import { LiveBagChip } from "@/components/ventas/LiveBagChip";
+import { accumulatingAllows, type OrderLiveBag } from "@/utils/liveBagOrders";
 
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
@@ -262,6 +264,8 @@ export interface Sale extends UnitAssignmentState {
   aliclikSyncedAt?: string | null;
   callStatus?: "PENDING" | "NO_ANSWER" | "CONFIRMED" | "SCHEDULED" | null;
   callbackAt?: string | null;
+  /** Punto 18: la bolsa de Live sigue abierta (Acumulando). */
+  liveBag?: OrderLiveBag | null;
   /** ISO de order.created_at / order.updated_at: reglas de pestaña y días sin movimiento. */
   createdAt: string;
   updatedAt: string;
@@ -420,6 +424,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     aliclikSyncedAt: order.aliclikSyncedAt ?? null,
     callStatus: order.callStatus ?? null,
     callbackAt: order.callbackAt ?? null,
+    liveBag: order.liveBag ?? null,
     createdAt: order.created_at,
     updatedAt: order.updated_at,
   };
@@ -723,7 +728,7 @@ function VentasContent() {
     selectedSales.forEach((sale, index) => {
       const nextStatuses = (ORDER_STATUS_FLOW as any)[sale.status] || [];
       const filteredNext = nextStatuses.filter(
-        (s: OrderStatus) => s !== "ANULADO" && !salesStatusBlockReason(sale, s),
+        (s: OrderStatus) => s !== "ANULADO" && accumulatingAllows(sale.liveBag, s, sale.status) && !salesStatusBlockReason(sale, s),
       );
 
       if (index === 0) {
@@ -1717,7 +1722,7 @@ Estado: ${sale.status}
                       options={getAvailableStatuses(
                         sale.status,
                         sale.salesRegion,
-                      ).filter((status) => status === sale.status || (!salesStatusBlockReason(sale, status) && !assignmentBlockReason(sale, status)))}
+                      ).filter((status) => status === sale.status || (accumulatingAllows(sale.liveBag, status, sale.status) && !salesStatusBlockReason(sale, status) && !assignmentBlockReason(sale, status)))}
                       extraAction={{
                         value: "__REPROGRAMAR__",
                         label: "Reprogramar",
@@ -1729,6 +1734,7 @@ Estado: ${sale.status}
                     />
                     {salesPhysicalOperationBlockReason(sale) && <p className="mt-1 max-w-[150px] whitespace-normal text-[10px] text-muted-foreground">{salesPhysicalOperationBlockReason(sale)}{sale.commercialLeadId && sale.commercialStockState === "DEFERRED" && !canPrepareDeferredManualOrder(sale) && <Link className="ml-1 font-semibold text-primary underline" href={commercialLeadHref(sale.commercialLeadId)}>Preparar reserva de stock</Link>}</p>}
                     <ReprogramadoChip sale={sale} />
+                    <LiveBagChip liveBag={sale.liveBag} className="mt-1" />
                     <StockStateBadge state={sale.stockState} className="mt-1" />
                     {v23 && (
                       <div className="mt-1 flex max-w-[150px] flex-col items-start gap-1 whitespace-normal">
