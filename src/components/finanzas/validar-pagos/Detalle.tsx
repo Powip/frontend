@@ -4,7 +4,7 @@ import { Check, Download, Maximize2, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import type { Chequeo, PagoFinanzas } from "@/services/validarPagosService";
-import { SIN_IA, buscaEn, cuentaLabel, fechaLima, haceX, motivoLabel, ORIGEN_LABEL, soles } from "@/lib/validarPagos";
+import { SIN_IA, buscaEn, cuentaLabel, fechaLima, haceX, motivoLabel, ORIGEN_LABEL, sinComprobante, soles } from "@/lib/validarPagos";
 
 const ACCION_TEXTO: Record<string, string> = {
   REGISTRADO: "Registrado",
@@ -68,6 +68,13 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <b>{p.metodo === "EFECTIVO" ? "Efectivo de la ruta" : "Yape/Plin en la entrega"}.</b>{" "}
             {pendiente && p.metodo !== "EFECTIVO" && "El repartidor subió esta foto. Al aprobar, el pago queda en el pedido."}
           </p>
+        )}
+
+        {sinComprobante(p) && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-testid="banner-sin-comprobante">
+            <p className="font-semibold">Sin comprobante</p>
+            <p className="text-xs">Se registró sin captura. Revisa el Nº de operación contra el banco antes de aprobar.</p>
+          </div>
         )}
 
         {p.repetido && (

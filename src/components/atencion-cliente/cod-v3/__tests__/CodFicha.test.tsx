@@ -278,6 +278,17 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(screen.queryByText("yape.png")).not.toBeInTheDocument());
   });
 
+  it("la captura del pago acepta arrastrar y soltar, y pegar con el cursor en la zona", async () => {
+    montar(ficha({ pagos: [], pagado: 0, checklist: { faltan: [{ seccion: "pago", etiqueta: "Adelanto de S/ 30.00" }], adelantoRequerido: 30, adelantoPagado: 0 } }));
+    const zona = await screen.findByTestId("cod-zona-captura");
+    const arrastrada = new File(["x"], "arrastrada.png", { type: "image/png" });
+    fireEvent.drop(zona, { dataTransfer: { files: [arrastrada], items: [] } });
+    expect(await screen.findByText("arrastrada.png")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Quitar comprobante" }));
+    fireEvent.paste(within(zona).getByRole("textbox"), { clipboardData: { files: [new File(["x"], "pegada.png", { type: "image/png" })], items: [] } });
+    expect(await screen.findByText("pegada.png")).toBeInTheDocument();
+  });
+
   it("al cambiar de método manda un courier que sirva, y elige agencia", async () => {
     const { user } = montar();
     await elegir(user, "Agencia de destino", "Santiago");

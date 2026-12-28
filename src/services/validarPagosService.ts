@@ -215,7 +215,7 @@ export const validarPagosService = {
     (await axiosAuth.post<{ aprobados: { id: string; monto: number }[]; fallidos: { id: string; motivo: string }[] }>(`${BASE}/pagos/aprobar-lote`, { ids })).data,
   buscarPedidos: async (q: string) => (await axiosAuth.get<PedidoBusqueda[]>(`${BASE}/pedidos/buscar`, { params: { q } })).data,
   checkOp: async (metodo: string, nro: string) =>
-    (await axiosAuth.get<{ available: boolean; message: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
+    (await axiosAuth.get<{ available: boolean; message: string | null; warning?: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
   registrar: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos`, form)).data,
   registrarVoucher: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/vouchers`, form)).data,
   cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
