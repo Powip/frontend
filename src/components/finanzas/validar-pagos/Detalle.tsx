@@ -73,7 +73,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
         {sinComprobante(p) && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-testid="banner-sin-comprobante">
             <p className="font-semibold">Sin comprobante</p>
-            <p className="text-xs">Se registró sin captura (el perfil de quien lo subió no está obligado). Revisa el Nº de operación contra el banco antes de aprobar.</p>
+            <p className="text-xs">Se registró sin captura. Revisa el Nº de operación contra el banco antes de aprobar.</p>
           </div>
         )}
 

@@ -3854,7 +3854,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   {orderData?.id && <OrderPaymentMethodPanel orderId={orderData.id} />}
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Método de pago */}
                   <div className="space-y-1">
                     <Label>
@@ -3887,7 +3887,7 @@ function RegistrarVentaContent() {
 
                   </div>
 
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
                   <div className="space-y-1">
                     <Label>Adelanto de Pago</Label>

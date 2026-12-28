@@ -28,8 +28,17 @@ function pedir(clave: string): Promise<PaymentProofPolicy> {
 }
 
 /** Guarda lo que devolvió el servidor al cambiar el ajuste, para que todas las pantallas lo vean ya. */
-export function setPaymentProofPolicyCache(clave: string, policy: PaymentProofPolicy) {
-  cache.set(clave, { at: Date.now(), policy });
+export function setPaymentProofPolicyCache(clave: string, policy: Partial<PaymentProofPolicy>) {
+  // Si la respuesta viene incompleta, se conserva lo que ya se sabía: guardar no debe quitar el botón al administrador.
+  const previa = cache.get(clave)?.policy ?? SIN_AJUSTE;
+  cache.set(clave, {
+    at: Date.now(),
+    policy: {
+      exemptRoles: policy.exemptRoles ?? previa.exemptRoles,
+      exempt: policy.exempt ?? previa.exempt,
+      canEdit: policy.canEdit ?? previa.canEdit,
+    },
+  });
   avisar();
 }
 
@@ -39,8 +48,10 @@ export function setPaymentProofPolicyCache(clave: string, policy: PaymentProofPo
  */
 export function usePaymentProofPolicy() {
   // useAuth lanza si no hay proveedor (pantallas sueltas, pruebas): ahí no se consulta y queda como hoy.
+  // El hook se llama siempre, en el mismo orden; solo se atrapa el error que lanza por dentro.
   let auth: ReturnType<typeof useAuth>["auth"] | undefined;
   try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     auth = useAuth().auth;
   } catch {
     auth = undefined;
