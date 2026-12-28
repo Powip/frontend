@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { LIVE_PAYMENTS_HREF } from "@/features/live/liveService";
@@ -30,6 +30,7 @@ import {
   pideUnidadesLive,
   ORIGEN_LABEL,
   REVISION_LABEL,
+  sinComprobante,
   soles,
 } from "@/lib/validarPagos";
 import { Detalle } from "./Detalle";
@@ -44,7 +45,9 @@ import {
 import { RegistrarPago } from "./RegistrarPago";
 import { TablaHistorica } from "./Historicos";
 import { Precuadre } from "./Precuadre";
+import { ComprobantePerfiles } from "./ComprobantePerfiles";
 import { CuentasAdmin } from "./CuentasAdmin";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 
 type Pestana = "POR_VALIDAR" | "APROBADO" | "RECHAZADO" | "PRECUADRE";
 
@@ -86,6 +89,8 @@ export function ValidarPagosScreen() {
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [registrar, setRegistrar] = useState(false);
   const [cuentasAbierto, setCuentasAbierto] = useState(false);
+  const [perfilesAbierto, setPerfilesAbierto] = useState(false);
+  const { canEdit: puedeAjustarComprobante } = usePaymentProofPolicy();
   const guiasV23 = useGuiasV23();
   // Con la versión 2.3, el efectivo de una ruta se valida junto, con el comprobante del repartidor.
   const conRendiciones = guiasV23 ? (1 as const) : undefined;
@@ -357,6 +362,7 @@ export function ValidarPagosScreen() {
           <span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-[#6B7280]" data-testid="ia-sin-conectar">IA sin conectar</span>
           {guiasV23 && <Button size="sm" variant="outline" onClick={() => setQueCambio(true)}><Info /> Qué cambió</Button>}
           {isAdmin && <Button size="sm" variant="outline" onClick={() => setCuentasAbierto(true)} data-testid="btn-cuentas"><Landmark /> Cuentas</Button>}
+          {puedeAjustarComprobante && <Button size="sm" variant="outline" onClick={() => setPerfilesAbierto(true)} data-testid="btn-comprobante-perfiles"><ShieldCheck /> Comprobante por perfil</Button>}
           <Button size="sm" onClick={() => setRegistrar(true)} data-testid="btn-registrar"><Plus /> Registrar pago</Button>
         </span>
       </div>
@@ -439,6 +445,7 @@ export function ValidarPagosScreen() {
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-[#1F2937]">{p.cliente}</span>
                     <span className={`shrink-0 rounded-full border px-2 text-[11px] ${REVISION_LABEL[p.revision].clase}`}>{REVISION_LABEL[p.revision].texto}</span>
+                    {sinComprobante(p) && <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 text-[11px] text-amber-800" data-testid="chip-sin-comprobante">Sin comprobante</span>}
                   </span>
                   <span className="block truncate text-xs text-[#6B7280]">
                     {p.orderNumber} · {ORIGEN_LABEL[p.origen]} · {cuentaLabel(p)}
@@ -557,6 +564,7 @@ export function ValidarPagosScreen() {
         cuentas={cuentasQ.data ?? []}
         onRegistrado={refrescar}
       />
+      {puedeAjustarComprobante && perfilesAbierto && <ComprobantePerfiles abierto={perfilesAbierto} onCerrar={() => setPerfilesAbierto(false)} />}
       {isAdmin && <CuentasAdmin abierto={cuentasAbierto} onCerrar={() => setCuentasAbierto(false)} cuentas={cuentasQ.data ?? []} onCambio={() => { qc.invalidateQueries({ queryKey: ["vp-cuentas"] }); refrescar(); }} />}
     </div>
   );

@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import axiosAuth from "@/lib/axiosAuth";
+import { NRO_OPERACION_MIN } from "@/lib/validarPagos";
 
 /** Código que ms-ventas pone en el 409 cuando el Nº de operación o la captura ya se usó (Validar pagos v2.0, secciones 5 y 8; ver ms-ventas payment-proof-guard). */
 export const PAYMENT_PROOF_DUPLICATE = "PAYMENT_PROOF_DUPLICATE";
@@ -17,7 +18,16 @@ export type OperationCheck =
   | { state: "idle" }
   | { state: "checking" }
   | { state: "ok"; message: string }
+  /** Código corto (3 dígitos) que ya se usó: avisa, pero NO frena el registro. */
+  | { state: "warning"; message: string }
   | { state: "duplicate"; message: string };
+
+/** Convierte la respuesta de check-op: repetido bloquea, código corto repetido solo avisa. */
+export function operationCheckResult(data: { available?: boolean; message?: string | null; warning?: string | null } | null | undefined): OperationCheck {
+  if (data?.available === false) return { state: "duplicate", message: String(data.message ?? "Este Nº de operación ya fue usado.") };
+  if (data?.warning) return { state: "warning", message: String(data.warning) };
+  return { state: "ok", message: "✓ Nº de operación disponible" };
+}
 
 /**
  * Revisa en vivo (con pausa de 500 ms) si el Nº de operación ya existe en el negocio.
@@ -32,7 +42,7 @@ export function useOperationCheck(
   const code = operation.trim();
 
   useEffect(() => {
-    if (!paymentMethod || code.length < 4) {
+    if (!paymentMethod || code.length < NRO_OPERACION_MIN) {
       setResult({ state: "idle" });
       return;
     }
@@ -45,11 +55,7 @@ export function useOperationCheck(
           { paymentMethod, externalReference: code, excludePaymentId },
         );
         if (cancelled) return;
-        setResult(
-          data?.available === false
-            ? { state: "duplicate", message: String(data.message ?? "Este Nº de operación ya fue usado.") }
-            : { state: "ok", message: "✓ Nº de operación disponible" },
-        );
+        setResult(operationCheckResult(data));
       } catch {
         // Si la revisión falla, no se bloquea nada: el servidor decide al registrar.
         if (!cancelled) setResult({ state: "idle" });

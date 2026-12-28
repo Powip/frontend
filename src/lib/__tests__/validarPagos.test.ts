@@ -36,9 +36,13 @@ describe("validarPagos helpers", () => {
 });
 
 describe("nroOperacionValido", () => {
-  it("pide 4 a 24 caracteres útiles", () => {
+  it("pide 3 a 24 caracteres contando los ceros de la izquierda", () => {
     expect(nroOperacionValido("")).toBe(false);
-    expect(nroOperacionValido("123")).toBe(false);
+    expect(nroOperacionValido("12")).toBe(false);
+    expect(nroOperacionValido("469")).toBe(true);
+    expect(nroOperacionValido("0469")).toBe(true);
+    expect(nroOperacionValido("000")).toBe(false);
+    expect(nroOperacionValido("OP-469")).toBe(true);
     expect(nroOperacionValido("50010001")).toBe(true);
     expect(nroOperacionValido("OP-0001234")).toBe(true);
   });

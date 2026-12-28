@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ImagePlus, Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,9 @@ import {
   type CuentaTienda,
   type PedidoBusqueda,
 } from "@/services/validarPagosService";
-import { ADELANTO_SUGERIDO, MENSAJE_ARCHIVO, nroOperacionValido, soles } from "@/lib/validarPagos";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
+import { ADELANTO_SUGERIDO, MENSAJE_ARCHIVO, NRO_OPERACION_MIN, nroOperacionValido, soles } from "@/lib/validarPagos";
 
 const METODOS = ["YAPE", "PLIN", "BCP", "BANCO_NACION", "TRANSFERENCIA", "MERCADO_PAGO", "EFECTIVO"];
 const TIPOS_OK = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
@@ -34,9 +36,7 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
 }) {
   const [paso, setPaso] = useState(1);
   const [archivo, setArchivo] = useState<File | null>(null);
-  const [vista, setVista] = useState<string | null>(null);
   const [repetida, setRepetida] = useState<string | null>(null); // aviso fijo 409 por imagen repetida
-  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [pedidos, setPedidos] = useState<PedidoBusqueda[]>([]);
   const [elegidos, setElegidos] = useState<PedidoBusqueda[]>([]);
@@ -46,9 +46,10 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
   const [monto, setMonto] = useState("");
   const [nro, setNro] = useState("");
   const [nroAviso, setNroAviso] = useState<string | null>(null);
+  const [nroDuplicado, setNroDuplicado] = useState(false);
+  const { exempt: perfilExento } = usePaymentProofPolicy();
   const [nota, setNota] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const enCurso = useRef(false); // doble clic: el estado `enviando` llega tarde
   const grupo = useRef({ clave: "", id: "" });
 
@@ -65,31 +66,21 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
   };
 
   const reiniciar = useCallback(() => {
-    setPaso(1); setArchivo(null); setVista(null); setRepetida(null); setErrorArchivo(null); setQ(""); setPedidos([]);
+    setPaso(1); setArchivo(null); setRepetida(null); setQ(""); setPedidos([]);
     grupo.current = { clave: "", id: "" }; // al reabrir es otro voucher, no un reintento
-    setElegidos([]); setMetodo("YAPE"); setCuentaId(""); setFecha(""); setMonto(""); setNro(""); setNroAviso(null); setNota("");
+    setElegidos([]); setMetodo("YAPE"); setCuentaId(""); setFecha(""); setMonto(""); setNro(""); setNroAviso(null); setNroDuplicado(false); setNota("");
   }, []);
   useEffect(() => { if (abierto) reiniciar(); }, [abierto, reiniciar]);
 
-  const tomarArchivo = useCallback((f: File | null | undefined) => {
-    setRepetida(null);
-    if (!f) return;
-    if (!archivoValido(f)) { setErrorArchivo(MENSAJE_ARCHIVO); return; }
-    setErrorArchivo(null);
-    setArchivo(f);
-    setVista(f.type.startsWith("image/") ? URL.createObjectURL(f) : null);
+  const validarArchivo = useCallback((f: File) => {
+    if (archivoValido(f)) return true;
+    toast.error(MENSAJE_ARCHIVO);
+    return false;
   }, []);
-
-  // Ctrl+V sobre el modal pega una captura
-  useEffect(() => {
-    if (!abierto || paso !== 1) return;
-    const h = (e: ClipboardEvent) => {
-      const f = Array.from(e.clipboardData?.files ?? [])[0];
-      if (f) tomarArchivo(f);
-    };
-    window.addEventListener("paste", h);
-    return () => window.removeEventListener("paste", h);
-  }, [abierto, paso, tomarArchivo]);
+  const tomarArchivo = useCallback((f: File | null) => {
+    setRepetida(null);
+    setArchivo(f);
+  }, []);
 
   // Buscador de pedido: espera 250 ms, máx. 20
   useEffect(() => {
@@ -103,9 +94,11 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
   // Nº de operación repetido: revisa en vivo
   useEffect(() => {
     setNroAviso(null);
-    if (paso !== 3 || nro.trim().length < 4 || metodo === "EFECTIVO") return;
+    setNroDuplicado(false);
+    if (paso !== 3 || nro.trim().length < NRO_OPERACION_MIN || metodo === "EFECTIVO") return;
     const t = setTimeout(() => {
-      validarPagosService.checkOp(metodo, nro.trim()).then((r) => setNroAviso(r.available ? null : r.message)).catch(() => undefined);
+      // Repetido bloquea (rojo). Un código corto ya usado solo avisa (ámbar): es normal en códigos de 3 dígitos.
+      validarPagosService.checkOp(metodo, nro.trim()).then((r) => { setNroDuplicado(!r.available); setNroAviso(r.available ? (r.warning ?? null) : r.message); }).catch(() => undefined);
     }, 400);
     return () => clearTimeout(t);
   }, [nro, metodo, paso]);
@@ -118,7 +111,8 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
   // Sección 11.3: sin efectivo, Nº de operación y comprobante son obligatorios.
   const esEfectivo = metodo === "EFECTIVO";
   const nroOk = esEfectivo || nroOperacionValido(nro);
-  const faltaComprobante = !esEfectivo && !archivo;
+  // Un voucher de varios pedidos siempre lleva captura; en un pago suelto el administrador puede exentar perfiles.
+  const faltaComprobante = !esEfectivo && !archivo && (varios || !perfilExento);
   const totalNoCuadra = varios && montoOk && Math.abs(montoN - sumaSaldos) >= 0.005;
   const efectivoConVarios = varios && esEfectivo;
   const puedeRegistrar = montoOk && nroOk && !faltaComprobante && !totalNoCuadra && !efectivoConVarios;
@@ -187,25 +181,16 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
 
         {paso === 1 && (
           <div>
-            <div
-              className="flex h-40 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#C0DDDE] bg-[#C0DDDE]/20 text-sm text-[#6B7280]"
-              onClick={() => input.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); tomarArchivo(e.dataTransfer.files?.[0]); }}
-              data-testid="zona-comprobante"
-            >
-              {vista ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={vista} alt="Vista previa" className="h-full object-contain" />
-              ) : (
-                <>
-                  <ImagePlus className="size-6" />
-                  <span>{archivo ? archivo.name : "Arrastra la captura, haz clic o pega con Ctrl+V"}</span>
-                </>
-              )}
-            </div>
-            <input ref={input} type="file" accept="image/*,application/pdf" className="hidden" data-testid="input-archivo" onChange={(e) => tomarArchivo(e.target.files?.[0])} />
-            {errorArchivo && <p className="mt-1 text-xs text-red-700">{errorArchivo}</p>}
+            <ProofDropzone
+              variant="full"
+              testId="zona-comprobante"
+              inputLabel="Comprobante del pago"
+              file={archivo}
+              onFile={tomarArchivo}
+              accept="image/*,application/pdf"
+              validate={validarArchivo}
+              globalPaste
+            />
             <p className="mt-1 text-xs text-[#6B7280]">El comprobante es opcional para efectivo.</p>
           </div>
         )}
@@ -281,7 +266,7 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
               <label className="space-y-1">
                 <span className="text-xs text-[#6B7280]">Nº de operación{esEfectivo ? "" : " *"}</span>
                 <Input value={nro} onChange={(e) => setNro(e.target.value)} data-testid="input-nro" />
-                {nroAviso && <span className="block text-xs text-red-700" data-testid="aviso-nro">{nroAviso}</span>}
+                {nroAviso && <span className={`block text-xs ${nroDuplicado ? "text-red-700" : "text-amber-700"}`} data-testid="aviso-nro">{nroAviso}</span>}
                 {!nroOk && <span className="block text-xs text-red-700" data-testid="falta-nro">Falta el Nº de operación. Es obligatorio si no es efectivo.</span>}
               </label>
             </div>

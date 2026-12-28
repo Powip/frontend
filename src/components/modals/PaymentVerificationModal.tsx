@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
 import { mensajeDelServidor, nroOperacionValido, requiereNroYCaptura } from "@/lib/validarPagos";
 import { toast } from "sonner";
@@ -236,7 +237,10 @@ export default function PaymentVerificationModal({
   const mayUseLeadCapture = isLeadOrder && (!isCcCodOrder || isCcRoute);
   const needsLeadCapture = (mayUseLeadCapture && (!isCcCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
   // Validar pagos v2.0 (11.3): sin efectivo, Nº de operación y comprobante son obligatorios (el anticipo de Lead va por otra ruta).
-  const comprobanteObligatorio = !needsLeadCapture && requiereNroYCaptura(paymentMethod);
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil (el servidor decide igual).
+  const { exempt: perfilExento } = usePaymentProofPolicy();
+  const nroObligatorio = !needsLeadCapture && requiereNroYCaptura(paymentMethod);
+  const comprobanteObligatorio = nroObligatorio && !perfilExento;
   const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
@@ -349,7 +353,7 @@ export default function PaymentVerificationModal({
           toast.warning("Falta el Nº de operación. Es obligatorio si no es efectivo.");
           return;
         }
-        if (!file) {
+        if (!file && !perfilExento) {
           toast.warning("Falta el comprobante. Es obligatorio si no es efectivo.");
           return;
         }
@@ -1181,6 +1185,11 @@ export default function PaymentVerificationModal({
                             {operationCheck.message}
                           </p>
                         )}
+                        {operationCheck.state === "warning" && (
+                          <p role="status" className="text-xs text-amber-700" data-testid="pago-aviso-codigo-corto">
+                            {operationCheck.message}
+                          </p>
+                        )}
                         {operationCheck.state === "ok" && (
                           <p role="status" className="text-xs text-green-700">
                             {operationCheck.message}
@@ -1219,7 +1228,7 @@ export default function PaymentVerificationModal({
                   {captureFrozen && <p role="status" className="text-xs">El reintento conserva el mismo anticipo. Si ya se guardó, sólo se adjunta su comprobante.</p>}
                   <Button
                     onClick={handleSubmitPayment}
-                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate" || (comprobanteObligatorio && (!nroOperacionValido(operationCode) || !file))}
+                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate" || ((nroObligatorio && !nroOperacionValido(operationCode)) || (comprobanteObligatorio && !file))}
                     className="w-full"
                   >
                     {isSubmitting ? (

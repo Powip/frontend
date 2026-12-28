@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import ProofDropzone from "@/components/modals/ProofDropzone";
 import { toast } from "./toastCod";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { adjuntarCapturaCod, type FichaCod, type MetodoPagoCod, registrarPagoCod } from "@/services/codService";
@@ -109,11 +110,9 @@ function NuevoPago({ ficha, sugerido, maximo, acciones, captura, onCaptura }: {
         <input id={`${id}o`} maxLength={40} autoComplete="off" placeholder="Único por pago" value={operacion} onChange={(e) => editar(() => setOperacion(e.target.value))} /></div>
       <div className="f span2">
         <span className="rot">Comprobante</span>
-        <div className="fila">
-          <label className="btn sm archivo">📎 Subir o pegar (Ctrl+V)<input type="file" className="sr-only" accept={TIPOS.join(",")}
-            onChange={(e) => { const archivo = e.target.files?.[0]; if (archivo) editar(() => onCaptura(archivo)); e.target.value = ""; }} /></label>
-          {captura ? <><span className="xs corta">{captura.name}</span><button type="button" className="enlace xs" onClick={() => editar(() => onCaptura(null))}>Quitar</button></> : null}
-        </div>
+        <ProofDropzone variant="full" testId="cod-zona-captura" inputLabel="Subir la captura del pago" file={captura} accept={TIPOS.join(",")}
+          validate={(archivo) => { const mal = errorCaptura(archivo); if (mal) toast.error(mal); return !mal; }}
+          onFile={(archivo) => editar(() => onCaptura(archivo))} />
       </div>
       <button type="submit" className="btn p" disabled={acciones.ocupado}>Registrar pago</button>
       {error ? <p className="e span3" role="alert">{error}</p> : null}

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PagoFinanzas } from "@/services/validarPagosService";
-import { cuentaLabel, fechaLima, motivoLabel, ORIGEN_LABEL, soles } from "@/lib/validarPagos";
+import { cuentaLabel, fechaLima, motivoLabel, ORIGEN_LABEL, sinComprobante, soles } from "@/lib/validarPagos";
 
 export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, puedeValidar, q, setQ, setPage, onAbrir, onRevertir, onExportar }: {
   tipo: "APROBADO" | "RECHAZADO"; items: PagoFinanzas[]; total: number; page: number; pageSize: number;
@@ -56,7 +56,7 @@ export function TablaHistorica({ tipo, items, total, page, pageSize, isAdmin, pu
                     <input type="checkbox" checked={sel.has(p.id)} onChange={() => alternar(p.id)} aria-label="Elegir" />
                   </td>
                 )}
-                <td className="px-3 py-2 font-medium">{p.orderNumber}</td>
+                <td className="px-3 py-2 font-medium">{p.orderNumber}{sinComprobante(p) && <span className="ml-2 rounded-full border border-amber-300 bg-amber-50 px-2 text-[11px] font-normal text-amber-800" data-testid="chip-sin-comprobante">Sin comprobante</span>}</td>
                 <td className="px-3 py-2">{p.cliente}</td>
                 <td className="px-3 py-2">{ORIGEN_LABEL[p.origen] ?? p.origen}</td>
                 <td className="px-3 py-2 text-xs">{cuentaLabel(p)}</td>

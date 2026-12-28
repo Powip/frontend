@@ -20,7 +20,6 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -187,6 +186,8 @@ import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
 import { nroOperacionValido } from "@/lib/validarPagos";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -209,6 +210,19 @@ const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
 /** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
 // Métodos que exigen Nº de operación y captura (todo menos efectivo, contraentrega y POS).
 const PAYMENT_METHODS_WITH_PROOF = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION"];
+
+/** Misma regla de siempre para la captura: JPG, PNG, WEBP o PDF, hasta 5 MB. Avisa con un toast si no sirve. */
+function validateSaleProofFile(file: File): boolean {
+  if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+    toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
+    return false;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.error("El archivo es muy grande. Máximo 5MB.");
+    return false;
+  }
+  return true;
+}
 
 function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
   const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
@@ -525,8 +539,7 @@ function RegistrarVentaContent() {
   // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
   const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
-  const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
-  const paymentProofInputRef = useRef<HTMLInputElement>(null);
+  const proofPolicy = usePaymentProofPolicy();
   const [paymentOperationNo, setPaymentOperationNo] = useState("");
   const [selectedProofPaymentId, setSelectedProofPaymentId] = useState("");
   const [pendingProofUpload, setPendingProofUpload] = useState<SavedOrderProof | null>(null);
@@ -1361,11 +1374,9 @@ function RegistrarVentaContent() {
     setPendingPaymentsCount(0);
     setPrefilledPayment(null);
     setPaymentProofFile(null);
-    setPaymentProofPreview(null);
     setPaymentOperationNo("");
     setSelectedProofPaymentId("");
     setPendingProofUpload(null);
-    if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
     setBillingSunatProfileId(null);
 
@@ -2707,9 +2718,12 @@ function RegistrarVentaContent() {
         (!prefilledPayment ||
           Math.round(advancePayment * 100) !== Math.round(prefilledPayment.amount * 100) ||
           paymentMethod !== prefilledPayment.method)));
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil.
+  // Aquí solo se avisa en pantalla: el pedido se guarda primero y la captura se sube después.
+  const paymentProofRequired = paymentNeedsProof && !proofPolicy.exempt;
   const paymentProofOk =
     !paymentNeedsProof ||
-    (nroOperacionValido(paymentOperationNo) && (!!paymentProofFile || (!!pendingProofUpload)));
+    (nroOperacionValido(paymentOperationNo) && (!paymentProofRequired || !!paymentProofFile || (!!pendingProofUpload)));
   const operationCheck = useOperationCheck(paymentNeedsProof ? paymentMethod : "", paymentOperationNo);
 
   const canSubmit =
@@ -3921,6 +3935,9 @@ function RegistrarVentaContent() {
                       {operationCheck.state === "duplicate" && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-duplicate">{operationCheck.message}</p>
                       )}
+                      {operationCheck.state === "warning" && (
+                        <p className="text-xs text-amber-700" data-testid="sale-operation-warning">{operationCheck.message}</p>
+                      )}
                       {paymentNeedsProof && !nroOperacionValido(paymentOperationNo) && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-missing">
                           Falta el Nº de operación. Es obligatorio si no es efectivo.
@@ -3932,7 +3949,7 @@ function RegistrarVentaContent() {
                   {/* Comprobante de pago */}
                   <div className="space-y-1">
                     <Label htmlFor="sale-payment-proof">
-                      Comprobante de pago{paymentNeedsProof ? <span className="text-destructive"> *</span> : " (opcional)"}
+                      Comprobante de pago{paymentProofRequired ? <span className="text-destructive"> *</span> : " (opcional)"}
                     </Label>
                     {(orderData?.payments ?? [])
                       .filter((payment) => payment.paymentProofUrl)
@@ -3972,90 +3989,18 @@ function RegistrarVentaContent() {
                         </Select>
                       </div>
                     )}
-                    <div
-                      className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
-                  ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
-                      onClick={() => paymentProofInputRef.current?.click()}
-                    >
-                      <input
-                        id="sale-payment-proof"
-                        ref={paymentProofInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-
-                          const allowedTypes = [
-                            "image/jpeg",
-                            "image/png",
-                            "image/webp",
-                            "application/pdf",
-                          ];
-                          if (!allowedTypes.includes(file.type)) {
-                            toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
-                            return;
-                          }
-
-                          if (file.size > 5 * 1024 * 1024) {
-                            toast.error("El archivo es muy grande. Máximo 5MB.");
-                            return;
-                          }
-
-                          setPaymentProofFile(file);
-
-                          if (file.type.startsWith("image/")) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setPaymentProofPreview(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
-                          } else {
-                            setPaymentProofPreview(null);
-                          }
-                        }}
-                        className="hidden"
-                      />
-
-                      {!paymentProofFile ? (
-                        <div className="space-y-1">
-                          <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
-                          <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {paymentProofPreview ? (
-                            <Image
-                              src={paymentProofPreview}
-                              alt="Preview"
-                              width={200}
-                              height={100}
-                              className="max-h-24 mx-auto rounded-md object-contain"
-                            />
-                          ) : (
-                            <p className="text-sm text-primary font-medium">PDF seleccionado</p>
-                          )}
-                          <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="mt-2"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPaymentProofFile(null);
-                              setPaymentProofPreview(null);
-                              if (paymentProofInputRef.current) {
-                                paymentProofInputRef.current.value = "";
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Quitar
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                        {paymentNeedsProof && !paymentProofFile && !pendingProofUpload && (
+                    <ProofDropzone
+                      variant="full"
+                      inputId="sale-payment-proof"
+                      inputLabel="Comprobante de pago"
+                      file={paymentProofFile}
+                      onFile={setPaymentProofFile}
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      validate={validateSaleProofFile}
+                      disabled={isSubmitting}
+                      globalPaste
+                    />
+                        {paymentProofRequired && !paymentProofFile && !pendingProofUpload && (
                           <p className="text-xs text-destructive" data-testid="sale-proof-missing">
                             Falta la captura del pago. Es obligatoria si no es efectivo.
                           </p>
