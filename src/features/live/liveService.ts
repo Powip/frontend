@@ -247,7 +247,12 @@ export async function updateLiveSeller(
 /** L5b: enlace de invitación (7 días) o de restablecer (1 hora). El token llega una sola vez. */
 export async function issueLiveSellerLink(storeId: string, sellerId: string, kind: "invite" | "reset") {
   return (
-    await axiosAuth.post<{ token: string; kind: "INVITE" | "RESET"; expiresAt: string }>(
+    await axiosAuth.post<{
+      token: string;
+      kind: "INVITE" | "RESET";
+      expiresAt: string;
+      email?: { sent: boolean; mode: string; to: string };
+    }>(
       `${sellersPath(storeId)}/${encodeURIComponent(sellerId)}/access/${kind}`,
     )
   ).data;
