@@ -32,3 +32,17 @@ describe("Detalle del pago · tarjeta «Captura repetida»", () => {
     expect(screen.getByText(texto)).toBeInTheDocument();
   });
 });
+
+describe("Detalle del pago · tarjetas de chequeos en el panel angosto", () => {
+  it("las 6 tarjetas van en una grilla que se adapta al ancho y sus textos parten línea", () => {
+    abrir("OK");
+    const grilla = screen.getByTestId("chequeos");
+    expect(grilla.children).toHaveLength(6);
+    expect(grilla.className).toContain("auto-fit");
+    expect(grilla.className).not.toContain("grid-cols-3");
+    for (const tarjeta of Array.from(grilla.children)) {
+      expect(tarjeta.className).toContain("min-w-0");
+      expect(tarjeta.querySelector("p")?.className).toContain("break-words");
+    }
+  });
+});

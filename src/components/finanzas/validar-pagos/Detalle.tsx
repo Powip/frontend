@@ -24,9 +24,9 @@ function Tarjeta({ titulo, estado, texto }: { titulo: string; estado: Chequeo; t
           ? "border-amber-200 bg-amber-50 text-amber-800"
           : "border-gray-200 bg-gray-50 text-[#6B7280]";
   return (
-    <div className={`rounded-lg border p-2 ${clase}`} data-testid={`chequeo-${titulo}`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wide">{titulo}</p>
-      <p className="mt-0.5 text-xs leading-snug">{texto}</p>
+    <div className={`min-w-0 rounded-lg border p-2 ${clase}`} data-testid={`chequeo-${titulo}`}>
+      <p className="break-words text-[11px] font-semibold uppercase leading-tight tracking-wide">{titulo}</p>
+      <p className="mt-0.5 break-words text-xs leading-snug">{texto}</p>
     </div>
   );
 }
@@ -146,7 +146,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
               </tbody>
             </table>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2" data-testid="chequeos">
               <Tarjeta titulo="Monto" estado={p.chequeos.monto} texto={SIN_IA} />
               <Tarjeta titulo="Fecha y hora" estado={p.chequeos.fecha} texto={SIN_IA} />
               <Tarjeta titulo="Destino" estado={p.chequeos.destino} texto={SIN_IA} />

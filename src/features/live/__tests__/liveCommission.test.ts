@@ -41,3 +41,19 @@ test("same validation messages as the backend", () => {
   );
   expect(agreementError({ type: "PER_UNIT", amount: 2.5 })).toBe("");
 });
+
+// Punto 14: con «El negocio» asume el descuento, el ejemplo se calcula sobre el precio de tienda.
+test("business bears the discount: 10% of the S/ 199 store price, not of the S/ 178 live price", () => {
+  expect(agreementExample({ type: "PERCENT", percent: 10 }, product, "BUSINESS")).toBe(
+    "Si vende 1 Vestido Lino a S/ 178.00 el negocio asume el descuento: gana S/ 19.90 (sobre S/ 199.00).",
+  );
+  expect(agreementExample({ type: "PERCENT", percent: 10 }, product, "SELLER")).toBe(
+    "Si vende 1 Vestido Lino a S/ 178.00 gana S/ 17.80.",
+  );
+  expect(agreementExample({ type: "RESELLER", percent: 30 }, product, "BUSINESS")).toContain(
+    "a precio live (S/ 178.00) gana S/ 59.70 (el negocio asume el descuento).",
+  );
+  expect(agreementExample({ type: "PER_UNIT", amount: 5 }, product, "BUSINESS")).toBe(
+    "Gana S/ 5.00 por cada prenda, sin importar el precio.",
+  );
+});

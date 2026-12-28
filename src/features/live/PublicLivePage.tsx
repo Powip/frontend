@@ -1,6 +1,9 @@
 "use client";
 import { isLiveReadDenied } from "./liveService";
 import { LiveGiftBanner, LiveVolumeHint, liveVolumeFor } from "./LivePromos";
+import LivePackChooseCard from "./LivePackChooseCard";
+import { chooseKey } from "./livePackChoose";
+import type { PackChoiceEntry } from "@/interfaces/IOrder";
 import { isValidMobilePhone, normalizePhone } from "@/lib/phone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -89,7 +92,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
     attempts = useRef(new Map<string, string>()),
     initialized = useRef(false);
   const pendingSelection = useRef<
-    | { product: LiveProduct; quantity: number; items?: undefined; done?: undefined }
+    | { product: LiveProduct; quantity: number; packChoice?: PackChoiceEntry[]; items?: undefined; done?: undefined }
     | { items: SeparateLine[]; done: (variantIds: string[]) => void; product?: undefined; quantity?: undefined }
     | null
   >(null);
@@ -202,19 +205,22 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
       }
     }
   }
-  async function separate(product: LiveProduct, quantity: number, known = customer) {
+  async function separate(product: LiveProduct, quantity: number, known = customer, packChoice?: PackChoiceEntry[]) {
     if (!known.name.trim() || !isValidMobilePhone(known.phone)) {
-      pendingSelection.current = { product, quantity };
+      pendingSelection.current = { product, quantity, packChoice };
       setWelcome(true);
       return;
     }
     const epoch = generation.current;
-    await operate(`reserve:${product.variantId}:${quantity}:${known.phone}`, async (id) => {
+    // Un pack «a elegir» reintenta con la misma clave solo si la elección es la misma.
+    const choiceKey = packChoice?.length ? `:${chooseKey(packChoice)}` : "";
+    return await operate(`reserve:${product.variantId}:${quantity}:${known.phone}${choiceKey}`, async (id) => {
       await reserveLiveProduct(storeId, visitor, {
         variantId: product.variantId,
         quantity,
         customer: { name: known.name, phone: known.phone },
         idempotencyKey: id,
+        ...(packChoice?.length ? { packChoice } : {}),
       });
       if (epoch !== generation.current) return;
       setNotice(
@@ -276,7 +282,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
     if (selection) {
       pendingSelection.current = null;
       if (selection.items) await separateMany(selection.items, selection.done);
-      else await separate(selection.product, selection.quantity);
+      else await separate(selection.product, selection.quantity, undefined, selection.packChoice);
     }
   }
   const reservations =
@@ -578,7 +584,20 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
               <>
               <LiveGiftBanner promos={data?.promos} cart={cartPromos} />
               <div className="grid gap-3.5 px-4 pt-3.5">
-                {grouped.map((variants) => (
+                {grouped.map((variants) =>
+                  variants[0].packChoose ? (
+                    <LivePackChooseCard
+                      key={`${storeId}/${variants[0].productId || variants[0].variantId}`}
+                      product={variants[0]}
+                      volume={liveVolumeFor(data?.promos, [variants[0].variantId])}
+                      reservations={reservations}
+                      featured={variants[0].variantId === data?.session?.pinnedVariantId}
+                      busy={busy}
+                      maxCart={data?.isTrusted ? 10000 : Math.max(0, (data?.config.maxReservedUnits || 5) - units)}
+                      minutes={data?.config.reservationMinutes || 15}
+                      onSeparate={(pack, quantity, choice) => separate(pack, quantity, customer, choice)}
+                    />
+                  ) : (
                   <ProductCard
                     key={`${storeId}/${variants[0].productId || variants[0].variantId}`}
                     variants={variants}
@@ -599,7 +618,8 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
                     onSeparateMany={separateMany}
                     onDetail={() => setDetail(variants)}
                   />
-                ))}
+                  ),
+                )}
               </div>
               </>
             )}
@@ -854,7 +874,7 @@ function ProductCard({
   busy: boolean;
   maxCart: number;
   minutes: number;
-  onSeparate: (p: LiveProduct, q: number) => Promise<void>;
+  onSeparate: (p: LiveProduct, q: number) => Promise<unknown>;
   /** Varias variantes juntas (S y M, 2 S…); `done` recibe las que quedaron separadas. */
   onSeparateMany: (items: SeparateLine[], done: (variantIds: string[]) => void) => Promise<void>;
   /** FEAT-32 M7: abre «Ver detalle» (fotos y descripción). */

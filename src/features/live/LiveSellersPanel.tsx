@@ -411,7 +411,13 @@ function SuggestedAgreement({
       description="La comisión se acuerda con cada creadora (botón ⚙ Acuerdo). Esta es solo la propuesta que se carga al invitar a una nueva; después la ajustas con ella. No hay comisión por producto."
       aside={<LiveSaveState dirty={dirty} savedAt={savedAt} />}
     >
-      <LiveAgreementEditor value={draft} onChange={setDraft} product={product} disabled={disabled || busy} />
+      <LiveAgreementEditor
+        value={draft}
+        onChange={setDraft}
+        product={product}
+        disabled={disabled || busy}
+        bearer={draftBearer}
+      />
       <div className="mt-4 grid gap-2 border-t pt-4">
         <div>
           <b className="block text-sm font-semibold">Si el vendedor da un código de descuento</b>
