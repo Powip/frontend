@@ -1,3 +1,4 @@
+import { isChosicaName } from "@/features/shipping/district-names";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 import type {
@@ -21,7 +22,10 @@ const plain = (value: string | null | undefined) =>
 export function matchMercourierDistrict(catalog: MercourierCatalog | null | undefined, district: string | null | undefined): string {
   const wanted = plain(district);
   if (!wanted || !catalog) return "";
-  return catalog.districts.find((item) => plain(item.name) === wanted)?.name ?? "";
+  const exact = catalog.districts.find((item) => plain(item.name) === wanted);
+  // Lurigancho y Chosica son el mismo distrito: vale el nombre que use MERCourier.
+  const found = exact ?? (isChosicaName(district) ? catalog.districts.find((item) => isChosicaName(item.name)) : undefined);
+  return found?.name ?? "";
 }
 
 /** Celular de 9 dígitos: quita espacios, «+51» y otros signos. */

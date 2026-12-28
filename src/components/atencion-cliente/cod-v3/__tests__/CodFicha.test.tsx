@@ -115,6 +115,21 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { direccion: "Calle Sol 5" }, CON_LIMITE));
   });
 
+  it("«Chosica» se elige y se guarda con ese nombre, igual que en Registrar venta", async () => {
+    const { user } = montar(ficha({ cliente: { ...ficha().cliente, departamento: "Lima", provincia: "Lima", distrito: "San Juan De Lurigancho" } }));
+    const distrito = await screen.findByLabelText("Distrito");
+    await user.click(distrito); await user.type(distrito, "chosica");
+    await user.click(screen.getByRole("option", { name: /^Chosica/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1$/), { distrito: "Chosica" }, CON_LIMITE));
+  });
+
+  it("un pedido que ya dice «CHOSICA» no se marca como distrito fuera de la lista", async () => {
+    montar(ficha({ cliente: { ...ficha().cliente, departamento: "Lima", provincia: "Lima", distrito: "CHOSICA" } }));
+    const distrito = await screen.findByLabelText("Distrito");
+    expect(distrito).toHaveValue("Chosica");
+    expect(distrito).toHaveAttribute("aria-invalid", "false");
+  });
+
   it("busca el distrito sin importar tildes ni mayúsculas; lo que no está en la lista no se guarda", async () => {
     const { user } = montar();
     const distrito = await screen.findByLabelText("Distrito");
@@ -307,6 +322,11 @@ describe("ficha del lead", () => {
     const { user } = montar();
     await elegir(user, "Courier", "Motorizado Lima");
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_MO }, CON_LIMITE));
+  });
+
+  it("agencias: con «Chosica» van primero las de Lurigancho", () => {
+    const a = (id: string, distrito: string) => ({ id, nombre: id, direccion: "", departamento: "LIMA", provincia: "LIMA", distrito });
+    expect(agenciasCercanas([a("sjl", "SAN JUAN DE LURIGANCHO"), a("chosica", "LURIGANCHO")], { departamento: "Lima", provincia: "Lima", distrito: "Chosica" }).map((o) => o.valor)).toEqual(["chosica", "sjl"]);
   });
 
   it("agencias: primero las del distrito, luego las de la provincia y al final el resto", () => {
