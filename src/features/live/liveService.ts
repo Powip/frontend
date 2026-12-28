@@ -311,6 +311,8 @@ export async function reserveLiveProduct(
     quantity: number;
     customer: LiveCustomer;
     idempotencyKey: string;
+    /** Punto 15: pack «a elegir»: variante elegida por prenda (mismo `packChoice` de las ventas normales). */
+    packChoice?: { slot: number; variantId: string; quantity: number }[];
   },
 ) {
   return (
