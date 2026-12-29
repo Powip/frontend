@@ -251,7 +251,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                 <section className="space-y-3 rounded-lg border p-3" aria-label="Datos para la devolución">
                   <div>
                     <p className="text-sm font-semibold">El cliente lo envía por Shalom a estos datos</p>
-                    <p className="text-xs text-muted-foreground">Tu cambio sale cuando lo recojas y lo revises.</p>
+                    <p className="text-xs text-muted-foreground">{movimientos(f, items).entrega.length ? "El producto nuevo sale cuando recojas y revises este." : "El caso se cierra cuando lo recojas y lo revises."}</p>
                   </div>
                   <DatosDevolucionForm datos={datos} onCambio={(c) => poner({ devolucion: { ...datos, ...c } })} />
                   {permisos.recibir && datosNuevos && !faltaDatos(datos) && (
@@ -395,9 +395,9 @@ const NOTA_SOLUCION: Record<string, string> = {
   "falto-cancelar": "Se queda con lo que llegó.",
   "llego_otro-cambiar": "Se lleva el correcto y se recoge el otro.",
   "llego_otro-quedar": "No se mueve nada.",
-  "llego_otro-devolver": "Solo recojo.",
+  "llego_otro-devolver": "No se le envía otro producto.",
   "quiere_cambiar-cambiar": "Otra talla, color o producto.",
-  "quiere_cambiar-devolver": "Solo recojo.",
+  "quiere_cambiar-devolver": "No se le envía otro producto.",
 };
 
 function Campo({ id, titulo, children }: { id: string; titulo: string; children: ReactNode }) {
