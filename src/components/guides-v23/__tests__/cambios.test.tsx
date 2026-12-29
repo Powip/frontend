@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -8,6 +8,7 @@ import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 import { CambioDialog } from "../CambioDialog";
 import { accionCambio, columnasCambio, mensajeCliente } from "../cambios";
 import { MarcaVinculado } from "../EtiquetasPedido";
+import { NuevaSolicitudDialog } from "../NuevaSolicitudDialog";
 import { SolicitudesTab } from "../SolicitudesTab";
 
 global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -19,6 +20,8 @@ jest.mock("@/services/solicitudesService", () => ({
   getSolicitudes: jest.fn().mockResolvedValue({ puedeResolver: true, segundoContacto: null, items: [] }),
   getSolicitudesResumen: jest.fn().mockResolvedValue({ porRevisar: 0, enProceso: 0, destinosNegocioMes: 0, costoExtraMes: 5, puedeResolver: true }),
 }));
+const mockBuscar = jest.fn();
+jest.mock("@/services/businessSalesService", () => ({ getBusinessSalesPage: (...a: unknown[]) => mockBuscar(...a) }));
 let mockRol = "ADMIN";
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1", role: mockRol, permissions: [] } }, hasPermission: () => mockRol === "ADMIN" }),
@@ -110,7 +113,9 @@ it("registra un faltante: calcula, pide lo que falta, guarda y muestra el caso",
   const guardar = screen.getByRole("button", { name: "Crear" });
   await waitFor(() => expect(guardar).toBeEnabled());
   expect(screen.getByTestId("cambio-resumen")).toHaveTextContent("Saldo que cobra el pedido originalS/ 19.00");
-  await userEvent.click(guardar);
+  // Dos clics en el mismo instante: se manda una sola vez.
+  act(() => { guardar.click(); guardar.click(); });
+  await waitFor(() => expect(api.crearCambio).toHaveBeenCalledTimes(1));
   expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({
     lineas: [{ itemId: "i1", quePaso: "falto", solucion: "enviar", cantidad: 1, ubicacion: "almacen" }],
     causa: "negocio", costoEnvio: 8, pagaEnvio: "negocio", acuerdoMedio: "whatsapp", operationId: expect.any(String),
@@ -123,6 +128,20 @@ it("si el pedido no admite un cambio, dice por qué", async () => {
   api.getCambiosPedido.mockResolvedValue(pedido({ motivoNo: "Es un pedido de Live." }));
   mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
   expect(await screen.findByText("Es un pedido de Live.")).toBeInTheDocument();
+});
+
+it("«Nueva solicitud»: un pedido entregado abre «Faltante o cambio» y uno con caso en curso abre su caso", async () => {
+  const fila = (c = {}) => ({ id: "o1", orderNumber: "ORD-1", status: "ENTREGADO", customer: { fullName: "Ana Pérez" }, cambios: [], ...c });
+  api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [caso()] }));
+  for (const [cambios, titulo] of [[[], "Faltante o cambio"], [[etiqueta()], "Acuerdo con el cliente"]] as const) {
+    mockBuscar.mockResolvedValue({ data: [fila({ cambios }), fila({ id: "o9", orderNumber: "ORD-9", status: "ANULADO" })] });
+    const { unmount } = mostrar(<NuevaSolicitudDialog onClose={jest.fn()} />);
+    await userEvent.type(screen.getByLabelText("Buscar pedido"), "ana");
+    await userEvent.click(await screen.findByRole("button", { name: /ORD-1/ }));
+    expect(screen.queryByText("ORD-9")).not.toBeInTheDocument();
+    expect(await screen.findByText(titulo)).toBeInTheDocument();
+    unmount();
+  }
 });
 
 it("Solicitudes: los casos salen en la lista, se filtran, suman al costo y los cerrados van a «Hechas»", async () => {
