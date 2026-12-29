@@ -10,6 +10,9 @@ import type { PanelSourceRegistry } from "@/features/panel-control/shared/data/p
 import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel-state.model";
 import { PanelShell } from "../shell/PanelShell";
 
+// El bloque Equipo (Comisiones v7) usa la sesión real; aquí no se prueba.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
+
 const toastSuccess = jest.fn();
 const toastError = jest.fn();
 jest.mock("sonner", () => ({

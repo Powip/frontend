@@ -120,6 +120,18 @@ describe("ShippingCostCell", () => {
     expect(input.value).toBe("15.00");
   });
 
+  it("si el costo lo informa el courier (409), muestra el motivo del servidor", async () => {
+    const message = "El costo de envío lo informa Shalom: no se puede cambiar a mano.";
+    mockedPatch.mockRejectedValueOnce({ response: { status: 409, data: { code: "COSTO_LO_INFORMA_EL_COURIER", message } } });
+    const { input, user } = setup(0);
+
+    await user.type(input, "20");
+    await user.tab();
+
+    await waitFor(() => expect(mockedToast.error).toHaveBeenCalledWith(message));
+    expect(input.value).toBe("");
+  });
+
   it("si el servidor falla, avisa, no actualiza la tabla y restaura el valor anterior", async () => {
     mockedPatch.mockRejectedValueOnce(new Error("500"));
     const { input, onSaved, user } = setup("15.00");

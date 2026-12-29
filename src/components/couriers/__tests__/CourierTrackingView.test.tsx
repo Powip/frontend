@@ -777,6 +777,57 @@ describe("CourierTrackingView — Shalom (FEAT-43)", () => {
       expect(field("Nro Tracking")).toHaveValue("96119999");
     });
 
+    const conGuia = (registro: object) =>
+      mockedGet.mockImplementation((url: string) =>
+        Promise.resolve({
+          data: url.includes("/order-header/store/")
+            ? [manual]
+            : url.endsWith("/registros")
+              ? { registros: [{ ...vigente, numeroGuia: "96110000", costoEnvio: null, ...registro }] }
+              : url.includes("/shipping-guides/order/")
+                ? { id: "g-1" }
+                : [{ ...guides[0], orders: [{ id: "o-man" }] }],
+        }),
+      );
+
+    it("el número vencido no se muestra: la fila pide la guía nueva y la guarda en el historial", async () => {
+      mockV23 = true;
+      conGuia({ vencidoEn: "2026-09-27T12:00:00Z", consultaShalom: "no_encontrada" });
+      render(<CourierTrackingView />);
+      expect(await screen.findByText("Registro vencido")).toBeInTheDocument();
+      expect(field("Nro Tracking")).toHaveValue("");
+      expect(field("Código")).toHaveValue("");
+      expect(screen.queryByText("No encontrada en Shalom")).not.toBeInTheDocument();
+
+      mockedPost.mockReset();
+      mockedPost.mockRejectedValueOnce({ response: { status: 409, data: { code: "REGISTRO_VENCIDO", message: "Esta guía ya venció" } } });
+      mockedPost.mockResolvedValue({ data: {} });
+      fireEvent.change(field("Nro Tracking"), { target: { value: "96119999" } });
+      fireEvent.change(field("Código"), { target: { value: "AB12" } });
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() => expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith("Esta guía ya venció"));
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() => expect(screen.queryByText("Registro vencido")).not.toBeInTheDocument());
+      expect(mockedPost).toHaveBeenCalledWith(expect.stringContaining("/shipping-guides/g-1/registros/o-man/manual"), {
+        numero: "96119999", codigo: "AB12", oficina: "AV. GRAU",
+      });
+      expect(field("Nro Tracking")).toHaveValue("96119999");
+    });
+
+    it("mientras Shalom no informa el costo, lo dice; sin la versión 2.3 no consulta el historial", async () => {
+      mockV23 = true;
+      conGuia({ consultaShalom: "pendiente" });
+      const view = render(<CourierTrackingView />);
+      expect(await screen.findByText("Trayendo de API")).toBeInTheDocument();
+      expect(field("Nro Tracking")).toHaveValue("96110000");
+      view.unmount();
+      mockV23 = false;
+      mockedGet.mockClear();
+      render(<CourierTrackingView />);
+      await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+      expect(mockedGet).not.toHaveBeenCalledWith(expect.stringContaining("/registros"), expect.anything());
+    });
+
     it("una guía de antes de la versión 2.3 se corrige directo en el pedido, sin pisar cambios ajenos", async () => {
       mockedPatch.mockResolvedValue({ data: {} });
       await abrir([]);

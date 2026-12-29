@@ -1,5 +1,6 @@
 "use client";
 
+import { EquipoResumenCard } from "@/features/equipo/EquipoResumenCard";
 import { usePanel } from "@/features/panel-control/shared/state/panel-context";
 import { ConfigCanalesView } from "./ConfigCanalesView";
 import { CallCenterView } from "./callcenter/CallCenterView";
@@ -21,6 +22,22 @@ export function TabContent() {
   const { view } = usePanel();
   if (view.access !== "permitido") return null;
   if (view.requiereAsesorPreview) return <PreviewAsesorPrompt />;
+  // Quien aprueba comisiones y no tiene «Resumen» ve el bloque Equipo en su primera pestaña.
+  // El bloque se oculta solo para quien no aprueba.
+  if (!view.tabs.includes("resumen") && view.tab === view.tabs[0] && view.tab !== "configuracion") {
+    return (
+      <div className="space-y-3.5">
+        <TabBody />
+        <EquipoResumenCard />
+      </div>
+    );
+  }
+  return <TabBody />;
+}
+
+function TabBody() {
+  const { view } = usePanel();
+  if (view.access !== "permitido") return null;
 
   switch (view.tab) {
     case "resumen":

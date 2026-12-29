@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import type { Campana, MiembroResumen, MiResumen } from "@/services/equipoService";
 import { getMiResumen } from "@/services/equipoService";
 import { avanceCampana, Premio } from "./CampanasScreen";
+import { MiComision } from "./comp/MiComision";
 import {
   Avatar,
   Barra,
@@ -200,7 +201,7 @@ function Contenido({
           historial={sub === "historial"}
         />
       )}
-      {seccion === "comisiones" && <Comisiones d={d} historial={sub === "historial"} />}
+      {seccion === "comisiones" && <Comisiones d={d} historial={sub === "historial"} userId={userId} />}
       {seccion === "perfil" && (
         <Perfil
           yo={d.yo}
@@ -773,7 +774,7 @@ function MisCampanas({
   );
 }
 
-function Comisiones({ d, historial }: { d: MiResumen; historial: boolean }) {
+function Comisiones({ d, historial, userId }: { d: MiResumen; historial: boolean; userId?: string }) {
   const yo = d.yo;
   const total = d.historialComisiones.reduce((s, h) => s + h.monto, 0);
   const actual = (
@@ -823,13 +824,20 @@ function Comisiones({ d, historial }: { d: MiResumen; historial: boolean }) {
       )}
     </Seccion>
   );
-  return historial ? (
-    lista
-  ) : (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {actual}
-      {lista}
-    </div>
+  if (historial) return lista;
+  // Con esquema de Comisiones v2 se muestra el detalle nuevo; si no, la vista anterior.
+  return (
+    <MiComision
+      periodo={d.periodo}
+      userId={userId}
+      propio={!userId}
+      sinEsquema={
+        <div className="grid gap-4 lg:grid-cols-2">
+          {actual}
+          {lista}
+        </div>
+      }
+    />
   );
 }
 
