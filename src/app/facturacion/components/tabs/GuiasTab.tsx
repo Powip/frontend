@@ -16,11 +16,12 @@ import { GreModeBanner } from "@/components/gre/GreModeBanner";
 import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
+  getUbigeoApi,
   markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
-import { greKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
+import { greKeys, ubigeoKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
 import type {
   DespatchAdvice,
   DespatchAdviceStatus,
@@ -40,7 +41,7 @@ import {
 } from "@/features/sunat/despatch-advice/utils/gre-form";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
-import { type DespatchAdviceIssuer, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
+import { type DespatchAdviceIssuer, type DespatchAdvicePlaceNames, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
 import { downloadFile } from "@/utils/http/download-file";
 
 // FEAT-24 H12 — Facturación › Guías de remisión, real (reemplaza el mock en
@@ -49,6 +50,8 @@ import { downloadFile } from "@/utils/http/download-file";
 // PDF, filtros por fecha, estado y motivo; y emitir una guía desde un pedido.
 
 const PAGE_SIZE = 20;
+/** Lo máximo que el PDF espera los nombres del ubigeo antes de imprimir sin ellos. */
+const PLACE_NAMES_TIMEOUT_MS = 4000;
 const STATUSES: DespatchAdviceStatus[] = ["PENDING", "SENT", "ACCEPTED", "ACCEPTED_WITH_OBSERVATION", "REJECTED"];
 const SELECT_CLASS = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -80,6 +83,8 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Guía cuyo PDF se está armando: un segundo clic no descarga dos veces.
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<DespatchAdvice | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
@@ -153,6 +158,32 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
     }
   };
 
+  // La guía guarda solo el código de ubigeo: los nombres (distrito, provincia,
+  // departamento) se leen del catálogo INEI al imprimir, así también salen al
+  // reimprimir guías ya emitidas. Si el catálogo falla o tarda más de unos segundos,
+  // se imprime sin ellos: el PDF nunca se queda esperando.
+  const placeNames = async (ubigeo: string | undefined): Promise<DespatchAdvicePlaceNames | null> => {
+    if (!ubigeo || !/^\d{6}$/.test(ubigeo)) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), PLACE_NAMES_TIMEOUT_MS);
+    });
+    const names = queryClient
+      .fetchQuery({
+        queryKey: ubigeoKeys.code(ubigeo),
+        queryFn: ({ signal }) => getUbigeoApi(ubigeo, signal),
+        retry: false,
+        staleTime: Infinity,
+        networkMode: "always",
+      })
+      .catch(() => null);
+    try {
+      return await Promise.race([names, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const downloadGrePdf = async (advice: DespatchAdvice) => {
     // Sin ningún RUC activo no se imprime (#310, #314): el PDF no adivina el RUC.
     if (!issuer) {
@@ -164,15 +195,23 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       toast.error(`La guía ${advice.number} es del RUC ${advice.rucIssuer}. Para imprimirla, elige ese RUC en el filtro «RUC emisor».`);
       return;
     }
+    if (pdfBusyId) return;
+    setPdfBusyId(advice.id);
     try {
       let qrDataUrl: string | null = null;
       if (advice.qrUrl) {
         const QRCode = await import("qrcode");
         qrDataUrl = await QRCode.toDataURL(advice.qrUrl, { margin: 1, width: 256 });
       }
-      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl }));
+      const [origin, destination] = await Promise.all([
+        placeNames(advice.payload?.origin?.ubigeo),
+        placeNames(advice.payload?.destination?.ubigeo),
+      ]);
+      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl, places: { origin, destination } }));
     } catch {
       toast.error("No se pudo generar el PDF de la guía.");
+    } finally {
+      setPdfBusyId(null);
     }
   };
 
@@ -358,7 +397,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> CDR
                               </Button>
                             ) : null}
-                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} onClick={() => void downloadGrePdf(advice)}>
+                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} disabled={pdfBusyId === advice.id} onClick={() => void downloadGrePdf(advice)}>
                               <FileText className="h-3.5 w-3.5" aria-hidden="true" /> PDF
                             </Button>
                           </div>

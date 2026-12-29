@@ -19,6 +19,33 @@ const day = (value: string) => {
 
 const place = (value: { address: string; establishmentCode?: string | null } | undefined) => value?.address ?? "—";
 
+/**
+ * Nombres INEI del ubigeo de un punto (los da ms-sunat a partir del código). La guía solo guarda
+ * la dirección escrita y el código: sin estos nombres el papel no dice distrito ni provincia, y
+ * las agencias leen el papel, no el QR.
+ */
+export interface DespatchAdvicePlaceNames {
+  department: string;
+  province: string;
+  district: string;
+}
+
+const placeName = (value: string | null | undefined) => value?.trim() || "—";
+
+const placeRow = (
+  label: string,
+  point: { address: string; ubigeo: string; establishmentCode?: string | null } | undefined,
+  names: DespatchAdvicePlaceNames | null | undefined,
+): string[] => [
+  label,
+  place(point),
+  placeName(names?.district),
+  placeName(names?.province),
+  placeName(names?.department),
+  point?.ubigeo ?? "—",
+  point?.establishmentCode ?? "—",
+];
+
 /** Emisor de la guía: RUC, razón social y dirección del perfil SUNAT que la emitió. */
 export interface DespatchAdviceIssuer {
   ruc: string;
@@ -34,6 +61,8 @@ export interface DespatchAdvicePdfOptions {
   issuer?: DespatchAdviceIssuer | null;
   /** QR del link de SUNAT como data URL PNG. */
   qrDataUrl?: string | null;
+  /** Distrito, provincia y departamento de la partida y la llegada (por su ubigeo). */
+  places?: { origin?: DespatchAdvicePlaceNames | null; destination?: DespatchAdvicePlaceNames | null };
 }
 
 export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchAdvicePdfOptions = {}): PdfDocSpec {
@@ -70,7 +99,12 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
     meta: [
       ["Emisor", issuer ? `${issuer.razonSocial} · RUC ${advice.rucIssuer}` : `RUC ${advice.rucIssuer}`],
       ["Estado SUNAT", voidedInSol ? GRE_VOIDED_IN_SOL_LABEL : (GRE_STATUS_LABEL[advice.status] ?? advice.status)],
-      ["Motivo", `${advice.transferReason} · ${GRE_REASON_LABEL[advice.transferReason] ?? ""}`],
+      [
+        "Motivo",
+        `${advice.transferReason} · ${GRE_REASON_LABEL[advice.transferReason] ?? ""}${
+          payload.transferReasonDescription ? ` (${payload.transferReasonDescription})` : ""
+        }`,
+      ],
       ["Modalidad", `${advice.transportMode} · ${GRE_MODE_LABEL[advice.transportMode] ?? ""}`],
       [advice.transportMode === "01" ? "Entrega al transportista" : "Inicio del traslado", day(payload.transferStartDate)],
       ["Peso bruto / bultos", `${payload.grossWeightKg} kg · ${payload.packageCount} bulto(s)`],
@@ -81,10 +115,10 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
     tables: [
       {
         title: "Partida y llegada",
-        head: ["Punto", "Dirección", "Ubigeo", "Establecimiento"],
+        head: ["Punto", "Dirección", "Distrito", "Provincia", "Departamento", "Ubigeo", "Establec."],
         rows: [
-          ["Partida", place(payload.origin), payload.origin?.ubigeo, payload.origin?.establishmentCode ?? "—"],
-          ["Llegada", place(payload.destination), payload.destination?.ubigeo, payload.destination?.establishmentCode ?? "—"],
+          placeRow("Partida", payload.origin, options.places?.origin),
+          placeRow("Llegada", payload.destination, options.places?.destination),
         ],
       },
       { title: "Transporte", head: ["Dato", "Detalle"], rows: transportRows },
