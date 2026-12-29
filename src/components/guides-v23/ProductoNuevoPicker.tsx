@@ -39,7 +39,8 @@ export function ProductoNuevoPicker({ orderId, item, cantidad, onElegir, titulo 
       ) : (
         <ul className="max-h-52 overflow-y-auto rounded-md border" aria-label="Productos para el cambio" aria-busy={isFetching}>
           {data.map((p) => {
-            const alcanza = p.stock === null || p.stock >= cantidad;
+            // Para compensar tiene que valer algo.
+            const alcanza = (p.stock === null || p.stock >= cantidad) && (!conPrecio || p.precio > 0);
             return (
               <li key={p.variantId}>
                 <button type="button" disabled={!alcanza} onClick={() => onElegir(p)}

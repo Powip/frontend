@@ -972,7 +972,8 @@ function RegistrarVentaContent() {
 
       // Método de referencia: el del pago PENDING más antiguo; si no hay, el
       // del primer pago registrado.
-      const referencePayment = pendientes[0] ?? paymentsByDate[0];
+      // El saldo a favor no es un método que se elija.
+      const referencePayment = pendientes[0] ?? paymentsByDate.find((p) => String(p.paymentMethod) !== "SALDO_FAVOR");
       const prefilledMethod = referencePayment?.paymentMethod ?? "";
       if (prefilledMethod) {
         setPaymentMethod(prefilledMethod);
@@ -1891,9 +1892,11 @@ function RegistrarVentaContent() {
         }
         if (!orderId) {
           let createPayload: Record<string, unknown> = { ...payload, ...crmSalePayload(crmCtx) };
-          if (cart.some((item) => isTracked(item.trackingMode))) {
+          const conSeries = cart.some((item) => isTracked(item.trackingMode));
+          // Con saldo a favor también: si la respuesta se pierde, repetir la venta gastaría saldo de más.
+          if (conSeries || saldoAplicado > 0) {
             const operationId = crypto.randomUUID();
-            createPayload = { ...payload, operationId };
+            createPayload = { ...(conSeries ? payload : createPayload), operationId };
             const operation: PendingSaleOperation = { operationId, method: "post", url: `${GATEWAY.ventas}/order-header/manual`, payload: createPayload };
             persistSaleOperation(trackedSaleKey, operation);
             setPendingTrackedSale(operation);
@@ -2114,7 +2117,8 @@ function RegistrarVentaContent() {
         }
         const pending = readSaleOperation(trackedSaleKey);
         if (pending && canCorrectTrackingRequest(error)) {
-          const rejected = { ...pending, definitiveRejection: true };
+          // Sin series no quedó nada a medias: se corrige en el mismo formulario.
+          const rejected = cart.some((item) => isTracked(item.trackingMode)) || orderData ? { ...pending, definitiveRejection: true } : null;
           persistSaleOperation(trackedSaleKey, rejected);
           setPendingTrackedSale(rejected);
         }

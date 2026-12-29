@@ -266,9 +266,9 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                   )}
                 </section>
               )}
-              {aLaVista && quedaAFavor(aLaVista) > 0 && (
+              {((aLaVista && quedaAFavor(aLaVista) > 0) || (errorCalculo && f.compensa)) && (
                 <div>
-                  <p className="mb-2 text-sm font-semibold">{soles(quedaAFavor(aLaVista))} a favor del cliente</p>
+                  <p className="mb-2 text-sm font-semibold">{aLaVista ? `${soles(quedaAFavor(aLaVista))} a favor del cliente` : "Saldo a favor del cliente"}</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {conDevolucion && <Opcion activa={f.aFavor === "devolver"} titulo="Devolver el dinero" nota="Lo registra Administración o Finanzas" onClick={() => poner({ aFavor: "devolver" })} />}
                     <Opcion activa={f.aFavor === "saldo"} titulo="Saldo para su próxima compra" nota="Queda a nombre del cliente" onClick={() => poner({ aFavor: "saldo" })} />

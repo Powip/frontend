@@ -241,6 +241,22 @@ describe("Registrar venta — saldo a favor del cliente (FEAT-44 T5)", () => {
     expect(postedOrder()).not.toHaveProperty("saldoFavor");
   }, 20000);
 
+  it("si se pierde la respuesta, la venta queda pendiente de confirmar y no se puede repetir", async () => {
+    conSaldo(30);
+    const user = await conShalom();
+    await user.click(opcion(/Cliente paga al recibir/));
+    await user.click(await screen.findByRole("checkbox", { name: /Usar su saldo a favor/ }));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    const post = http.post.getMockImplementation();
+    http.post.mockImplementation(() => Promise.reject(new Error("Network Error")));
+    await user.click(submitButton());
+    expect(await screen.findByText("Venta pendiente de confirmar")).toBeInTheDocument();
+    expect(postedOrder().operationId).toEqual(expect.any(String));
+    http.post.mockImplementation(post!);
+    localStorage.clear();
+    sessionStorage.clear();
+  }, 20000);
+
   it("al editar una venta no se ofrece", async () => {
     conSaldo(30);
     mockSearchParams = new URLSearchParams({ orderId: "order-existing" });

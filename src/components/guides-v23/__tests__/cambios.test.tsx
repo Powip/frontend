@@ -297,6 +297,25 @@ describe("FEAT-44 T3 — cambio con recojo", () => {
     await waitFor(() => expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({ aFavor: "compensar", varianteCompensaId: "v9" })));
   });
 
+  it("si no se puede calcular con el que compensa, se puede elegir otro", async () => {
+    const base = { ajuste: 0, total: 89, pagado: 89, cubierto: 89, totalNuevo: 79, cobrar: 0, cobrarDelOriginal: 0, envioCliente: 0 };
+    api.calcularCambio.mockImplementation(async (_id: string, b: { varianteCompensaId?: string }) => { if (b.varianteCompensaId) throw new Error("x"); return { ...base, aFavor: 10, compensado: 0 }; });
+    api.getProductosNuevos.mockResolvedValue([
+      { variantId: "v9", productoId: "p9", nombre: "Medias", variante: "Negro", sku: "M", imagen: null, precio: 14, stock: 3, mismoProducto: false },
+      { variantId: "v7", productoId: "p7", nombre: "Muestra", variante: "", sku: "G", imagen: null, precio: 0, stock: 5, mismoProducto: false },
+    ]);
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    await elegir(/Qué pasó/, "falto");
+    await elegir(/Qué quiere/, "enviar");
+    await elegir(/Dónde está/, "almacen");
+    await userEvent.click(await screen.findByText("Enviar otro producto para compensar"));
+    expect(await screen.findByRole("button", { name: /Muestra/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /Medias/ }));
+    expect((await screen.findAllByText(/No se pudo calcular/)).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar" }));
+    expect(await screen.findByRole("button", { name: /Medias/ })).toBeEnabled();
+  });
+
   it("si el que compensa cuesta menos, el resto queda para la próxima compra", () => {
     expect(textoCompensa({ aFavor: 4, compensado: 6 }, 6)).toBe("Cubre S/ 6.00 de saldo. Quedan S/ 4.00 para su próxima compra.");
     expect(textoCompensa({ aFavor: 0, compensado: 10 }, 10)).toBe("Cubre S/ 10.00 de saldo.");
