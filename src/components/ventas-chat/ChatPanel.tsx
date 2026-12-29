@@ -648,7 +648,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             {IMAGE_CHANNELS.includes(conversation.channel) && (
               <>
                 <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
-                <SendAudioButton conversationId={conversation.id} disabled={!canType || closed} />
+                <SendAudioButton conversationId={conversation.id} channel={conversation.channel} disabled={!canType || closed} />
               </>
             )}
             <Button

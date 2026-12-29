@@ -47,6 +47,8 @@ export function crearPedidoUrl(conversation: PhoneSource & Pick<Conversation, "i
   const q = new URLSearchParams({
     crmConversationId: conversation.id,
     ...(usable ? { crmPhone: phone } : {}),
+    // Teléfono oculto: registrar-venta busca y crea el cliente por el chat.
+    ...(phone && !usable ? { crmPhoneHidden: "1" } : {}),
     returnTo: bandejaUrl(conversation.id),
   });
   return `/registrar-venta?${q.toString()}`;

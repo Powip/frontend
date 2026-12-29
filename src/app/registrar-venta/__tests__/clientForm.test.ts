@@ -23,6 +23,14 @@ function client(overrides: Partial<Client> = {}): Client {
 }
 
 describe("cambios del cliente al registrar una venta", () => {
+  it("nunca manda el teléfono si el del cliente está oculto", () => {
+    const original = client({ phoneNumber: "+51 951 *** 245" });
+    for (const phoneNumber of ["+51 951 *** 245", "951245", ""]) {
+      const form = { ...clientToFormFields(original), phoneNumber, fullName: "Otro nombre" };
+      expect(buildClientUpdatePayload(original, form)).toEqual({ fullName: "Otro nombre" });
+    }
+  });
+
   it("sends snapshot-order delivery changes only to the order and preserves identity updates separately", () => {
     const changes = {
       fullName: "Cliente corregido",

@@ -14,19 +14,28 @@ import {
 } from "@/components/ui/dialog";
 import { crmKeys } from "@/lib/crmSse";
 import { crmError, sendAudioMessage } from "@/services/crmService";
-import type { Message, MessagePage } from "@/types/crm";
+import type { Conversation, Message, MessagePage } from "@/types/crm";
 
 export const MAX_AUDIO_BYTES = 16 * 1024 * 1024;
 /** Una nota de voz larga pesa mucho y el cliente no la escucha: tope de 5 minutos. */
 export const MAX_RECORDING_SECONDS = 5 * 60;
 export const AUDIO_ACCEPT = "audio/mpeg,audio/mp3,audio/ogg,audio/opus,audio/mp4,audio/x-m4a,audio/aac,audio/webm,.mp3,.ogg,.opus,.m4a,.webm";
 
+/** Instagram no acepta Ogg, Opus ni WebM. */
+export const INSTAGRAM_AUDIO_ACCEPT = "audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/aac,.mp3,.m4a,.mp4";
+
 /** Motivo para no aceptar el archivo, o null si se puede enviar (el servidor revisa el formato real). */
-export function audioProblem(file: Pick<File, "type" | "size" | "name">): string | null {
+export function audioProblem(
+  file: Pick<File, "type" | "size" | "name">,
+  channel?: Conversation["channel"],
+): string | null {
   if (file.size === 0) return "El audio está vacío.";
   if (file.size > MAX_AUDIO_BYTES) return "El audio pesa más de 16 MB.";
   const isAudio = file.type.startsWith("audio/") || /\.(mp3|ogg|opus|m4a|webm)$/i.test(file.name);
   if (!isAudio) return "Solo se envían audios MP3, M4A u OGG.";
+  if (channel === "instagram" && (/ogg|opus|webm/i.test(file.type) || /\.(ogg|opus|webm)$/i.test(file.name))) {
+    return "Instagram solo acepta audios MP3, M4A o MP4.";
+  }
   return null;
 }
 
@@ -52,11 +61,22 @@ export function formatSeconds(total: number): string {
 }
 
 /** Botón del chat para grabar una nota de voz o elegir un audio y enviarlo. */
-export function SendAudioButton({ conversationId, disabled }: { conversationId: string; disabled?: boolean }) {
+export function SendAudioButton({
+  conversationId,
+  channel,
+  disabled,
+}: {
+  conversationId: string;
+  channel: Conversation["channel"];
+  disabled?: boolean;
+}) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
-  const stream = useRef<MediaStream | null>(null);
+  /** Número del intento de grabación vigente; al cancelar cambia y lo anterior se descarta. */
+  const attempt = useRef(0);
+  /** Pidiendo permiso o grabando: evita abrir dos micrófonos. */
+  const busy = useRef(false);
   const [open, setOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -81,18 +101,33 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
     if (recording && seconds >= MAX_RECORDING_SECONDS) stopRecording();
   }, [recording, seconds]);
 
-  // Al cerrar o desmontar, se suelta el micrófono.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: releaseMic solo usa refs.
-  useEffect(() => () => releaseMic(), []);
+  // Al cambiar de chat o desmontar, se descarta la grabación y se cierra el diálogo.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset solo usa refs y setters.
+  useEffect(() => () => reset(), [conversationId]);
 
-  function releaseMic() {
-    for (const track of stream.current?.getTracks() ?? []) track.stop();
-    stream.current = null;
+  function stopTracks(media: MediaStream) {
+    for (const track of media.getTracks()) track.stop();
   }
 
+  /** Detiene y conserva lo grabado. */
   function stopRecording() {
+    busy.current = false;
     if (recorder.current?.state === "recording") recorder.current.stop();
     setRecording(false);
+  }
+
+  /** Detiene y descarta: ni el permiso ni el `onstop` que lleguen tarde hacen algo. */
+  function discardRecording() {
+    attempt.current += 1;
+    stopRecording();
+  }
+
+  function reset() {
+    discardRecording();
+    setOpen(false);
+    setFile(null);
+    setPreview(null);
+    setSeconds(0);
   }
 
   async function startRecording() {
@@ -100,20 +135,43 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
       toast.error("Este navegador no puede grabar audio. Elige un archivo.");
       return;
     }
+    if (busy.current) return;
+    busy.current = true;
+    attempt.current += 1;
+    const current = attempt.current;
+    let media: MediaStream;
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({
+      media = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
       });
     } catch {
+      if (current !== attempt.current) return;
+      busy.current = false;
       toast.error("Permite el uso del micrófono en el navegador para grabar.");
       return;
     }
+    if (current !== attempt.current) {
+      stopTracks(media);
+      return;
+    }
     const mimeType = pickRecordingMime();
-    const rec = new MediaRecorder(stream.current, mimeType ? { mimeType } : undefined);
+    const fail = () => {
+      stopTracks(media);
+      busy.current = false;
+      toast.error("No se pudo iniciar la grabación. Elige un archivo.");
+    };
+    let rec: MediaRecorder;
+    try {
+      rec = new MediaRecorder(media, mimeType ? { mimeType } : undefined);
+    } catch {
+      fail();
+      return;
+    }
     const parts: Blob[] = [];
     rec.ondataavailable = (e) => e.data.size > 0 && parts.push(e.data);
     rec.onstop = () => {
-      releaseMic();
+      stopTracks(media);
+      if (current !== attempt.current) return;
       const type = rec.mimeType || mimeType || "audio/webm";
       const blob = new Blob(parts, { type });
       if (blob.size === 0) {
@@ -125,18 +183,14 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
     recorder.current = rec;
     setFile(null);
     setSeconds(0);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      fail();
+      return;
+    }
     setRecording(true);
   }
-
-  const close = () => {
-    stopRecording();
-    releaseMic();
-    setOpen(false);
-    setFile(null);
-    setPreview(null);
-    setSeconds(0);
-  };
 
   const send = useMutation({
     mutationFn: () => sendAudioMessage(conversationId, file as File),
@@ -147,29 +201,32 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
       qc.invalidateQueries({ queryKey: crmKeys.conversations });
       qc.invalidateQueries({ queryKey: crmKeys.conversation(conversationId) });
       toast.success("Audio enviado");
-      close();
+      reset();
     },
     onError: (err) => toast.error(crmError(err).message),
   });
+
+  // Instagram no acepta notas de voz Ogg: ahí solo se envían archivos.
+  const instagram = channel === "instagram";
 
   return (
     <>
       <input
         ref={input}
         type="file"
-        accept={AUDIO_ACCEPT}
+        accept={instagram ? INSTAGRAM_AUDIO_ACCEPT : AUDIO_ACCEPT}
         className="hidden"
         data-testid="send-audio-input"
         onChange={(e) => {
           const chosen = e.target.files?.[0];
           e.target.value = "";
           if (!chosen) return;
-          const problem = audioProblem(chosen);
+          const problem = audioProblem(chosen, channel);
           if (problem) {
             toast.error(problem);
             return;
           }
-          stopRecording();
+          discardRecording();
           setFile(chosen);
         }}
       />
@@ -180,20 +237,22 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
         disabled={disabled}
         onClick={() => setOpen(true)}
         aria-label="Enviar audio"
-        title="Grabar o enviar un audio"
+        title={instagram ? "Enviar un audio" : "Grabar o enviar un audio"}
       >
-        <Mic />
+        {instagram ? <FileAudio /> : <Mic />}
       </Button>
-      <Dialog open={open} onOpenChange={(next) => !next && !send.isPending && close()}>
+      <Dialog open={open} onOpenChange={(next) => !next && !send.isPending && reset()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Enviar audio</DialogTitle>
             <DialogDescription>
-              Graba una nota de voz o elige un audio (MP3, M4A u OGG, hasta 16 MB). El cliente lo recibe como audio.
+              {instagram
+                ? "Elige un audio (MP3, M4A o MP4, hasta 16 MB). El cliente lo recibe como audio."
+                : "Graba una nota de voz o elige un audio (MP3, M4A u OGG, hasta 16 MB). El cliente lo recibe como audio."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
-            {recording ? (
+            {instagram ? null : recording ? (
               <Button type="button" variant="destructive" onClick={stopRecording}>
                 <Square /> Detener ({formatSeconds(seconds)})
               </Button>
@@ -226,7 +285,7 @@ export function SendAudioButton({ conversationId, disabled }: { conversationId: 
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={close} disabled={send.isPending}>
+            <Button variant="outline" onClick={reset} disabled={send.isPending}>
               Cancelar
             </Button>
             <Button onClick={() => send.mutate()} disabled={!file || recording || send.isPending}>
