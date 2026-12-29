@@ -155,10 +155,10 @@ export function mensajeAviso(d: Pick<Devolucion, "etapa" | "orderNumber" | "codi
   if (d.etapa === "espera") return `Hola${primerNombre(d.cliente)}, para tu cambio del pedido ${d.orderNumber} todavía nos falta que envíes ${productos} por Shalom a la agencia ${agencia}. Cuando lo dejes, mándanos el número de guía, el código y la clave.`;
   if (d.etapa === "transito") return `Consulta a Shalom por ${guia}: debía llegar a ${agencia} y no llega. Lleva ${diasTexto(d.dias)}.`;
   if (d.etapa === "agencia") return `Hay que recoger ${guia} en ${agencia}. Lleva ${diasTexto(d.dias)} en agencia.`;
-  return `Hay que pedir a Shalom el retorno de ${guia} al cliente. No pasó la revisión y sigue en ${agencia}.`;
   if (d.etapa === "puerta") return `${d.orderNumber}: falta recoger ${productos}${d.cliente ? ` de ${d.cliente}` : ""}.`;
   if (d.etapa === "diferencia") return `Revisar ${d.codigo}: ${d.devNota || `la recepción de ${productos} quedó con diferencia`}.`;
   if (d.etapa === "repartidor") return `Tienes pendiente entregar en almacén: ${productos}, del cambio ${d.codigo}.`;
+  return `Hay que pedir a Shalom el retorno de ${guia} al cliente. No pasó la revisión y sigue en ${agencia}.`;
 }
 
 export const DEVOLUCIONES = "/operaciones/guias?tab=solicitudes&ver=devoluciones";

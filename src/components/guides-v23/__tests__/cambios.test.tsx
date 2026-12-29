@@ -440,6 +440,11 @@ describe("FEAT-44 T4 — cambio por Shalom", () => {
     expect(mensajeAviso({ ...porShalom({ etapa: "espera" }), dias: 6 } as never)).toBe("Hola Ana, para tu cambio del pedido ORD-1 todavía nos falta que envíes 1 × Polo azul por Shalom a la agencia Shalom ATE CO. Cuando lo dejes, mándanos el número de guía, el código y la clave.");
     expect(mensajeAviso({ ...porShalom(), dias: 4 } as never)).toBe("Hay que recoger la guía 12345678 en Shalom ATE CO. Lleva 4 días en agencia.");
     expect(indicacionRecojo([etiqueta({ esVinculado: true, recoge: ["1 × Polo azul"], porAgencia: true })], 200)).toBe("");
+    const aviso = (etapa: string) => mensajeAviso({ ...porShalom({ etapa } as never), dias: 2 } as never);
+    expect(aviso("retorno")).toMatch(/pedir a Shalom el retorno de la guía 12345678/);
+    expect(aviso("puerta")).toBe("ORD-1: falta recoger 1 × Polo azul de Ana Pérez.");
+    expect(aviso("repartidor")).toMatch(/^Tienes pendiente entregar en almacén: 1 × Polo azul/);
+    expect(aviso("diferencia")).toMatch(/^Revisar /);
   });
 
   it("registrar: usa los datos guardados del negocio y los manda con el cambio", async () => {
@@ -536,6 +541,13 @@ describe("FEAT-44 T4 — cambio por Shalom", () => {
     await userEvent.click(await screen.findByRole("button", { name: /La clave no funciona/ }));
     await userEvent.click(screen.getByRole("button", { name: "Pedir la clave otra vez" }));
     await waitFor(() => expect(api.claveNoFunciona).toHaveBeenCalledWith("c1"));
+  });
+
+  it("sin la clave igual se puede recibir, si Shalom lo entregó", async () => {
+    abrir(porShalom({ estadoTexto: "Falta la clave del cliente", puedeRecibir: true }, { conClave: false }));
+    expect(await screen.findByRole("button", { name: "Completar datos de la guía" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Recibir" }));
+    expect(await screen.findByRole("button", { name: /Es el correcto/ })).toBeInTheDocument();
   });
 
   it("retorno: se confirma antes de cerrar el caso", async () => {

@@ -161,7 +161,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
           </div>
         </Caja>
       )}
-      {paso === "recibir" && siguiente?.paso === "recibir" && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} onClose={onClose} />}
+      {paso === "recibir" && c.puedeRecibir && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} onClose={onClose} />}
       {paso === "cerrar" && (
         <Caja>
           <p><b>¿Cerrar sin cambio?</b> El cliente se queda con el producto que tiene, el pedido vuelve a su total de antes{c.vinculado ? ` y ${c.vinculado} se anula` : ""}.</p>
@@ -220,6 +220,8 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
               onClick={() => void hacer(() => reprogramarCambio(c.id), "Reprogramado. Vuelve a salir desde Preparados.")}>Reprogramar</Button>
           </>
         )}
+        {/* Shalom puede haberlo entregado aunque falte un dato del cliente. */}
+        {!paso && c.puedeRecibir && siguiente?.paso !== "recibir" && permisos.recibir && <Button variant="outline" disabled={ocupado} onClick={() => setPaso("recibir")}>Recibir</Button>}
         {!paso && siguiente && !c.noSeHizo && (puede
           ? siguiente.href
             ? <Button asChild><Link href={siguiente.href} onClick={onClose}>{siguiente.texto}</Link></Button>
