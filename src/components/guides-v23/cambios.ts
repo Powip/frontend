@@ -201,6 +201,10 @@ export function movimientos(f: CambioForm, items: ItemPedidoCambio[]) {
   };
 }
 
+/** §8: el dinero se devuelve solo si algo se canceló o se devolvió; en un cambio por algo más barato queda como saldo. */
+export const puedeDevolverDinero = (f: Pick<CambioForm, "lineas">, items: ItemPedidoCambio[]) =>
+  items.some((i) => { const l = f.lineas[i.id]; return !!l?.quePaso && ["cancelar", "devolver"].includes(l.solucion); });
+
 /** Lo que se manda a ms-ventas; `costo` ya leído. Lo que no corresponde al caso no se manda. */
 export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, dinero: { aFavor: number; cobrar: number }): BorradorCambio {
   const envio = conEnvio(f, items);

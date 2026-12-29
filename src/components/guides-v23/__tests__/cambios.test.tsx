@@ -17,7 +17,7 @@ import { SolicitudesTab } from "../SolicitudesTab";
 
 global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 const api = { getCambios: jest.fn(), getCambiosPedido: jest.fn(), calcularCambio: jest.fn(), crearCambio: jest.fn(), anularCambio: jest.fn(), devolverDineroCambio: jest.fn(), reprogramarCambio: jest.fn(),
-  cerrarSinCambio: jest.fn(), recibirCambio: jest.fn(), registrarAviso: jest.fn(), getDevoluciones: jest.fn(), guardarLimites: jest.fn(), getProductosNuevos: jest.fn() };
+  cerrarSinCambio: jest.fn(), recibirCambio: jest.fn(), registrarAviso: jest.fn(), getDevoluciones: jest.fn(), guardarLimites: jest.fn(), getProductosNuevos: jest.fn(), getTarifaEnvio: jest.fn() };
 jest.mock("@/services/cambiosService", () => new Proxy({ __esModule: true }, {
   get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : (...a: unknown[]) => (api as unknown as Record<string, jest.Mock>)[k](...a)),
 }));
@@ -67,6 +67,7 @@ beforeEach(() => {
   api.getCambios.mockResolvedValue({ items: [] });
   api.getDevoluciones.mockResolvedValue(bandeja());
   api.getCambiosPedido.mockResolvedValue(pedido());
+  api.getTarifaEnvio.mockResolvedValue(null);
   api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 20, cubierto: 20, totalNuevo: 89, cobrar: 50, cobrarDelOriginal: 50, envioCliente: 0, aFavor: 0 });
 });
 
@@ -243,6 +244,30 @@ describe("FEAT-44 T3 — cambio con recojo", () => {
     await waitFor(() => expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({
       reglaPrecio: "cobra_diferencia", momentoPago: "antes", lineas: [expect.objectContaining({ itemId: "i1", quePaso: "quiere_cambiar", solucion: "cambiar" })],
     })));
+  });
+
+  it("el costo del envío viene con la tarifa del courier y respeta el que escribe la persona; sin devolución no ofrece devolver dinero", async () => {
+    api.getTarifaEnvio.mockResolvedValue(9);
+    api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 89, cubierto: 89, totalNuevo: 79, cobrar: 0, cobrarDelOriginal: 0, envioCliente: 0, aFavor: 10 });
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    await elegir(/Qué pasó/, "falto");
+    await elegir(/Qué quiere/, "enviar");
+    await elegir(/Dónde está/, "almacen");
+    const costo = await screen.findByLabelText("Costo del envío (S/)");
+    await waitFor(() => expect(costo).toHaveValue("9"));
+    expect(screen.getByText("Tarifa del courier.")).toBeInTheDocument();
+    await userEvent.clear(costo);
+    await userEvent.type(costo, "15");
+    expect(costo).toHaveValue("15");
+    expect(await screen.findByText("Saldo para su próxima compra")).toBeInTheDocument();
+    expect(screen.queryByText("Devolver el dinero")).not.toBeInTheDocument();
+  });
+
+  it("si no se pudo cargar la lista lo dice, en vez de «Sin solicitudes»", async () => {
+    api.getCambios.mockRejectedValue(new Error("caído"));
+    mostrar(<CambiosPorAtender onAbrir={jest.fn()} />);
+    expect(await screen.findByText(/No se pudo cargar todo/, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Sin solicitudes/)).not.toBeInTheDocument();
   });
 
   it("en agencia el recojo todavía no se puede elegir", async () => {

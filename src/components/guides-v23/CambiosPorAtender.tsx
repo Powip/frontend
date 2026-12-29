@@ -22,12 +22,12 @@ interface Fila { id: string; numero: string; pedido: string; cliente: string | n
 export function CambiosPorAtender() {
   const v23 = useGuiasV23();
   const permisos = usePermisosCambio();
-  const { data: cambios } = useCambios();
-  const { data: devoluciones } = useDevoluciones();
-  const { data: solicitudes } = useSolicitudesAbiertas();
+  const consultas = [useCambios(), useDevoluciones(), useSolicitudesAbiertas()] as const;
+  const [{ data: cambios }, { data: devoluciones }, { data: solicitudes }] = consultas;
+  const fallo = consultas.some((q) => q.isError);
   const [caso, setCaso] = useState<AbrirCaso | null>(null);
   const [solicitud, setSolicitud] = useState<Solicitud | null>(null);
-  if (!v23 || (!cambios && !solicitudes)) return null;
+  if (!v23 || (!cambios && !solicitudes && !fallo)) return null;
 
   const atrasadas = (devoluciones?.items ?? []).filter((d) => d.atrasada);
   const yaEsta = new Set(atrasadas.map((d) => d.id));
@@ -53,7 +53,13 @@ export function CambiosPorAtender() {
         <h3 className="flex-1 text-base font-bold">Solicitudes por atender</h3>
         <Button asChild size="sm" variant="outline"><Link href="/operaciones/guias?tab=solicitudes">Ver todo en Solicitudes ({total})</Link></Button>
       </div>
-      {!filas.length ? (
+      {fallo && (
+        <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 text-sm text-destructive">
+          No se pudo cargar todo. Puede faltar alguna solicitud.
+          <Button size="sm" variant="outline" onClick={() => consultas.forEach((q) => { if (q.isError) void q.refetch(); })}>Reintentar</Button>
+        </p>
+      )}
+      {!filas.length ? (!fallo &&
         <p className="text-sm text-muted-foreground">{total ? "Hay solicitudes en proceso, ninguna atrasada." : "Sin solicitudes por atender."}</p>
       ) : (
         <div className="max-h-96 overflow-auto">

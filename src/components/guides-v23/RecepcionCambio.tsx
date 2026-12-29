@@ -73,7 +73,7 @@ export function RecepcionCambio({ cambio: c, admin, accion, onListo }: {
           </div>
         );
       })}
-      {activos.length > 1 && !mal.length && (
+      {activos.length > 1 && (!mal.length || (perdida && mal.length < productos.length)) && (
         <div className="space-y-1">
           <Label htmlFor="rec-almacen">Almacén que recibe</Label>
           <select id="rec-almacen" className={select} value={almacenId} onChange={(e) => setAlmacenId(e.target.value)}>

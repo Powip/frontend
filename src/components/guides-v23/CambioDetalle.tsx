@@ -41,7 +41,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
   const recoge = c.recoge ?? [];
   const devuelve = c.aFavor > 0 && c.destinoAFavor === "devolver" && !c.cerradoSinCambio;
   const precio = precioAcordado(c);
-  const pagado = c.vinculadoEstado === "ENTREGADO" || (c.momentoPago === "antes" && !c.pagoPendiente);
+  const pagado = c.vinculadoEstado === "ENTREGADO" || (c.momentoPago === "antes" && !!c.vinculado && !c.pagoPendiente);
   // Volvió de la revisión sin aprobar: lo normal es dejarlo así; si no lo tenía a la mano, volver a pasar.
   const cerrarPrimero = c.revision === "mal";
 

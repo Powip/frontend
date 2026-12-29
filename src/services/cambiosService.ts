@@ -212,5 +212,9 @@ export const registrarAviso = async (id: string, aviso: string) => (await axiosA
 export const getDevoluciones = async (signal?: AbortSignal) => (await axiosAuth.get<Devoluciones>(`${PEDIDOS}/cambios/devoluciones`, { signal })).data;
 export const guardarLimites = async (limites: LimitesDevolucion) => (await axiosAuth.put<LimitesDevolucion>(`${PEDIDOS}/cambios/limites`, limites)).data;
 /** Sin `q`, las otras variantes del mismo producto. */
+/** Lo que cobra el courier del pedido por un viaje; null si no hay tarifa. */
+export const getTarifaEnvio = async (orderId: string, signal?: AbortSignal) =>
+  (await axiosAuth.get<{ costo: number | null }>(`${delPedido(orderId)}/envio`, { signal })).data.costo;
+
 export const getProductosNuevos = async (orderId: string, params: { itemId: string; q?: string }, signal?: AbortSignal) =>
   (await axiosAuth.get<{ items: ProductoNuevo[] }>(`${delPedido(orderId)}/productos`, { params, signal })).data.items;

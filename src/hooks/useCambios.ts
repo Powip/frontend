@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { SOLICITUDES_KEY } from "@/hooks/useGuiasT4";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
-import { getCambios, getCambiosPedido, getDevoluciones } from "@/services/cambiosService";
+import { type Cambio, getCambios, getCambiosPedido, getDevoluciones } from "@/services/cambiosService";
+
+/** Inventario lo está terminando: se vuelve a mirar solo hasta que cambie. */
+const esperando = (casos?: Cambio[]) => (casos?.some((c) => c.estado === "procesando" || c.recibiendo) ? 10_000 : false);
 
 // FEAT-44 T2 — comparten clave con las solicitudes: guardar una u otra renueva las dos.
 export function useCambios(activa = true) {
@@ -14,6 +17,7 @@ export function useCambios(activa = true) {
     enabled: activa && v23 && !!auth?.company?.id,
     retry: false,
     staleTime: 60_000,
+    refetchInterval: (q) => esperando(q.state.data?.items),
   });
 }
 
@@ -26,6 +30,7 @@ export function useCambiosPedido(orderId: string | null | undefined, activa = tr
     enabled: activa && v23 && !!auth?.company?.id && !!orderId,
     retry: false,
     staleTime: 30_000,
+    refetchInterval: (q) => esperando(q.state.data?.cambios),
   });
 }
 

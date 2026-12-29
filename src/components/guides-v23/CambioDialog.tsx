@@ -14,11 +14,11 @@ import { SOLICITUDES_KEY } from "@/hooks/useGuiasT4";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { classifyExchangeError, newExchangeKey } from "@/lib/orderExchange";
 import { apiErrorMessage } from "@/lib/orderStock";
-import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCambio, type ItemPedidoCambio, type ParteCambio, type QuePaso, type Solucion } from "@/services/cambiosService";
+import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCambio, getTarifaEnvio, type ItemPedidoCambio, type ParteCambio, type QuePaso, type Solucion } from "@/services/cambiosService";
 import { CambioDetalle } from "./CambioDetalle";
 import {
   armarCambio, type CambioForm, conEnvio, conRecojo, faltaCambio, formDeFaltan, type LineaForm, lineasListas, lineaVacia, loReporto, mensajeCliente, MOTIVOS,
-  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, QUE_PASO, SOLUCIONES,
+  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, puedeDevolverDinero, QUE_PASO, SOLUCIONES,
 } from "./cambios";
 import { MensajeCliente } from "./MensajeCliente";
 import { Opcion } from "./piezas";
@@ -63,7 +63,7 @@ export function CambioDialog({ orderId, cambioId, paso, onClose, onGuardada }: {
 function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { pedido: CambiosPedido; caso?: Cambio; onClose: () => void; onGuardada?: () => void; onVer: (id: string) => void }) {
   const queryClient = useQueryClient();
   const invalidarPedidos = useInvalidateBusinessData();
-  const [f, setF] = useState<CambioForm>(() => formDeFaltan(porDefinir));
+  const [escrito, setF] = useState<CambioForm>(() => formDeFaltan(porDefinir));
   // El caso que se está definiendo: al guardarlo deja de estar «Por definir», pero la pantalla sigue hablando de él.
   const [caso] = useState(porDefinir);
   const [anulando, setAnulando] = useState(false);
@@ -81,9 +81,23 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
     setF((v) => ({ ...v, lineas: { ...v.lineas, [item.id]: { ...(v.lineas[item.id] ?? lineaVacia(item.libres)), ...c } } }));
 
   const { items } = pedido;
+  const conDevolucion = puedeDevolverDinero(escrito, items);
+  const f: CambioForm = conDevolucion ? escrito : { ...escrito, aFavor: "saldo" };
   const costo = leerCosto(f.costo);
   const listas = lineasListas(f, items);
   const envio = conEnvio(f, items);
+  // §4: si el courier tiene tarifa, viene puesta; lo que ya escribió la persona no se toca.
+  const tarifa = useQuery({
+    queryKey: [SOLICITUDES_KEY, "tarifa", pedido.orderId],
+    queryFn: ({ signal }) => getTarifaEnvio(pedido.orderId, signal),
+    enabled: listas && envio,
+    retry: false,
+    staleTime: 5 * 60_000,
+  }).data;
+  const costoTocado = useRef(false);
+  useEffect(() => {
+    if (tarifa && !costoTocado.current) setF((v) => (v.costo ? v : { ...v, costo: String(tarifa) }));
+  }, [tarifa]);
   // Solo lo que mueve el dinero: cambiar el motivo o la nota no vuelve a calcular.
   const paraCalcular = JSON.stringify(armarCambio({ ...f, motivo: "", nota: "", medio: "", aFavor: "" }, items, costo, { aFavor: 0, cobrar: 0 }));
   const [aCalcular, setACalcular] = useState("");
@@ -176,7 +190,8 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                 {envio && (
                   <>
                     <Campo id="cam-costo" titulo={recoge.length ? "Costo del envío, ida y vuelta (S/)" : "Costo del envío (S/)"}>
-                      <Input id="cam-costo" inputMode="decimal" maxLength={8} value={f.costo} onChange={(e) => poner({ costo: e.target.value })} aria-invalid={costo === null} />
+                      <Input id="cam-costo" inputMode="decimal" maxLength={8} value={f.costo} onChange={(e) => { costoTocado.current = true; poner({ costo: e.target.value }); }} aria-invalid={costo === null} />
+                      {!!tarifa && costo === tarifa && <p className="mt-1 text-xs text-muted-foreground">{recoge.length ? "Tarifa del courier por un viaje. Súmale el recojo si lo cobra aparte." : "Tarifa del courier."}</p>}
                     </Campo>
                     <Campo id="cam-paga" titulo="Paga el envío">
                       <select id="cam-paga" className={select} value={f.paga || f.causa} disabled={!f.causa} onChange={(e) => poner({ paga: e.target.value as ParteCambio })}>
@@ -221,7 +236,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                 <div>
                   <p className="mb-2 text-sm font-semibold">{soles(calculo.aFavor)} a favor del cliente</p>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <Opcion activa={f.aFavor === "devolver"} titulo="Devolver el dinero" nota="Lo registra Administración o Finanzas" onClick={() => poner({ aFavor: "devolver" })} />
+                    {conDevolucion && <Opcion activa={f.aFavor === "devolver"} titulo="Devolver el dinero" nota="Lo registra Administración o Finanzas" onClick={() => poner({ aFavor: "devolver" })} />}
                     <Opcion activa={f.aFavor === "saldo"} titulo="Saldo para su próxima compra" nota="Queda a nombre del cliente" onClick={() => poner({ aFavor: "saldo" })} />
                   </div>
                 </div>
