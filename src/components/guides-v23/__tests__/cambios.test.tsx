@@ -124,6 +124,34 @@ it("registra un faltante: calcula, pide lo que falta, guarda y muestra el caso",
   expect(screen.getAllByText(/En Preparados/).length).toBeGreaterThan(0);
 });
 
+it("sin respuesta del servidor, «Reintentar» repite lo mismo aunque el pedido ya no admita otro cambio", async () => {
+  api.getCambiosPedido.mockResolvedValue(pedido({ pagado: 89 }));
+  api.calcularCambio.mockResolvedValue({ ajuste: -50, total: 89, pagado: 89, totalNuevo: 39, cobrar: 0, cobrarDelOriginal: 0, envioCliente: 0, aFavor: 50 });
+  api.crearCambio.mockImplementationOnce(async () => {
+    // Se guardó, pero la respuesta se perdió.
+    api.getCambiosPedido.mockResolvedValue(pedido({ motivoNo: "Todos sus productos ya están en un cambio.", cambios: [caso()] }));
+    throw Object.assign(new Error("Network Error"), { isAxiosError: true });
+  });
+  mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+  const elegir = async (nombre: RegExp, opcion: string) => userEvent.selectOptions((await screen.findAllByRole("combobox", { name: nombre }))[0], opcion);
+  await elegir(/Qué pasó/, "No llegó");
+  await elegir(/Qué quiere/, "Ya no lo quiere");
+  await elegir(/Dónde está/, "almacen");
+  await elegir(/Error de/, "Negocio");
+  await elegir(/Motivo/, "Faltó en el empaque");
+  await userEvent.click(await screen.findByRole("button", { name: /Saldo para su próxima compra/ }));
+  const confirmar = screen.getByRole("button", { name: "Confirmar" });
+  await waitFor(() => expect(confirmar).toBeEnabled());
+  await userEvent.click(confirmar);
+  const reintentar = await screen.findByRole("button", { name: "Reintentar" });
+  await waitFor(() => expect(api.getCambiosPedido.mock.calls.length).toBeGreaterThan(1));
+  expect(reintentar).toBeEnabled();
+  api.crearCambio.mockResolvedValue(caso());
+  await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(api.crearCambio).toHaveBeenCalledTimes(2));
+  expect(api.crearCambio.mock.calls[1]).toEqual(api.crearCambio.mock.calls[0]);
+});
+
 it("si el pedido no admite un cambio, dice por qué", async () => {
   api.getCambiosPedido.mockResolvedValue(pedido({ motivoNo: "Es un pedido de Live." }));
   mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);

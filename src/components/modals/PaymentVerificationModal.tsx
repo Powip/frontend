@@ -86,6 +86,8 @@ interface OrderData {
   canalOrigen?: string | null;
   currency?: string | null;
   grandTotal: number;
+  /** FEAT-44: lo que cobra su pedido vinculado, no este. */
+  saldoVinculado: number;
   payments: Payment[];
 }
 
@@ -284,6 +286,7 @@ export default function PaymentVerificationModal({
         canalOrigen: res.data.canalOrigen,
         currency: res.data.currency,
         grandTotal: Number(res.data.grandTotal),
+        saldoVinculado: Number(res.data.saldoVinculado) || 0,
         payments: res.data.payments || [],
       });
     } catch (error) {
@@ -330,7 +333,7 @@ export default function PaymentVerificationModal({
   const pendingPayments =
     orderData?.payments.filter((p) => p.status === "PENDING") || [];
 
-  const pendingAmount = (orderData?.grandTotal || 0) - totalPaid;
+  const pendingAmount = Math.round(((orderData?.grandTotal || 0) - (orderData?.saldoVinculado || 0) - totalPaid) * 100) / 100;
 
   const handleSubmitPayment = async () => {
     if(!canRecord)return;

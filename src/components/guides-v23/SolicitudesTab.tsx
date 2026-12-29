@@ -45,11 +45,11 @@ export function SolicitudesTab() {
   const casos = (cambios?.items ?? []).filter((c) => c.estado !== "anulado");
   const casosDe = (cerrados: boolean) => casos.filter((c) => cambioAbierto(c) !== cerrados);
   const listaCasos = casosDe(hechas);
-  // Las dos listas juntas, de la más nueva a la más vieja.
+  // Las dos listas juntas: por hacer, primero lo que más espera; hechas, primero lo último que se cerró.
   const visibles = [
-    ...(tipo === "cambio" ? [] : lista.filter((s) => !tipo || s.tipo === tipo).map((s) => ({ fecha: s.createdAt, s, c: undefined }))),
-    ...(tipo && tipo !== "cambio" ? [] : listaCasos.map((c) => ({ fecha: c.creadoEn, s: undefined, c }))),
-  ].sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
+    ...(tipo === "cambio" ? [] : lista.filter((s) => !tipo || s.tipo === tipo).map((s) => ({ fecha: hechas ? (s.resueltoEn ?? s.createdAt) : s.createdAt, s, c: undefined }))),
+    ...(tipo && tipo !== "cambio" ? [] : listaCasos.map((c) => ({ fecha: hechas ? (c.cerradoEn ?? c.creadoEn) : c.creadoEn, s: undefined, c }))),
+  ].sort((a, b) => (Date.parse(a.fecha) - Date.parse(b.fecha)) * (hechas ? -1 : 1));
   const inicioMes = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }).slice(0, 7);
   const costoCambios = casos
     .filter((c) => c.pagaEnvio === "negocio" && new Date(c.creadoEn).toLocaleDateString("en-CA", { timeZone: "America/Lima" }).startsWith(inicioMes))
@@ -131,6 +131,10 @@ function TarjetaCambio({ c, onVer, onDetalle }: { c: Cambio; onVer: () => void; 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <p><b>{c.causa === "negocio" ? "Error nuestro" : "Lo pidió el cliente"}: </b>{c.motivo}{" · "}
           <span className="text-muted-foreground">Registró: {c.creadoNombre ?? "Ventas"}, {dateTimeLabel(c.creadoEn)}</span></p>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+        <span className="text-muted-foreground">¿Se hizo?</span>
+        <Pildora tono={cambioAbierto(c) ? "rojo" : "verde"}>{cambioAbierto(c) ? "No" : "✓ Sí"}</Pildora>
         <span className="flex-1" />
         <Button size="sm" variant="outline" onClick={onDetalle} aria-label={`Ver cambio ${c.codigo}`}>Ver cambio</Button>
       </div>

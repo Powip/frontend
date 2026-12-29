@@ -65,6 +65,8 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
   /** Sin respuesta del servidor: solo se puede reintentar lo mismo, para no duplicarlo. */
   const [incierto, setIncierto] = useState("");
   const clave = useRef(newExchangeKey());
+  /** Lo que se mandó: si no hubo respuesta, se repite tal cual aunque el pedido ya se haya renovado. */
+  const enviado = useRef<Parameters<typeof crearCambio>[1] | null>(null);
   /** El doble clic llega antes de que se vuelva a dibujar el botón deshabilitado. */
   const enCurso = useRef(false);
   const poner = (c: Partial<CambioForm>) => setF((v) => ({ ...v, ...c }));
@@ -100,11 +102,16 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
   );
 
   const guardar = async () => {
-    if (falta || enCurso.current || !calculo) return;
+    if (enCurso.current) return;
+    if (!incierto) {
+      if (falta || !calculo) return;
+      enviado.current = { ...armarCambio(f, items, costo, calculo.aFavor), operationId: clave.current };
+    }
+    if (!enviado.current) return;
     enCurso.current = true;
     setGuardando(true);
     try {
-      const c = await crearCambio(pedido.orderId, { ...armarCambio(f, items, costo, calculo.aFavor), operationId: clave.current });
+      const c = await crearCambio(pedido.orderId, enviado.current);
       toast.success(c.vinculado ? `Listo. ${c.vinculado} ya está en Preparados.` : c.estado === "procesando" ? "Guardado. Inventario lo está terminando." : "Listo. El pedido quedó actualizado.");
       // Primero se renueva el pedido: el caso nuevo tiene que estar en la lista para poder mostrarlo.
       await queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
@@ -118,7 +125,11 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
         setIncierto("");
         toast.error(fallo.message);
         void queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
-      } else setIncierto(fallo.message);
+      } else {
+        setIncierto(fallo.message);
+        // Pudo haberse guardado: las listas de atrás se renuevan igual.
+        void queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
+      }
       enCurso.current = false;
       setGuardando(false);
     }
@@ -130,7 +141,7 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
         <DialogTitle>Faltante o cambio</DialogTitle>
         <DialogDescription>{[pedido.orderNumber, cliente].filter(Boolean).join(" · ")}</DialogDescription>
       </DialogHeader>
-      {pedido.motivoNo ? (
+      {pedido.motivoNo && !incierto ? (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{pedido.motivoNo}</p>
       ) : (
         <fieldset disabled={guardando || !!incierto} className="min-w-0 space-y-4">
@@ -220,8 +231,8 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <p className="min-w-0 flex-[1_1_200px] text-sm text-muted-foreground" aria-live="polite">{!pedido.motivoNo && !incierto && falta}</p>
         <Button variant="outline" onClick={onClose} disabled={guardando}>{pedido.motivoNo || incierto ? "Cerrar" : "Cancelar"}</Button>
-        {!pedido.motivoNo && (
-          <Button onClick={() => void guardar()} disabled={!!falta || guardando}>{guardando ? "Guardando..." : incierto ? "Reintentar" : envio ? "Crear" : "Confirmar"}</Button>
+        {(!pedido.motivoNo || incierto) && (
+          <Button onClick={() => void guardar()} disabled={guardando || (!incierto && !!falta)}>{guardando ? "Guardando..." : incierto ? "Reintentar" : envio ? "Crear" : "Confirmar"}</Button>
         )}
       </div>
     </>
