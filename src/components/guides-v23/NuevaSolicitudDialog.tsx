@@ -23,6 +23,8 @@ import {
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
+import { CambioDialog } from "./CambioDialog";
+import { accionCambio } from "./cambios";
 import { AgenciaOlvaField } from "./AgenciaOlvaField";
 import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import { type AgenciaElegida, AgenciaShalomCorrecta, SIN_AGENCIA } from "./AgenciaShalomCorrecta";
@@ -34,27 +36,30 @@ import { ZonaSelects } from "./ZonaSelects";
 
 const CAPTURA_MAX = 5 * 1024 * 1024;
 
-/** FEAT-43 T4 — pedir un cambio (o corregirlo al instante si el pedido todavía no sale). Sin `orderId`, primero se elige el pedido. */
+/** FEAT-43 T4 — pedir un cambio (o corregirlo al instante si el pedido todavía no sale). Sin `orderId`, primero se elige el pedido:
+ * uno ya entregado abre «Faltante o cambio» (o su caso). */
 export function NuevaSolicitudDialog({ orderId, tipo = "destino", onClose, onGuardada }: {
   orderId?: string; tipo?: TipoSolicitud; onClose: () => void; onGuardada?: () => void;
 }) {
   const [elegido, setElegido] = useState(orderId ?? null);
   const [abrir, setAbrir] = useState<{ id: string; clave?: string | null } | null>(null);
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
   // Se pasa a la solicitud recién guardada (o a la que ya estaba en curso); el pedido se renueva al cerrarla.
   if (abrir && elegido)
     return <SolicitudDialog id={abrir.id} orderId={elegido} claveNueva={abrir.clave} onClose={() => { onGuardada?.(); onClose(); }} />;
+  if (cambio) return <CambioDialog {...cambio} onClose={onClose} onGuardada={onGuardada} />;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         {elegido
           ? <Formulario orderId={elegido} tipoInicial={tipo} onClose={onClose} onGuardada={onGuardada} onAbrir={setAbrir} />
-          : <Buscador onElegir={setElegido} />}
+          : <Buscador onElegir={setElegido} onCambio={setCambio} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Buscador({ onElegir }: { onElegir: (id: string) => void }) {
+function Buscador({ onElegir, onCambio }: { onElegir: (id: string) => void; onCambio: (c: { orderId: string; cambioId?: string }) => void }) {
   const { auth } = useAuth();
   const { storeIds } = useBusinessScope();
   const [texto, setTexto] = useState("");
@@ -71,7 +76,12 @@ function Buscador({ onElegir }: { onElegir: (id: string) => void }) {
     retry: false,
     staleTime: 30_000,
   });
-  const pedidos = busca.length >= 3 ? (data?.data ?? []).filter((o) => !pedidoCerrado(o)) : [];
+  const pedidos = busca.length >= 3 ? (data?.data ?? []).filter((o) => !pedidoCerrado(o) || !!accionCambio(o)) : [];
+  const elegir = (o: (typeof pedidos)[number]) => {
+    const accion = pedidoCerrado(o) ? accionCambio(o) : null;
+    if (accion) onCambio({ orderId: o.id, ...("id" in accion ? { cambioId: accion.id } : {}) });
+    else onElegir(o.id);
+  };
   return (
     <>
       <DialogHeader>
@@ -81,14 +91,14 @@ function Buscador({ onElegir }: { onElegir: (id: string) => void }) {
       <Input autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por orden, cliente o teléfono" aria-label="Buscar pedido" />
       <div className="overflow-hidden rounded-lg border" aria-live="polite">
         {pedidos.map((o) => (
-          <button key={o.id} type="button" onClick={() => onElegir(o.id)} className="block w-full border-b px-4 py-3 text-left text-sm last:border-b-0 hover:bg-muted">
+          <button key={o.id} type="button" onClick={() => elegir(o)} className="block w-full border-b px-4 py-3 text-left text-sm last:border-b-0 hover:bg-muted">
             <b>{o.orderNumber}</b> · {o.customer?.fullName}
             <span className="block text-xs text-muted-foreground">{[o.courier, getStatusLabel(o.status)].filter(Boolean).join(" · ")}</span>
           </button>
         ))}
         {!pedidos.length && (
           <p className="p-5 text-sm text-muted-foreground">
-            {busca.length < 3 ? "Escribe al menos 3 letras o números." : isFetching ? "Buscando..." : isError ? "No se pudo buscar. Intenta de nuevo." : "No se encontró un pedido abierto."}
+            {busca.length < 3 ? "Escribe al menos 3 letras o números." : isFetching ? "Buscando..." : isError ? "No se pudo buscar. Intenta de nuevo." : "No se encontró el pedido."}
           </p>
         )}
       </div>
@@ -255,7 +265,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
       </div>
 
       {ctx.cerrado ? (
-        <div className={nota}>El pedido ya está cerrado: no se cambia su destino, contacto ni clave.</div>
+        <div className={nota}>El pedido ya se entregó o se anuló. Si faltó algo o hay que cambiarlo, usa «Faltante o cambio».</div>
       ) : enCurso ? (
         <div className={nota}><b>Ya hay una solicitud igual en curso.</b> El administrador la está viendo.</div>
       ) : sinClave ? (

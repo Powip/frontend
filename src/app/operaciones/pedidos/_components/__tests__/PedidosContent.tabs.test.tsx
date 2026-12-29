@@ -33,6 +33,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   },
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
 jest.mock("@/hooks/useOrderLabels", () => ({

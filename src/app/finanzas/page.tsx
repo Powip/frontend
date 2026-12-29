@@ -78,6 +78,7 @@ import {
 import { exportSalesToExcel, SaleExportData } from "@/utils/exportSalesExcel";
 import { type UnitAssignmentState } from "@/services/saleTrackingService";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 /* -----------------------------------------
    Types
@@ -209,7 +210,7 @@ function mapOrderToSale(order: OrderHeader): Sale {
   const advancePayment = payments
     .filter((p) => p.status === "PAID")
     .reduce((acc, p) => acc + Number(p.amount || 0), 0);
-  const pendingPayment = Math.max(total - advancePayment, 0);
+  const pendingPayment = guideOrderBalance(order).pending;
 
   // Calcular pagos pendientes de aprobación
   const pendingPayments = payments.filter((p) => p.status === "PENDING");

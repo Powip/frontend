@@ -1,5 +1,6 @@
 "use client";
 
+import { FILTRO_TIPO } from "@/components/guides-v23/cambios";
 import { useMemo, type ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,11 @@ export function OperationsFilterBar({
                 {courier}
               </option>
             ))}
+          </select>
+        )}
+        {actions.onCambio && (
+          <select aria-label="Tipo" value={state.tipo ?? ""} onChange={(e) => onState({ tipo: (e.target.value || undefined) as TabQueryState["tipo"] })} className={selectClass}>
+            {FILTRO_TIPO.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
           </select>
         )}
         {trailing && <div className="ml-auto flex items-center gap-2">{trailing}</div>}
