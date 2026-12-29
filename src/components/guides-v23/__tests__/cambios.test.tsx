@@ -9,6 +9,7 @@ import { CambioDialog } from "../CambioDialog";
 import { accionCambio, columnasCambio, grupoCambio, mensajeAviso, mensajeCliente, indicacionRecojo, movimientosStock, precioAcordado, siguientePaso, textoCompensa } from "../cambios";
 import { buildMercourierDraft, toMercourierInput } from "@/components/mercourier/mercourierGuide";
 import { buildBulkInput, buildBulkRows, type BulkShared } from "@/components/dinsides/dinsidesBulk";
+import { rememberTrackingTokens } from "@/lib/trackingToken";
 import { MarcaVinculado } from "../EtiquetasPedido";
 import { AvisosGuias } from "../AvisosGuias";
 import { CambiosPorAtender } from "../CambiosPorAtender";
@@ -645,5 +646,65 @@ describe("FEAT-44 T4 — cambio por Shalom", () => {
     expect(fila).toHaveTextContent(/Guía 12345678 · Código AB12 · Shalom ATE CO/);
     expect(fila).toHaveTextContent(/Consultado a Shalom:/);
     expect(fila).toHaveTextContent("Va a otra agencia: HUACHO.");
+  });
+});
+
+describe("link del cliente", () => {
+  const reporte = { itemId: "i2", nombre: "Gorra", quePaso: "quiere_cambiar" as const, comentario: "Me queda chica" };
+  const reportado = (c = {}) => caso({ estado: "por_definir", estadoTexto: "Por definir", origen: "cliente_link", causa: null, motivo: null, lineas: [], vinculado: null, vinculadoId: null, vinculadoEstado: null, creadoNombre: "Cliente", tipo: "CAMBIO", reporte, ...c });
+
+  it("lo que reportó el cliente se lee en Solicitudes y abre el formulario con su producto", async () => {
+    api.getCambios.mockResolvedValue({ items: [reportado()] });
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [reportado()] }));
+    mostrar(<SolicitudesTab />);
+    expect(await screen.findByText(/Me queda chica/)).toBeInTheDocument();
+    expect(screen.getByText(/Lo reportó el cliente en su link/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Definir solución/ }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(await within(dialogo).findByText(/El cliente reportó en su link/)).toHaveTextContent("Gorra, quiere cambiarlo");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Anular" }));
+    expect(within(dialogo).getByText(/No se hará nada con lo que reportó/)).toBeInTheDocument();
+  });
+
+  it("mientras no acepta: espera al cliente, y el mensaje y el link llevan su token", async () => {
+    const c = caso({ acuerdoMedio: "link", faltaAceptar: true, estadoTexto: "Falta que el cliente acepte" });
+    expect(grupoCambio(c)).toBe("Con el cliente");
+    expect(siguientePaso(c as never)).toBeNull();
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [c] }));
+    rememberTrackingTokens({ orderNumber: "ORD-1", trackingToken: "tok" });
+    const user = userEvent.setup();
+    const escribir = jest.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" onClose={jest.fn()} />);
+    expect(await screen.findByText("Link (pendiente)")).toBeInTheDocument();
+    expect(screen.getByText(/falta que acepte en su link/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Link del cliente" }));
+    expect(escribir).toHaveBeenLastCalledWith(expect.stringContaining("/rastreo/ORD-1?t=tok"));
+    await user.click(screen.getByRole("button", { name: "Copiar mensaje" }));
+    expect(escribir).toHaveBeenLastCalledWith(expect.stringMatching(/acepta en tu link: .*\/rastreo\/ORD-1\?t=tok/));
+  });
+
+  it("al crearlo avisa que sigue cuando el cliente acepte, no que ya salió", async () => {
+    api.crearCambio.mockResolvedValue(caso({ acuerdoMedio: "link", faltaAceptar: true }));
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    const elegir = async (nombre: RegExp, opcion: string) => userEvent.selectOptions((await screen.findAllByRole("combobox", { name: nombre }))[0], opcion);
+    await elegir(/Qué pasó/, "No llegó");
+    await elegir(/Qué quiere/, "Enviárselo");
+    await elegir(/Dónde está/, "almacen");
+    await elegir(/Error de/, "Negocio");
+    await elegir(/Motivo/, "Faltó en el empaque");
+    await userEvent.type(screen.getByLabelText(/Costo del envío/), "8");
+    await elegir(/aceptó/, "link");
+    const guardar = screen.getByRole("button", { name: "Crear" });
+    await waitFor(() => expect(guardar).toBeEnabled());
+    await userEvent.click(guardar);
+    await waitFor(() => expect(jest.requireMock("sonner").toast.success).toHaveBeenCalledWith("Listo. Copia el mensaje: sigue cuando el cliente acepte en su link."));
+    expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({ acuerdoMedio: "link" }));
+  });
+
+  it("ya aceptó: lo dice con la fecha y el mensaje no lo vuelve a pedir", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [caso({ acuerdoMedio: "link", faltaAceptar: false, aceptadoEn: new Date().toISOString() })] }));
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" onClose={jest.fn()} />);
+    expect(await screen.findByText(/^Link \((?!pendiente)/)).toBeInTheDocument();
+    expect(mensajeCliente({ cliente: "Ana", orderNumber: "ORD-1", entrega: ["1 × Polo"], recoge: [], pagaEnvio: "negocio", costoEnvio: 8, enAgencia: false, cobrar: 0, aFavor: 0, destinoAFavor: null, faltaAceptar: false })).not.toContain("acepta");
   });
 });

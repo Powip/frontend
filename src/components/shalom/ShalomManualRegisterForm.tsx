@@ -30,8 +30,14 @@ export interface ShalomManualRegisterFormProps {
   onSubmit: (guideNumber: string, trackingCode: string, extra?: { oficina?: string; clave?: string }) => Promise<void>;
 }
 
-/** Igual que ms-integrations: número de guía de 8 o más dígitos y código de 4 caracteres. */
-export const isValidManualGuideNumber = (value: string): boolean => /^[0-9]{8,}$/.test(value.trim());
+/**
+ * Número de guía: solo dígitos, desde 6. La pantalla no sabe si la empresa usa la API oficial (la doc de Shalom pone
+ * de ejemplo «0001234», 7 dígitos) o el intermediario (mínimo 8): ms-integrations aplica el mínimo de cada modo y su
+ * mensaje se muestra tal cual. Código de seguimiento: 4 caracteres.
+ */
+export const MANUAL_GUIDE_NUMBER_MIN = 6;
+export const isValidManualGuideNumber = (value: string): boolean =>
+  new RegExp(`^[0-9]{${MANUAL_GUIDE_NUMBER_MIN},}$`).test(value.trim());
 export const isValidManualTrackingCode = (value: string): boolean => value.trim().length === 4;
 
 /**
@@ -98,7 +104,7 @@ export default function ShalomManualRegisterForm({
           <Input
             id={`${idPrefix}-guide`}
             inputMode="numeric"
-            placeholder="mín. 8 dígitos"
+            placeholder="solo dígitos"
             value={guideNumber}
             onChange={(e) => setGuideNumber(e.target.value.replace(/\D/g, ""))}
             className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"

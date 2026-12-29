@@ -15,6 +15,7 @@ import { CambioDialog } from "./CambioDialog";
 import { cambioAbierto, esperaAlNegocio, grupoCambio, type GrupoCambio, GRUPOS_CAMBIO, listaRecoge, loReporto, seEntrega, TIPO_CAMBIO, tonoCambio } from "./cambios";
 import { DevolucionesPorLlegar } from "./DevolucionesPorLlegar";
 import { DestinoVista } from "./DestinoVista";
+import { ReporteCliente } from "./ReporteCliente";
 import { type AbrirCaso, SiguientePaso } from "./SiguientePaso";
 import { type PermisosCambio, usePermisosCambio } from "./useAccionCambio";
 import { abrirCaptura, SolicitudDialog } from "./SolicitudDialog";
@@ -153,7 +154,7 @@ function TarjetaCambio({ c, permisos, onAbrir, onVer, onDetalle }: { c: Cambio; 
       </div>
       <div className="my-3 text-sm">
         {c.estado === "por_definir"
-          ? c.faltan?.map((x) => <p key={x.itemId}>No llegó: <b>{x.cantidad} × {x.nombre}</b></p>)
+          ? c.reporte ? <ReporteCliente c={c} /> : c.faltan?.map((x) => <p key={x.itemId}>No llegó: <b>{x.cantidad} × {x.nombre}</b></p>)
           : <>
             {entrega.length > 0 && <p><b>Entrega</b> {entrega.join(", ")}</p>}
             {recoge && <p><b>Vuelve</b> {recoge}</p>}

@@ -11,8 +11,8 @@ export async function copiarTexto(texto: string): Promise<boolean> {
     return false;
   }
 }
-export async function copiarMensaje(texto: string) {
-  if (await copiarTexto(texto)) toast.success("Mensaje copiado.");
+export async function copiarMensaje(texto: string, listo = "Mensaje copiado.") {
+  if (await copiarTexto(texto)) toast.success(listo);
 }
 
 /** FEAT-44 — lo que se le escribe al cliente sobre su cambio. Solo se copia: no se envía nada. */

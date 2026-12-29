@@ -32,7 +32,7 @@ export function CambiosPorAtender() {
   const atrasadas = (devoluciones?.items ?? []).filter((d) => d.atrasada);
   const yaEsta = new Set(atrasadas.map((d) => d.id));
   const abiertos = (cambios?.items ?? []).filter((c) => cambioAbierto(c) && !yaEsta.has(c.id));
-  const debeVolver = (c: Cambio) => (c.recoge?.length ? `Debe volver ${listaRecoge(c)}` : c.lineas.map((l) => l.nombre).join(", ") || c.faltan?.map((x) => x.nombre).join(", "));
+  const debeVolver = (c: Cambio) => (c.recoge?.length ? `Debe volver ${listaRecoge(c)}` : c.lineas.map((l) => l.nombre).join(", ") || c.reporte?.nombre || c.faltan?.map((x) => x.nombre).join(", "));
   const deCaso = (c: Cambio) => ({ id: c.id, numero: c.codigo, pedido: c.orderNumber, cliente: c.cliente, c });
   const listo = (c: Cambio) => c.estadoTexto === "En Preparados" && c.vinculadoEstado !== "ASIGNADO_A_GUIA";
   const porRevisar = (solicitudes?.items ?? []).filter((s) => s.estado === "revision");

@@ -68,6 +68,7 @@ export function indicacionRecojo(cambios: EtiquetaCambio[] | null | undefined, m
 const ESTADO_CAMBIO: Record<string, [Tono, GrupoCambio, boolean?]> = {
   "Por definir": ["rojo", "Por definir", true],
   "No se hizo el cambio": ["rojo", "Por definir", true],
+  "Falta que el cliente acepte": ["naranja", "Con el cliente"],
   "Pago por validar": ["naranja", "Con el cliente"],
   "Procesando con inventario": ["naranja", "Por enviar"],
   "Esperando que el cliente lo envíe": ["naranja", "Con el cliente"],
@@ -99,7 +100,7 @@ export const grupoCambio = (c: ConEstado): GrupoCambio => deEstado(c)?.[1] ?? "E
 /** Lo que espera a alguien del negocio; lo demás está en manos del courier o del cliente. */
 export const esperaAlNegocio = (c: ConEstado & Pick<Cambio, "aviso">) => !!deEstado(c)?.[2] || !!c.aviso;
 
-export const loReporto = (c: Pick<Cambio, "origen" | "creadoNombre">) => `Lo reportó ${c.origen === "repartidor" ? "el repartidor" : c.creadoNombre ?? "Ventas"}`;
+export const loReporto = (c: Pick<Cambio, "origen" | "creadoNombre">) => `Lo reportó ${c.origen === "repartidor" ? "el repartidor" : c.origen === "cliente_link" ? "el cliente en su link" : c.creadoNombre ?? "Ventas"}`;
 
 /** Lo que se abre dentro del caso; lo demás se hace en otra pantalla. */
 export type PasoCambio = "recibir" | "devolver" | "resolver" | "definir" | "guia" | "consultar" | "retorno";
@@ -209,7 +210,7 @@ export interface CambioForm {
   costo: string;
   paga: ParteCambio | "";
   nota: string;
-  medio: "whatsapp" | "llamada" | "";
+  medio: "whatsapp" | "llamada" | "link" | "";
   aFavor: "devolver" | "saldo" | "compensar" | "";
   compensa: LineaForm["nuevo"];
   reglaPrecio: ReglaPrecio;
@@ -220,8 +221,11 @@ export interface CambioForm {
 export const lineaVacia = (libres: number): LineaForm => ({ quePaso: "", solucion: "", cantidad: libres, ubicacion: "", llego: null, nuevo: null });
 export const FORM_VACIO: CambioForm = { lineas: {}, causa: "", motivo: "", costo: "", paga: "", nota: "", medio: "", aFavor: "", compensa: null, reglaPrecio: "respeta", momentoPago: "al_recibir" };
 
-/** Un caso «Por definir» abre el formulario con lo que marcó el repartidor. */
-export const formDeFaltan = (caso: Pick<Cambio, "faltan"> | undefined): CambioForm => !caso?.faltan?.length ? FORM_VACIO : {
+/** Un caso «Por definir» abre el formulario con lo que marcó el repartidor o lo que reportó el cliente. */
+export const formDeFaltan = (caso: Pick<Cambio, "faltan" | "reporte"> | undefined): CambioForm => caso?.reporte ? {
+  ...FORM_VACIO, causa: caso.reporte.quePaso === "quiere_cambiar" ? "cliente" : "negocio",
+  lineas: { [caso.reporte.itemId]: { ...lineaVacia(1), quePaso: caso.reporte.quePaso } },
+} : !caso?.faltan?.length ? FORM_VACIO : {
   ...FORM_VACIO, causa: "negocio", motivo: MOTIVOS.negocio[0],
   lineas: Object.fromEntries(caso.faltan.map((x) => [x.itemId, { ...lineaVacia(x.cantidad), quePaso: "falto" as const }])),
 };
@@ -342,6 +346,9 @@ export interface DatosMensaje {
   devolucion?: DatosDevolucion | null;
   /** Se rechazó en la agencia: quién paga el retorno. */
   retornoPaga?: ParteCambio | null;
+  /** Se le pide que acepte en su link. */
+  faltaAceptar?: boolean;
+  link?: string | null;
 }
 export function mensajeCliente(d: DatosMensaje): string {
   const partes = [`Hola${primerNombre(d.cliente)}, sobre tu pedido ${d.orderNumber}:`];
@@ -369,6 +376,7 @@ export function mensajeCliente(d: DatosMensaje): string {
   } else partes.push("Actualizamos tu pedido con lo que te quedaste.");
   if (d.cobrar > 0) partes.push(`Total a pagar: ${soles(d.cobrar)}.`);
   if (d.aFavor > 0) partes.push(d.destinoAFavor === "saldo" ? `Te quedan ${soles(d.aFavor)} de saldo para tu próxima compra.` : `Te devolveremos ${soles(d.aFavor)}.`);
+  if (d.faltaAceptar) partes.push(`Para continuar, revisa las condiciones y acepta en tu link${d.link ? `: ${d.link}` : " de rastreo."}`);
   return partes.join(" ");
 }
 export const seEntrega = (c: Pick<Cambio, "lineas" | "entrega">) =>
