@@ -14,8 +14,10 @@ jest.mock("@tanstack/react-query", () => ({
 type Acceso = { data?: { userId: string; esAdmin: boolean }; isError: boolean };
 let mockAcceso: Acceso = { data: undefined, isError: false };
 const mockUseEquipoAcceso = jest.fn((_enabled?: boolean) => mockAcceso);
+let mockRol: { data?: { esAdmin: boolean; esAprobador: boolean } } = { data: undefined };
 jest.mock("@/features/equipo/EquipoUi", () => ({
   useEquipoAcceso: (enabled?: boolean) => mockUseEquipoAcceso(enabled),
+  useCompRol: () => mockRol,
 }));
 
 let mockUser = {
@@ -76,8 +78,20 @@ describe("Sidebar · módulo Equipo", () => {
       "/equipo/campanas",
       "/equipo/notas",
       "/equipo/configuracion",
+      "/equipo/administracion",
       "/equipo/mi-rendimiento",
     ]);
+  });
+
+  it("aprobador de comisiones: Cuotas, Configuración (solo lectura) y Mi rendimiento", () => {
+    mockAcceso = { data: { userId: "u3", esAdmin: false }, isError: false };
+    mockRol = { data: { esAdmin: false, esAprobador: true } };
+    expect(enlacesEquipo(render(<Sidebar />).container)).toEqual([
+      "/equipo/cuotas",
+      "/equipo/configuracion",
+      "/equipo/mi-rendimiento",
+    ]);
+    mockRol = { data: undefined };
   });
 
   it("colaborador habilitado: solo Mi rendimiento", () => {

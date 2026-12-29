@@ -35,6 +35,9 @@ import type { PanelRole } from "@/features/panel-control/shared/models/panel-rol
 import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel-state.model";
 import { PanelShell } from "../shell/PanelShell";
 
+// El bloque Equipo (Comisiones v7) usa la sesión real; aquí no se prueba.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
+
 const toastInfo = jest.fn();
 const toastSuccess = jest.fn();
 jest.mock("../views/equipo/ComisionVendedorasPanel", () => ({
