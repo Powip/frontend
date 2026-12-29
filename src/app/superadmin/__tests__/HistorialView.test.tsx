@@ -93,6 +93,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   // T5-5: «Facturación» y «Avisos de cobro» se prueban en FacturacionFicha.test.tsx; acá se quedan cargando.
   useFacturasCliente: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
   useAvisosCliente: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
+  useCobrosFlow: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
 }));
 
 beforeEach(() => {

@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import type { Company } from "@/services/companyService";
 import { ActivacionFicha } from "./ActivacionFicha";
 import { useTituloPagina } from "./armazon/tituloPagina";
+import { CobrosFlowFicha } from "./CobrosFlowFicha";
 import {
   AccesoYDetalle,
   AccionesFicha,
@@ -581,6 +582,7 @@ export function PerfilEmpresa({
                 pagable={c?.subscriptionId && c.gateway === "MANUAL" && !row.cancelScheduled ? c : null}
               />
             )}
+            {row.ownerId && <CobrosFlowFicha userId={row.ownerId} />}
             {row.ownerId && <AvisosFicha userId={row.ownerId} nombre={row.name} />}
             {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc client={c} />}
           </Panel>

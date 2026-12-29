@@ -76,6 +76,7 @@ const mockComprobantes = jest.fn();
 const mockActivacion = jest.fn();
 const mockFacturasCliente = jest.fn();
 const mockAvisosCliente = jest.fn();
+const mockCobrosFlow = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 const mockFicha = jest.fn();
@@ -122,6 +123,11 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   },
   useAvisosCliente: (userId: string | null) => {
     mockAvisosCliente(userId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  // «Cobros de Flow» se prueba en CobrosFlowFicha.test.tsx; acá, que se pide con el dueño.
+  useCobrosFlow: (userId: string | null) => {
+    mockCobrosFlow(userId);
     return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
   },
 }));
@@ -214,6 +220,7 @@ beforeEach(() => {
   mockActivacion.mockReset();
   mockFacturasCliente.mockReset();
   mockAvisosCliente.mockReset();
+  mockCobrosFlow.mockReset();
   (toast as unknown as jest.Mock).mockClear();
   (toast.error as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
@@ -595,6 +602,21 @@ describe("ficha", () => {
     expect(screen.queryByRole("region", { name: "Avisos de cobro" })).not.toBeInTheDocument();
     expect(mockFacturasCliente).not.toHaveBeenCalled();
     expect(mockAvisosCliente).not.toHaveBeenCalled();
+  });
+
+  it("No cobrar: «Cobros de Flow» va en Suscripción y se pide para el dueño, también en una fila sin empresa", async () => {
+    const ficha = pintarPerfil(data.rows[0].key);
+    expect(mockCobrosFlow).not.toHaveBeenCalled();
+    await irA("Suscripción");
+    const cobros = within(ficha).getByRole("region", { name: "Cobros de Flow" });
+    expect(within(cobros).getByText("Cargando cobros de Flow…")).toBeInTheDocument();
+    expect(mockCobrosFlow).toHaveBeenLastCalledWith(data.rows[0].ownerId);
+  });
+
+  it("No cobrar: una ficha sin dueño no muestra «Cobros de Flow» ni los pide", () => {
+    pintarSuelto(fila("c1", { ownerId: null, client: clienteAdmin("u1") }), "suscripcion");
+    expect(screen.queryByRole("region", { name: "Cobros de Flow" })).not.toBeInTheDocument();
+    expect(mockCobrosFlow).not.toHaveBeenCalled();
   });
 
   it("T5-4: una fila sin empresa no muestra «Operación» ni la pide", async () => {
