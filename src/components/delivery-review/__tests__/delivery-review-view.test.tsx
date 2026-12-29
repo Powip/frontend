@@ -111,6 +111,30 @@ describe("DeliveryReviewView", () => {
     expect(toast.warning).toHaveBeenCalledWith("1 no se aprobó: Ya se revisó.");
   });
 
+  it("la entrega sin foto porque la tienda no la pide se aprueba con un clic y no ofrece subir foto", async () => {
+    list.mockResolvedValue({
+      items: [
+        row("1"),
+        row("5", { photos: 0, photo: { state: "NONE", reason: service.PHOTO_NOT_REQUIRED_REASON } }),
+        row("6", { photos: 0, photo: { state: "NONE", reason: "Se dañó la cámara" } }),
+      ],
+      pending: 3,
+    });
+    approve.mockResolvedValue({ approved: ["1", "5"], skipped: [] });
+    show(<DeliveryReviewView />);
+
+    const route = within(await screen.findByTestId("delivery-review-route"));
+    expect(route.getByRole("button", { name: "Marcar conforme ORD-5" })).toBeInTheDocument();
+    expect(route.queryByRole("button", { name: "Marcar conforme ORD-6" })).not.toBeInTheDocument();
+    expect(route.getByText(/la tienda no la pide en esta entrega/)).toBeInTheDocument();
+    expect(route.queryByLabelText("Subir foto de ORD-5")).not.toBeInTheDocument();
+    expect(route.getByLabelText("Subir foto de ORD-6")).toBeInTheDocument();
+    expect(route.getByText(/1 sin foto: revísalas una por una/)).toBeInTheDocument();
+    fireEvent.click(route.getByRole("button", { name: "Aprobar 2 entregas" }));
+    await waitFor(() => expect(approve).toHaveBeenCalled());
+    expect(approve.mock.calls[approve.mock.calls.length - 1][0]).toEqual(["1", "5"]);
+  });
+
   it("sube la foto que llegó por WhatsApp y reintenta con la misma clave", async () => {
     list.mockResolvedValue({
       items: [row("3", { photos: 0, photo: { state: "PENDING", reason: null } })],
