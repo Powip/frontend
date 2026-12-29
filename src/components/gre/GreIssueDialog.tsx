@@ -145,7 +145,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
   const destinationName = destinationWarehouse.data?.name ?? (source.kind === "transfer" ? source.destinationName : undefined) ?? null;
   const reference = transfer?.number ?? order?.orderNumber ?? "";
   const existing = useDespatchAdvices({ externalReference: reference, pageSize: 10 }, Boolean(reference));
-  const liveExisting = (existing.data?.items ?? []).filter((advice) => isLiveDespatchAdvice(advice.status));
+  const liveExisting = (existing.data?.items ?? []).filter((advice) => isLiveDespatchAdvice(advice));
 
   const [form, setForm] = useState<GreFormState | null>(null);
   const [destinationNames, setDestinationNames] = useState<GreAddressNames | null>(null);

@@ -115,6 +115,16 @@ export const sunatDocumentResponseSchema = z.object({
   voidDeadline: z.iso.date(),
   voidable: z.boolean(),
 
+  /** PENDING waiting for an automatic retry: when and why (list only). */
+  pendingRetry: z
+    .object({
+      nextAttemptAt: z.iso.datetime(),
+      failedAttempts: z.number(),
+      reason: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+
   createdAt: z.iso.datetime(),
 
   updatedAt: z.iso.datetime(),

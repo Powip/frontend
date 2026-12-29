@@ -14,6 +14,9 @@ import { calculateSunatDocumentTotals } from "./calculate-sunat-document-totals"
 import { rememberSaleAmounts } from "./gift-lines";
 import { NUEVO_RUS_TAX_TYPE } from "./nuevo-rus";
 
+/** Code sent when the sale line has no SKU. */
+export const SKU_FALLBACK = "S/SKU";
+
 export interface BuildSunatDocumentOptions {
   /** Regime of the issuer that signs the document. Missing means GENERAL. */
   taxRegime?: SunatTaxRegime | null;
@@ -239,7 +242,9 @@ function createItems(sale: Order, taxRegime: SunatTaxRegime | null | undefined):
     );
 
     return {
-      sku: item.sku ?? `PRODUCT-${item.id}`,
+      // A blank SKU (Shopify lines can come with "") used to block the whole
+      // invoice: "S/SKU" is what SUNAT already accepts for these lines.
+      sku: item.sku?.trim() || SKU_FALLBACK,
       productName: item.productName,
       quantity,
       unitPrice,

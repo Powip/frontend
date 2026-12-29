@@ -1,5 +1,6 @@
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import type {
+  DespatchAdvice,
   DespatchAdviceStatus,
   DespatchIdentityDocumentType,
   DespatchRelatedDocumentType,
@@ -83,8 +84,16 @@ export const isGreEligibleOrderStatus = (status: string | null | undefined): boo
 export const isGreEligibleTransferStatus = (status: string | null | undefined): boolean =>
   status === "borrador" || status === "en_camino";
 
-/** Una guía «viva» (no rechazada) de la misma referencia avisa antes de emitir otra. */
-export const isLiveDespatchAdvice = (status: DespatchAdviceStatus): boolean => status !== "REJECTED";
+/**
+ * Una guía «viva» de la misma referencia avisa antes de emitir otra. No lo es
+ * la rechazada ni la que la empresa dio de baja en SUNAT SOL.
+ */
+export const isLiveDespatchAdvice = (advice: Pick<DespatchAdvice, "status" | "voidedInSolAt">): boolean =>
+  advice.status !== "REJECTED" && !advice.voidedInSolAt;
+
+/** Solo una guía que SUNAT aceptó (con o sin observaciones) y aún sin marcar se da de baja en SOL. */
+export const canMarkVoidedInSol = (advice: Pick<DespatchAdvice, "status" | "voidedInSolAt">): boolean =>
+  (advice.status === "ACCEPTED" || advice.status === "ACCEPTED_WITH_OBSERVATION") && !advice.voidedInSolAt;
 
 export interface GrePlace {
   ubigeo: string;
@@ -581,6 +590,10 @@ export function greErrorMessage(error: unknown, fallback = "No se pudo completar
       return "El certificado digital de este RUC no puede firmar la guía (¿venció?). Reemplázalo en Certificado Digital.";
     case "DESPATCH_ADVICE_NOT_SENDABLE":
       return "La guía ya no está pendiente (o se está enviando ahora): actualiza la lista.";
+    case "GRE_NO_SE_PUEDE_MARCAR_BAJA":
+      return typeof data?.message === "string" && data.message
+        ? data.message
+        : "Solo se marca como dada de baja una guía aceptada por SUNAT y aún sin marcar: actualiza la lista.";
     case "DESPATCH_ADVICE_NOT_FOUND":
       return "No se encontró la guía.";
     case "DESPATCH_ADVICE_FILE_NOT_FOUND":

@@ -1595,7 +1595,10 @@ function OrderRowView({
             </button>
           </>
         )}
-        {((o.bucket === "fallido" && !o.returnStatus) || (o.bucket === "retorno" && o.returnStatus === "TRACKING_DEVUELTO")) && (
+        {/* En envío también: el cliente ya no lo quiere y el courier lo devuelve sin que pase por «En agencia». */}
+        {((o.bucket === "fallido" && !o.returnStatus) ||
+          o.bucket === "en_envio" ||
+          (o.bucket === "retorno" && o.returnStatus === "TRACKING_DEVUELTO")) && (
           <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturn}>
             Iniciar retorno
           </button>

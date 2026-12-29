@@ -93,6 +93,14 @@ describe("planGreBulkOrder", () => {
     ).toEqual({ kind: "ready" });
   });
 
+  it("una guía dada de baja en SUNAT SOL no cuenta: el pedido puede llevar otra", () => {
+    const voided = advice({ status: "ACCEPTED_WITH_OBSERVATION", voidedInSolAt: "2026-12-29T15:00:00Z" });
+    expect(planGreBulkOrder(prepared({ existing: [voided] }), common(), context)).toEqual({ kind: "ready" });
+    expect(
+      planGreBulkOrder(prepared({ existing: [voided, advice({ number: "T001-00000002", status: "ACCEPTED" })] }), common(), context),
+    ).toMatchObject({ code: "EXISTING", reason: "Ya tiene la guía T001-00000002 (aceptada)." });
+  });
+
   it("omite pedidos en estados sin guía, sin datos o que no se pudieron leer", () => {
     expect(planGreBulkOrder(prepared({ status: "PENDIENTE" }), common(), context)).toMatchObject({
       code: "STATUS",
