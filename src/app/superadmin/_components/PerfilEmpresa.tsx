@@ -45,6 +45,7 @@ import { AvisosFicha, FacturacionFicha } from "./FacturacionFicha";
 import { AddOnsDelNegocio, SuscripcionFicha } from "./FichaAddOns";
 import { Medidor, Sparkline } from "./graficos";
 import { ComprobantesSunat, PerfilCod, PerfilCouriers, PerfilPedidos, PerfilSkus, PerfilVentas } from "./OperacionFicha";
+import { PartnersFicha } from "./PartnersFicha";
 import { AvatarInicial, Pastilla, SuperKpi, Tarjeta } from "./ui";
 
 // FEAT-37 T6-2a — el Perfil 360 de una empresa en página propia (`/superadmin/clientes/[id]`), como el mockup: cabecera,
@@ -559,6 +560,12 @@ export function PerfilEmpresa({
 
         <Pestaña valor="integraciones">
           <Panel>{companyId ? <IntegracionesFicha row={row} now={now} /> : null}</Panel>
+          {/* FEAT-38: conectar una tienda con Wizybot y sus claves. Necesita las tiendas de la empresa completa (`GET /company`). */}
+          {companyId && empresa && (
+            <Panel>
+              <PartnersFicha key={`partners-${companyId}`} companyId={companyId} stores={empresa.stores ?? []} />
+            </Panel>
+          )}
           <AddOnsDelNegocio row={row} />
         </Pestaña>
 

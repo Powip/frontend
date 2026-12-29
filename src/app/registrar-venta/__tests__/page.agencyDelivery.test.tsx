@@ -353,6 +353,33 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(agencyCalls()).toHaveLength(0);
   }, 20000);
 
+  it("con «Otros» y «SHALOM» escrito a mano ofrece la lista de agencias de Shalom", async () => {
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(method(), "OTROS");
+    await user.click(screen.getByRole("button", { name: "Recojo en agencia" }));
+    expect(screen.queryByText(/¿Va por Shalom\?/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Agencia y sucursal de este pedido"), "SHALOM");
+    expect(screen.getByText(/¿Va por Shalom\?/)).toBeInTheDocument();
+    await waitFor(() => expect(agencyCalls().length).toBeGreaterThan(0));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+  }, 20000);
+
+  it("«A domicilio» con una agencia de Shalom escrita como dirección ofrece pasar a «Recojo en agencia»", async () => {
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(method(), "OTROS");
+    expect(screen.queryByText(/parece una agencia de Shalom/)).not.toBeInTheDocument();
+    const address = screen.getAllByPlaceholderText("Dirección exacta")[0];
+    await user.clear(address);
+    await user.type(address, "AGENCIA SHALOM MAZUKO");
+    expect(screen.getByText(/parece una agencia de Shalom/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pasar a «Recojo en agencia»" }));
+    expect(screen.getByLabelText("Agencia y sucursal de este pedido")).toHaveValue("AGENCIA SHALOM MAZUKO");
+    expect(screen.getByText(/¿Va por Shalom\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/parece una agencia de Shalom/)).not.toBeInTheDocument();
+  }, 20000);
+
   it("cambiar de Shalom a otro método descarta también el id: la agencia escrita a mano no lo lleva", async () => {
     http.post.mockResolvedValue({ data: { id: "order-created", payments: [], deliverySnapshot: { type: "AGENCY", agency: "Olva — Sucursal Centro" } } });
     mountPage();

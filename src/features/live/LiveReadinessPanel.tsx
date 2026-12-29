@@ -12,7 +12,7 @@ type OpeningInput = {
   busy: boolean;
 };
 type OpeningAction = "config" | "products";
-export type LiveConfigTarget = "yape" | "shipping" | "purchases";
+export type LiveConfigTarget = "yape" | "shipping" | "purchases" | "bag";
 type CheckCode = LiveReadiness["checks"][number]["code"];
 const CHECKS: Record<CheckCode, { label: string; action: OpeningAction | null }> = {
   YAPE: { label: "Yape", action: "config" },

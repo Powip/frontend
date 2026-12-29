@@ -1,8 +1,11 @@
 "use client";
 
+import { accionCambio } from "@/components/guides-v23/cambios";
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
-import { Copy, FileSpreadsheet } from "lucide-react";
+import { Copy, FileSpreadsheet, MoreVertical } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -183,6 +186,7 @@ export function ClosedTab({ variant, data, state, query, onState, actions }: Ope
                 <TableCell className="font-medium">
                   {sale.orderNumber}
                   <OrderOriginLabel {...sale} />
+                  <EtiquetasPedido pedido={sale} conProductos onVer={(id) => actions.onCambio?.(sale.id, id)} />
                   <StockStateBadge state={sale.stockState} className="mt-1 flex w-fit" />
                 </TableCell>
                 {showExternalCol && <ExternalOrderNumberCell value={sale.externalOrderNumber} />}
@@ -226,6 +230,16 @@ export function ClosedTab({ variant, data, state, query, onState, actions }: Ope
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-green-600 hover:text-green-700" title="WhatsApp" onClick={() => actions.onWhatsApp(sale)}>
                       <WhatsAppIcon className="h-3.5 w-3.5" />
                     </Button>
+                    {actions.onCambio && accionCambio(sale) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Más acciones de ${sale.orderNumber}`}>
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end"><ItemCambio pedido={sale} onCambio={actions.onCambio} /></DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

@@ -12,6 +12,8 @@ export interface BusinessInventoryItem extends InventoryItemForSale {
   /** FEAT-24 H0: solo llegan en false con includeInactive. */
   isActive?: boolean;
   mergedInto?: string | null;
+  /** Producto archivado: solo llega a la vista si todavía tiene stock, reservas o unidades en camino. */
+  productArchived?: boolean;
 }
 
 /**

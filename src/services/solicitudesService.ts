@@ -6,7 +6,13 @@ export type TipoSolicitud = "destino" | "contacto" | "clave";
 export type EstadoSolicitud = "revision" | "en_curso" | "retorno" | "resuelta" | "rechazada";
 export type CausaSolicitud = "negocio" | "cliente";
 export type AccionSolicitud =
-  | "agregado" | "clave_cambiada" | "corregir" | "reenvio" | "retorno" | "dejar" | "llego" | "recibido" | "no_procede";
+  | "agregado" | "clave_cambiada" | "corregir" | "reenvio" | "retorno" | "dejar" | "llego" | "recibido" | "no_procede"
+  | "guardar" | "reenviado" | "reabrir";
+/** Cómo se corrige un destino que ya tiene el courier. */
+export type MetodoDestino = "reenvia" | "retorna" | "recoge";
+export type ProblemaClave = "errada" | "bloqueada";
+/** Guía de un envío. La clave nunca viaja aquí: se pide aparte con `getSolicitudClaves`. */
+export interface EnvioSolicitud { agencia: string | null; tracking: string | null; codigo: string | null; tieneClave: boolean }
 
 export interface DestinoSolicitud {
   department: string;
@@ -15,6 +21,12 @@ export interface DestinoSolicitud {
   address?: string | null;
   agency?: string | null;
   agencyId?: string | null;
+  /** De qué courier es la agencia elegida. */
+  courier?: "shalom" | "olva";
+  reference?: string | null;
+  googleMapsUrl?: string | null;
+  latitude?: number;
+  longitude?: number;
 }
 export interface ContactoSolicitud {
   nombre: string;
@@ -33,12 +45,19 @@ export interface Solicitud {
   causa: CausaSolicitud | null;
   motivo: string | null;
   respuesta: string | null;
-  datos: { destino?: DestinoSolicitud; antes?: DestinoSolicitud; contacto?: ContactoSolicitud };
+  datos: { destino?: DestinoSolicitud; antes?: DestinoSolicitud; contacto?: ContactoSolicitud; problema?: ProblemaClave };
   tieneCaptura: boolean;
   mia: boolean;
   costoExtra: number | null;
   conGuia: boolean;
   tracking: string | null;
+  codigo?: string | null;
+  shalomStatus?: string | null;
+  /** Lo que el administrador fue guardando sin cerrar. */
+  avance?: { metodo?: MetodoDestino; tracking?: string; codigo?: string; tieneClave: boolean } | null;
+  cambio?: { antes: EnvioSolicitud; ahora: EnvioSolicitud } | null;
+  /** Se marcó por error y volvió a la cola. */
+  reabierta?: boolean;
   creadoNombre: string | null;
   resueltoNombre: string | null;
   createdAt: string;
@@ -67,6 +86,10 @@ export interface SolicitudContexto {
   /** Todavía no sale: se corrige en el momento, sin pedir permiso. */
   alInstante: boolean;
   claveVigente: boolean;
+  puedeResolver?: boolean;
+  abiertas?: Array<{ id: string; tipo: TipoSolicitud }>;
+  saldo?: number;
+  envio?: { tracking: string | null; codigo: string | null; estado: string | null };
   destino: (DestinoSolicitud & { type: "HOME" | "AGENCY" }) | null;
 }
 export interface QueResponder {
@@ -91,6 +114,23 @@ export interface NuevaSolicitud {
   causa?: CausaSolicitud;
   motivo?: string;
   captura?: string;
+  problema?: ProblemaClave;
+  /** El administrador ya la cambió en Shalom Pro: la solicitud nace cerrada. */
+  clave?: string;
+}
+export interface ResolverSolicitud {
+  accion: AccionSolicitud;
+  clave?: string;
+  costo?: number;
+  respuesta?: string;
+  /** Solo con «recibido»: true vuelve a salir, false se anula. */
+  reenviar?: boolean;
+  metodo?: MetodoDestino;
+  destino?: DestinoSolicitud;
+  tracking?: string;
+  codigo?: string;
+  /** Shalom lo reenvió con la misma guía, código y clave. */
+  mismos?: boolean;
 }
 
 const PEDIDOS = `${API.ventas}/order-header`;
@@ -104,11 +144,12 @@ export const getSolicitudesResumen = async (signal?: AbortSignal) =>
 export const getSolicitudCaptura = async (id: string) =>
   (await axiosAuth.get<{ url: string }>(`${RUTA}/${encodeURIComponent(id)}/captura`)).data.url;
 export const crearSolicitud = async (cuerpo: NuevaSolicitud) =>
-  (await axiosAuth.post<{ id: string; estado: EstadoSolicitud }>(RUTA, cuerpo)).data;
-export const resolverSolicitud = async (
-  id: string,
-  cuerpo: { accion: AccionSolicitud; clave?: string; costo?: number; respuesta?: string },
-) => (await axiosAuth.patch(`${RUTA}/${encodeURIComponent(id)}`, cuerpo)).data;
+  (await axiosAuth.post<{ id: string; estado: EstadoSolicitud; sinDeuda?: boolean }>(RUTA, cuerpo)).data;
+export const resolverSolicitud = async (id: string, cuerpo: ResolverSolicitud) =>
+  (await axiosAuth.patch<{ estado: EstadoSolicitud; sinDeuda?: boolean }>(`${RUTA}/${encodeURIComponent(id)}`, cuerpo)).data;
+/** Solo el administrador. Queda registrado quién las abrió. */
+export const getSolicitudClaves = async (id: string) =>
+  (await axiosAuth.get<{ antes: string | null; ahora: string | null; sinDeuda: boolean }>(`${RUTA}/${encodeURIComponent(id)}/claves`)).data;
 export const getSolicitudContexto = async (orderId: string, signal?: AbortSignal) =>
   (await axiosAuth.get<SolicitudContexto>(`${pedido(orderId)}/solicitud-contexto`, { signal })).data;
 export const subirSolicitudCaptura = async (orderId: string, archivo: File) => {

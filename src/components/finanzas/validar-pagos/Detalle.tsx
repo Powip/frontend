@@ -4,7 +4,7 @@ import { Check, Download, Maximize2, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import type { Chequeo, PagoFinanzas } from "@/services/validarPagosService";
-import { SIN_IA, buscaEn, cuentaLabel, fechaLima, haceX, motivoLabel, ORIGEN_LABEL, soles } from "@/lib/validarPagos";
+import { SIN_IA, buscaEn, cuentaLabel, fechaLima, haceX, motivoLabel, ORIGEN_LABEL, sinComprobante, soles } from "@/lib/validarPagos";
 
 const ACCION_TEXTO: Record<string, string> = {
   REGISTRADO: "Registrado",
@@ -24,9 +24,9 @@ function Tarjeta({ titulo, estado, texto }: { titulo: string; estado: Chequeo; t
           ? "border-amber-200 bg-amber-50 text-amber-800"
           : "border-gray-200 bg-gray-50 text-[#6B7280]";
   return (
-    <div className={`rounded-lg border p-2 ${clase}`} data-testid={`chequeo-${titulo}`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wide">{titulo}</p>
-      <p className="mt-0.5 text-xs leading-snug">{texto}</p>
+    <div className={`min-w-0 rounded-lg border p-2 ${clase}`} data-testid={`chequeo-${titulo}`}>
+      <p className="break-words text-[11px] font-semibold uppercase leading-tight tracking-wide">{titulo}</p>
+      <p className="mt-0.5 break-words text-xs leading-snug">{texto}</p>
     </div>
   );
 }
@@ -68,6 +68,13 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <b>{p.metodo === "EFECTIVO" ? "Efectivo de la ruta" : "Yape/Plin en la entrega"}.</b>{" "}
             {pendiente && p.metodo !== "EFECTIVO" && "El repartidor subió esta foto. Al aprobar, el pago queda en el pedido."}
           </p>
+        )}
+
+        {sinComprobante(p) && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-testid="banner-sin-comprobante">
+            <p className="font-semibold">Sin comprobante</p>
+            <p className="text-xs">Se registró sin captura. Revisa el Nº de operación contra el banco antes de aprobar.</p>
+          </div>
         )}
 
         {p.repetido && (
@@ -139,7 +146,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
               </tbody>
             </table>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2" data-testid="chequeos">
               <Tarjeta titulo="Monto" estado={p.chequeos.monto} texto={SIN_IA} />
               <Tarjeta titulo="Fecha y hora" estado={p.chequeos.fecha} texto={SIN_IA} />
               <Tarjeta titulo="Destino" estado={p.chequeos.destino} texto={SIN_IA} />
@@ -152,7 +159,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
               <Tarjeta
                 titulo="Captura repetida"
                 estado={cap}
-                texto={cap === "OK" ? "✓ Captura nueva" : cap === "ROJO" ? "✕ Esta captura ya se usó" : "– Sin captura"}
+                texto={cap === "OK" ? "✓ Captura nueva" : cap === "ROJO" ? "✕ Esta captura ya se usó" : cap === "NO_COMPARADA" ? "– No se comparó" : "– Sin captura"}
               />
             </div>
           </div>
@@ -215,7 +222,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <span className="mr-auto hidden text-[11px] text-[#6B7280] 2xl:block">
               <kbd className="rounded border px-1">A</kbd> aprobar · <kbd className="rounded border px-1">R</kbd> rechazar · <kbd className="rounded border px-1">↑</kbd><kbd className="rounded border px-1">↓</kbd> moverse
             </span>
-            {!p.repetido && !p.voucher && (
+            {!p.repetido && !p.voucher && !p.esLive && (
               <Button variant="outline" size="sm" onClick={onCorregir} disabled={ocupado} data-testid="btn-corregir"><Pencil /> Corregir monto</Button>
             )}
             <Button variant="destructive" size="sm" onClick={onRechazar} disabled={ocupado} data-testid="btn-rechazar">
@@ -227,10 +234,10 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
           </>
         )}
         {pendiente && !puedeValidar && <p className="text-xs text-[#6B7280]">No tienes permiso para esta acción.</p>}
-        {p.estado === "APROBADO" && isAdmin && (
+        {p.estado === "APROBADO" && isAdmin && !p.esLive && (
           <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-revertir">{p.voucher ? "Revertir voucher a por validar" : "Revertir a por validar"}</Button>
         )}
-        {p.estado === "RECHAZADO" && puedeValidar && (
+        {p.estado === "RECHAZADO" && puedeValidar && !p.esLive && (
           <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-volver-revisar">Volver a revisar</Button>
         )}
       </div>

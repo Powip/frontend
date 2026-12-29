@@ -61,6 +61,8 @@ function GuiasPageInner() {
   // El aviso de clave abierta manda el pedido (`pedido=ORD-...`) para que Rastreo lo muestre ya buscado.
   const pedido = searchParams.get("pedido") || undefined;
 
+  const ver = searchParams.get("ver") === "devoluciones" ? "devoluciones" : "abiertas";
+
   const handleTabChange = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
@@ -69,6 +71,7 @@ function GuiasPageInner() {
     if (value !== activeTab) {
       params.delete("qf");
       params.delete("pedido");
+      params.delete("ver");
     }
     router.push(`${pathname}?${params.toString()}`);
   };
@@ -132,7 +135,7 @@ function GuiasPageInner() {
               <PorRecogerTab />
             </TabsContent>
             <TabsContent value="solicitudes" className="mt-4">
-              <SolicitudesTab />
+              <SolicitudesTab key={ver} vistaInicial={ver} />
             </TabsContent>
           </>
         )}

@@ -8,6 +8,7 @@ import { render, screen, within } from '@testing-library/react';
  */
 // FEAT-43: tiene sus propias pruebas en guides-v23.
 jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -88,8 +89,8 @@ const liveReceipt = (extra: Receipt = {}): Receipt => ({
   ...extra,
 });
 
-function mockApi(receipt: Receipt, logs: unknown[] = []) {
-  const header = { id: 'order-1', status: 'PENDIENTE', payments: [], courier: null };
+function mockApi(receipt: Receipt, logs: unknown[] = [], headerExtra: Receipt = {}) {
+  const header = { id: 'order-1', status: 'PENDIENTE', payments: [], courier: null, ...headerExtra };
   const impl = (url: string) => {
     if (url.endsWith('/receipt')) return Promise.resolve({ data: receipt });
     if (url.endsWith('/evidence')) return Promise.resolve({ data: [] });
@@ -168,6 +169,27 @@ describe('CustomerServiceModal — de dónde vino la venta (FEAT-33 A7)', () => 
     expect(await screen.findByText(new RegExp(`^Origen: ${origin}`))).toBeInTheDocument();
     expect(screen.getByText(/Canal Venta/).nextElementSibling).toHaveTextContent(salesText);
     expect(screen.getByText(/Canal Cierre/).nextElementSibling).toHaveTextContent(closingText);
+  });
+
+  // El endpoint /receipt real devuelve closingChannel y salesChannel pero NO externalSource (sí lo trae /order-header/<id>).
+  it.each([
+    ['POWIP_LIVE', 'POWIP Live'],
+    ['POWIP_LINK', 'POWIP Link'],
+  ])('a %s order whose receipt has no externalSource still reads «%s» (no «TIKTOK LIVE»)', async (closing, origin) => {
+    const receipt = liveReceipt({ closingChannel: closing, salesChannel: 'TIKTOK_LIVE' });
+    delete receipt.externalSource;
+    mockApi(receipt, [], { externalSource: 'POWIP_LIVE' });
+    renderModal();
+    expect(await screen.findByText(new RegExp(`^Origen: ${origin}`))).toBeInTheDocument();
+    expect(screen.queryByText(/^Origen: TIKTOK LIVE/)).not.toBeInTheDocument();
+  });
+
+  it('if neither the receipt nor the header carry externalSource, the Live/Link closing channel is enough', async () => {
+    const receipt = liveReceipt({ closingChannel: 'POWIP_LINK', salesChannel: 'WHATSAPP' });
+    delete receipt.externalSource;
+    mockApi(receipt);
+    renderModal();
+    expect(await screen.findByText(/^Origen: POWIP Link/)).toBeInTheDocument();
   });
 
   it('a non-Live order keeps the sales channel as origin', async () => {

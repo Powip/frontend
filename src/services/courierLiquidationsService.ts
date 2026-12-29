@@ -614,6 +614,8 @@ export interface AgencyPickupOrder {
   conApi: boolean;
   /** Alguien lo marcó entregado a mano, pero el courier dice que sigue en agencia. */
   entregadoAMano: boolean;
+  /** Última vez que Shalom confirmó dónde está; solo en los que figuran entregados. */
+  confirmadoEl?: string | null;
   dias: number | null;
   limite: number;
   aviso: "recien_llego" | "recordatorio" | "llama_asesora" | "pide_retorno" | "alerta_diaria" | "paso_limite" | null;
@@ -635,8 +637,10 @@ export interface AgencyPickupResponse {
   /** Días de cada courier: 1.er WhatsApp, 2.º, asesora, pide retorno, aviso diario y límite. */
   couriers: Array<{ courierId: string; name: string; dias: number[] }>;
   pedidos: AgencyPickupOrder[];
+  /** Guías de Shalom que figuran entregadas y Shalom todavía no cierra: se consultan al abrir la pestaña. */
+  porConfirmar?: Array<{ orderNumber: string; orderCode: string }>;
 }
-export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "perdido";
+export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "reenviar" | "perdido";
 /** FEAT-43 T4 — «Por recoger» (404 sin la versión 2.3). */
 export async function getAgencyPickup(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<AgencyPickupResponse>(`${base(companyId)}/agency/pickup`, { signal })).data;

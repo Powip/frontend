@@ -245,8 +245,8 @@ export const getOperationsTabDef = (key: OperationsTabKey): OperationsTabDef =>
 
 /** Filtros rápidos del Tablero que hoy dependen del tracking del courier. */
 const TRACKING_QUICK_FILTERS = ["agencia-por-vencer", "por-confirmar"] as const;
-/** `en-agencia` (Shalom EN_DESTINO) vale en En camino y Despachados; no remapea el antiguo `camino`. */
-const URL_QUICK_FILTERS = [...TRACKING_QUICK_FILTERS, "en-agencia"] as const;
+/** `en-agencia` (Shalom EN_DESTINO) y `retornos-shalom` valen en En camino y Despachados; no remapean el antiguo `camino`. */
+const URL_QUICK_FILTERS = [...TRACKING_QUICK_FILTERS, "en-agencia", "retornos-shalom"] as const;
 export type OperationsTrackingQuickFilter = (typeof URL_QUICK_FILTERS)[number];
 
 /**

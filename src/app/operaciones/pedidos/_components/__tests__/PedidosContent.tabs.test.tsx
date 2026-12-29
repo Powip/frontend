@@ -16,6 +16,7 @@ let mockOrders: unknown[] = [];
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn(), promise: jest.fn() } }));
 jest.mock("@/hooks/useOperationsPedidos", () => ({
@@ -33,6 +34,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   },
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
 jest.mock("@/hooks/useOrderLabels", () => ({
@@ -137,6 +139,16 @@ describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "en-agencia" });
     fireEvent.click(screen.getByRole("button", { name: /por confirmar entrega/i }));
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
+  });
+
+  it("el chip «Retornos Shalom» manda quick=retornos-shalom al servidor en En camino y en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "retornos-shalom" });
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "retornos-shalom" });
   });
 
   it("?tab=camino&qf=listos-escanear abre En camino filtrando EN_ENVIO con guía", () => {

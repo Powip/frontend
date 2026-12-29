@@ -29,7 +29,7 @@ import { createIframeMeasurer } from "@/lib/order-labels/measure";
 import { paginateLabel } from "@/lib/order-labels/paginator";
 import { printLabelDocument } from "@/lib/order-labels/print";
 import { labelSize, type LabelSize } from "@/lib/order-labels/sizes";
-import type { LabelOrder, LabelPaperSize, LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
+import { isBlockTextSize, type LabelOrder, type LabelPaperSize, type LabelTemplate, type LabelTipo } from "@/lib/order-labels/types";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { fetchLabelPayload, fetchLabelSampleOrderIds } from "@/services/orderLabelsService";
@@ -96,10 +96,10 @@ function PreviewErrorIndicator() {
   );
 }
 
-function FitIndicator({ pages, overflow }: { pages: number; overflow: boolean }) {
+function FitIndicator({ pages, overflow, enlarged = false }: { pages: number; overflow: boolean; enlarged?: boolean }) {
   const ok = !overflow && pages <= 1;
   const text = overflow
-    ? "El contenido no entra. Desactiva campos o usa un tamaño mayor."
+    ? `El contenido no entra. Desactiva campos o usa un tamaño mayor.${enlarged ? " También puedes bajar el «Tamaño del texto» de algún bloque." : ""}`
     : pages > 1
       ? `Este pedido ocupa ${pages} etiquetas (con continuación)`
       : "Entra en 1 etiqueta";
@@ -266,7 +266,7 @@ export function LivePreview({
 
       <div className="mt-2.5 flex items-center justify-between gap-3">
         <div aria-live="polite">
-          {shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} />}
+          {shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} enlarged={shown.template.config.blocks.some((b) => isBlockTextSize(b.size))} />}
           {!shown && failed && <PreviewErrorIndicator />}
         </div>
         {legend && <span className="text-right text-[11.5px] text-muted-foreground">{legend}</span>}

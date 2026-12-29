@@ -1,5 +1,7 @@
 "use client";
 
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { indicacionRecojo } from "@/components/guides-v23/cambios";
 import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -124,6 +126,8 @@ export interface EvaGuideOrderItem {
   orderNumber: string;
   delivery?: OrderDeliveryDetails;
   status?: string;
+  /** FEAT-44: si es un cambio con recojo, EVA lo lee en observaciones. */
+  cambios?: EtiquetaCambio[];
   customer: {
     fullName: string;
     phoneNumber: string;
@@ -138,6 +142,7 @@ export interface EvaGuideOrderItem {
     grandTotal: number;
     totalPaid?: number;
     pendingAmount?: number;
+    saldoVinculado?: number;
   };
   payments?: Array<{
     id?: string;
@@ -228,7 +233,8 @@ function computeOrderAmounts(order: EvaGuideOrderItem): {
       ?.filter((p) => p.status === "PAID")
       .reduce((sum, p) => sum + Number(p.amount), 0) ?? 0;
   // Redondeo a centavos: pagos en cuotas dejan residuos (12.30 - 12.10 - 0.20 ≠ 0).
-  const pending = Math.max(roundToCents(total - paid), 0);
+  // Sin lo que cobra su pedido vinculado (FEAT-44).
+  const pending = Math.max(roundToCents(total - Number(order.totals?.saldoVinculado ?? 0) - paid), 0);
   return { total, paid, pending };
 }
 
@@ -568,6 +574,7 @@ export default function SendToEvaGuideModal({
             amount: row.prepaid ? 0 : parseFloat(row.amount),
             paymentMethod: row.prepaid ? "SOLO ENTREGAR" : paymentMethod,
             serviceType,
+            ...(indicacionRecojo(order.cambios, 250) && { observations: indicacionRecojo(order.cambios, 250) }),
             ...(row.shippingCost.trim() !== "" && {
               shippingCost: Number(row.shippingCost),
             }),

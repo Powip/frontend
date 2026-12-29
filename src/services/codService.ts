@@ -237,10 +237,10 @@ export const cambiarPreciosCod = async (id: string, cambio: CambioPrecio & { ite
   (await http.patch<FichaCod>(`${LEAD(id)}/precios`, cambio)).data;
 export const quitarItemCod = async (id: string, itemId: string) => (await http.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
 /** Repetir `capturaId` no duplica el pago. */
-export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura: File }) => {
+export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura?: File | null }) => {
   const cuerpo = new FormData();
   cuerpo.append("capturaId", pago.capturaId); cuerpo.append("monto", String(pago.monto)); cuerpo.append("metodo", pago.metodo);
-  cuerpo.append("operacion", pago.operacion); cuerpo.append("file", pago.captura);
+  cuerpo.append("operacion", pago.operacion); if (pago.captura) cuerpo.append("file", pago.captura);
   return (await http.post<FichaCod>(`${LEAD(id)}/pagos`, cuerpo)).data;
 };
 export const adjuntarCapturaCod = async (id: string, pagoId: string, captura: File) => {

@@ -69,10 +69,10 @@ const TEST_BLOCKS: Record<LabelTipo, [string, string[]][]> = {
     ["cliente", ["nombre", "telefono", "dni", "direccion", "referencia", "ubicacion", "canal"]], ["envio", ["courier", "modalidad", "almacen", "tracking", "oficina", "codigo", "clave"]],
     ["prod", ["check", "cantidad", "variante", "sku", "precio", "resumen", "series"]], ["tot", ["sub", "desc", "envio", "igv", "total", "adelanto", "cobrar"]], ["nota", ["nota"]], ["custom", []]],
   despacho: [["rem", ["logo", "nombre", "razon", "direccion", "telefono"]], ["cour", ["courier", "modalidad", "zona", "oficina", "codigo", "clave"]],
-    ["dest", ["nombre", "dni", "telefono", "direccion", "referencia", "ubicacion"]], ["cobro", ["monto", "metodo"]], ["ident", ["qr", "barras", "numero", "guia", "items", "tracking"]],
+    ["dest", ["nombre", "dni", "telefono", "direccion", "referencia", "ubicacion"]], ["cobro", ["monto", "metodo"]], ["ident", ["qr", "barras", "numero", "guia", "items", "tracking", "tracking_grande"]],
     ["pie", ["powip", "seguimiento"]], ["custom", []]],
 };
-const OFF: Record<LabelTipo, Record<string, string[]>> = { picking: { cab: ["razon"], cliente: ["dni"] }, despacho: { rem: ["razon"], cobro: ["metodo"] } };
+const OFF: Record<LabelTipo, Record<string, string[]>> = { picking: { cab: ["razon"], cliente: ["dni"] }, despacho: { rem: ["razon"], cobro: ["metodo"], ident: ["tracking_grande"] } };
 export function defaultTemplate(tipo: LabelTipo, over: Partial<LabelTemplate> = {}): LabelTemplate {
   const blocks = TEST_BLOCKS[tipo].map(([id, fields]) => ({
     id, on: !(tipo === "despacho" && id === "cobro"),

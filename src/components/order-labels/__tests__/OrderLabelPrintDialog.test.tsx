@@ -145,6 +145,20 @@ it("aviso por lote cuando un pedido no entra; se puede imprimir igual", () => {
   expect(screen.getByRole("alert")).toHaveTextContent("ORD-1 no entra en una etiqueta de 10 × 10 cm. Se imprime cortado: desactiva campos o usa un papel más grande.");
 });
 
+it("aviso de pedido que no entra: con un bloque agrandado también sugiere bajar el «Tamaño del texto»; sin agrandar queda igual", () => {
+  const base = group("10x10", "10 × 10 cm", ["o-1"], ["x"], undefined, ["o-1"]);
+  const big = defaultTemplate("despacho", { size: "10x10" });
+  big.config.blocks = big.config.blocks.map((b) => (b.id === "ident" ? { ...b, size: "xl" as const } : b));
+  ready("despacho", [{ ...base, template: big }]);
+  const { rerender } = render(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("desactiva campos o usa un papel más grande. También puedes bajar el «Tamaño del texto» de algún bloque.");
+  // el bloque agrandado está apagado: bajarlo no ayudaría
+  const off = { ...big, config: { ...big.config, blocks: big.config.blocks.map((b) => (b.id === "ident" ? { ...b, on: false } : b)) } };
+  ready("despacho", [{ ...base, template: off }]);
+  rerender(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} key="off" />);
+  expect(screen.getByRole("alert")).not.toHaveTextContent("Tamaño del texto");
+});
+
 it("vista previa limitada a 12 hojas por lote", () => {
   ready("picking", [group("10x15", "10 × 15 cm", ["o-1"], Array.from({ length: 30 }, (_, i) => `<div class="lbl">${i}</div>`))]);
   render(<OrderLabelPrintDialog {...two} initialTab="picking" onClose={onClose} />);

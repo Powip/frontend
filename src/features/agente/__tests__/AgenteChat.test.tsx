@@ -13,6 +13,29 @@ const mockApi = {
   cancelarAccion: jest.fn(),
   getAgenteUso: jest.fn(),
 };
+const RESPUESTA = {
+  conversacionId: "conv-1",
+  texto: "Aquí va tu reporte.",
+  navegar: null,
+  accion: null,
+  reporte: null,
+  sugerencias: [],
+};
+const ACCION = {
+  id: "acc-1",
+  nuevoEstado: "PREPARADO",
+  etiquetaEstado: "Preparado",
+  pedidos: [{ codigo: "ORD-1", estado: "Pendiente", cliente: "Ana" }],
+  excluidos: [],
+  expiraEn: "2026-12-07T12:00:00Z",
+};
+const ACCESO = { permitido: true, privacidadAceptada: true, listo: true };
+
+async function abrirYPreguntar(pregunta = "reporte de hoy") {
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: pregunta } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+}
 
 jest.mock("../agenteApi", () => ({
   AGENTE_URL: "http://agente.test",
@@ -24,6 +47,7 @@ jest.mock("../agenteApi", () => ({
   getAgenteUso: (...a: unknown[]) => mockApi.getAgenteUso(...a),
   mensajeDeError: () => "error de prueba",
   errorPideClave: (e: unknown) => (e as { pideClave?: boolean })?.pideClave === true,
+  errorPideChatNuevo: (e: unknown) => (e as { pideChatNuevo?: boolean })?.pideChatNuevo === true,
   RUTA_CLAVE_AGENTE: "/configuracion/pau-principal",
 }));
 
@@ -337,6 +361,154 @@ describe("AgenteChat", () => {
       expect.objectContaining({ texto: "Ya estoy en Guías. Sigue revisando." }),
     );
   });
+});
+
+describe("AgenteChat · Nuevo chat", () => {
+  beforeEach(() => {
+    mockApi.cancelarAccion.mockResolvedValue(undefined);
+  });
+
+  it("no aparece mientras no hay mensajes", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    expect(screen.queryByRole("button", { name: "Nuevo chat" })).not.toBeInTheDocument();
+  });
+
+  it("vacía mensajes, conversación, automáticos, recarga pendiente y lo guardado", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    sessionStorage.setItem(
+      "powip-agente-chat:u1:c1",
+      JSON.stringify({
+        mensajes: [
+          { id: "a", rol: "usuario", texto: "No puedo imprimir la guía" },
+          { id: "b", rol: "agente", texto: "Recargo la página y reviso." },
+        ],
+        conversacionId: "conv-9",
+        abierto: true,
+        automaticos: 2,
+        // Vencida: no escribe sola al montar, pero el dato viejo no debe sobrevivir.
+        recargaPendienteEn: Date.now() - 10 * 60_000,
+      }),
+    );
+    mockApi.enviarMensaje.mockResolvedValue({ ...RESPUESTA, conversacionId: "conv-nueva" });
+    conQuery(<AgenteChat />);
+    expect(await screen.findByText("No puedo imprimir la guía")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo chat" }));
+
+    expect(screen.queryByText("No puedo imprimir la guía")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recargo la página y reviso.")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Hola, soy Pau, agente IA de Powip\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nuevo chat" })).not.toBeInTheDocument();
+    const guardado = JSON.parse(sessionStorage.getItem("powip-agente-chat:u1:c1") ?? "{}");
+    expect(guardado.mensajes).toEqual([]);
+    expect(guardado.conversacionId).toBeUndefined();
+    expect(guardado.recargaPendienteEn).toBeUndefined();
+    expect(guardado.automaticos).toBe(0);
+
+    // La siguiente pregunta no arrastra el historial ni la conversación anterior.
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hola de nuevo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("Aquí va tu reporte.")).toBeInTheDocument();
+    const enviado = mockApi.enviarMensaje.mock.calls[0][0];
+    expect(enviado.historial).toEqual([]);
+    expect(enviado.conversacionId).toBeUndefined();
+  });
+
+  it("queda deshabilitado mientras Pau está respondiendo", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockResolvedValueOnce(RESPUESTA);
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar();
+    expect(await screen.findByText("Aquí va tu reporte.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nuevo chat" })).toBeEnabled();
+
+    let resolver: (v: unknown) => void = () => undefined;
+    mockApi.enviarMensaje.mockReturnValueOnce(new Promise((r) => { resolver = r; }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "otra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nuevo chat" })).toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo chat" }));
+    expect(screen.getByText("Aquí va tu reporte.")).toBeInTheDocument();
+    resolver(RESPUESTA);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nuevo chat" })).toBeEnabled());
+  });
+
+  it("una acción pendiente se cancela y no se puede confirmar desde el chat nuevo", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockResolvedValue({ ...RESPUESTA, texto: "¿Los paso a Preparado?", accion: ACCION });
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar("sube ORD-1 a Preparado");
+    expect(await screen.findByText("¿Los paso a Preparado?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo chat" }));
+
+    expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agente-accion")).not.toBeInTheDocument();
+    expect(mockApi.cancelarAccion).toHaveBeenCalledWith("acc-1");
+    expect(mockApi.confirmarAccion).not.toHaveBeenCalled();
+  });
+
+  it("no se puede vaciar mientras una acción se está confirmando", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockResolvedValue({ ...RESPUESTA, texto: "¿Los paso a Preparado?", accion: ACCION });
+    let resolver: (v: unknown) => void = () => undefined;
+    mockApi.confirmarAccion.mockReturnValue(new Promise((r) => { resolver = r; }));
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar("sube ORD-1 a Preparado");
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nuevo chat" })).toBeDisabled());
+    expect(mockApi.cancelarAccion).not.toHaveBeenCalled();
+    resolver({ actualizados: ["ORD-1"], omitidos: [], mensaje: "1 pedido pasó a Preparado." });
+    expect(await screen.findByText("1 pedido pasó a Preparado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nuevo chat" })).toBeEnabled();
+  });
+
+  it("con «conversación demasiado larga» la burbuja de error trae el botón y conserva la pregunta", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockRejectedValueOnce({ pideChatNuevo: true });
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar("sigue con el reporte");
+    expect(await screen.findByText("error de prueba")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("sigue con el reporte");
+
+    fireEvent.click(screen.getByRole("button", { name: "Empezar un chat nuevo" }));
+
+    expect(screen.queryByText("error de prueba")).not.toBeInTheDocument();
+    expect(screen.queryByText("sigue con el reporte", { selector: "p" })).not.toBeInTheDocument();
+    // La pregunta que falló queda en la caja para volver a enviarla en el chat nuevo.
+    expect(screen.getByRole("textbox")).toHaveValue("sigue con el reporte");
+    mockApi.enviarMensaje.mockResolvedValueOnce(RESPUESTA);
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("Aquí va tu reporte.")).toBeInTheDocument();
+    expect(mockApi.enviarMensaje.mock.calls[1][0].historial).toEqual([]);
+  });
+
+  it("otros errores no ofrecen el botón de la burbuja", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockRejectedValueOnce(new Error("falló"));
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar();
+    expect(await screen.findByText("error de prueba")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empezar un chat nuevo" })).not.toBeInTheDocument();
+  });
+
+  it("el seguimiento automático programado antes del chat nuevo ya no se envía", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue(ACCESO);
+    mockApi.enviarMensaje.mockResolvedValueOnce({
+      ...RESPUESTA,
+      texto: "Abro Guías para revisar.",
+      navegar: { ruta: "/operaciones/guias", nombre: "Guías", seguir: true },
+    });
+    conQuery(<AgenteChat />);
+    await abrirYPreguntar("No puedo imprimir la guía");
+    expect(await screen.findByText("Abro Guías para revisar.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo chat" }));
+    await new Promise((r) => setTimeout(r, 3_000));
+    expect(mockApi.enviarMensaje).toHaveBeenCalledTimes(1);
+  }, 10_000);
 });
 
 describe("AgenteCostoAviso", () => {

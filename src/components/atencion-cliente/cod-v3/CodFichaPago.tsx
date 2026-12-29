@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import { toast } from "./toastCod";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { adjuntarCapturaCod, type FichaCod, type MetodoPagoCod, registrarPagoCod } from "@/services/codService";
@@ -70,6 +72,8 @@ function NuevoPago({ ficha, sugerido, maximo, acciones, captura, onCaptura }: {
   ficha: FichaCod; sugerido: number; maximo: number; acciones: AccionesFicha; captura: File | null; onCaptura: (archivo: File | null) => void;
 }) {
   const id = useId();
+  // Mismo ajuste del administrador que en Validar pagos: un perfil exento registra sin captura (el servidor decide igual).
+  const { exempt: sinCaptura } = usePaymentProofPolicy();
   const [monto, setMonto] = useState<string | null>(null);
   const [metodo, setMetodo] = useState<MetodoPagoCod>("YAPE");
   const [operacion, setOperacion] = useState("");
@@ -84,9 +88,9 @@ function NuevoPago({ ficha, sugerido, maximo, acciones, captura, onCaptura }: {
     const mal = !(valor > 0) ? "Escribe el monto que pagó."
       : valor > maximo + 0.001 ? `El pago no puede pasar de ${soles(maximo)}, lo que falta cobrar.`
       : !operacion.trim() ? "Falta el N° de operación."
-      : !captura ? "Falta la captura del pago." : errorCaptura(captura);
+      : !captura && !sinCaptura ? "Falta la captura del pago." : captura ? errorCaptura(captura) : null;
     setError(mal ?? "");
-    if (mal || !captura) return;
+    if (mal) return;
     intento.current ||= crypto.randomUUID();
     const pago = { capturaId: intento.current, monto: valor, metodo, operacion: operacion.trim(), captura };
     if (!(await acciones.accion(() => registrarPagoCod(ficha.id, pago), "No se pudo registrar el pago. Intenta de nuevo."))) return;
@@ -108,16 +112,14 @@ function NuevoPago({ ficha, sugerido, maximo, acciones, captura, onCaptura }: {
       <div className="f"><label htmlFor={`${id}o`}>N° de operación</label>
         <input id={`${id}o`} maxLength={40} autoComplete="off" placeholder="Único por pago" value={operacion} onChange={(e) => editar(() => setOperacion(e.target.value))} /></div>
       <div className="f span2">
-        <span className="rot">Comprobante</span>
-        <div className="fila">
-          <label className="btn sm archivo">📎 Subir o pegar (Ctrl+V)<input type="file" className="sr-only" accept={TIPOS.join(",")}
-            onChange={(e) => { const archivo = e.target.files?.[0]; if (archivo) editar(() => onCaptura(archivo)); e.target.value = ""; }} /></label>
-          {captura ? <><span className="xs corta">{captura.name}</span><button type="button" className="enlace xs" onClick={() => editar(() => onCaptura(null))}>Quitar</button></> : null}
-        </div>
+        <span className="rot">{sinCaptura ? "Comprobante (opcional)" : "Comprobante"}</span>
+        <ProofDropzone variant="full" testId="cod-zona-captura" inputLabel="Subir la captura del pago" file={captura} accept={TIPOS.join(",")}
+          validate={(archivo) => { const mal = errorCaptura(archivo); if (mal) toast.error(mal); return !mal; }}
+          onFile={(archivo) => editar(() => onCaptura(archivo))} />
       </div>
       <button type="submit" className="btn p" disabled={acciones.ocupado}>Registrar pago</button>
       {error ? <p className="e span3" role="alert">{error}</p> : null}
-      <p className="h span3">Las capturas las valida Finanzas.</p>
+      <p className="h span3">{sinCaptura ? "Tu perfil puede registrar sin captura; Finanzas revisa el N° de operación. " : ""}Las capturas las valida Finanzas.</p>
     </form>
   );
 }

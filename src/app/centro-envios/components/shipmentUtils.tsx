@@ -1,5 +1,6 @@
 import { OrderHeader } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
 export function daysSince(dateStr?: string | null): number {
@@ -9,11 +10,7 @@ export function daysSince(dateStr?: string | null): number {
 }
 
 export function getPendingPayment(order: OrderHeader): number {
-  const total = Number(order.grandTotal);
-  const paid = order.payments
-    .filter((p) => p.status === "PAID")
-    .reduce((acc, p) => acc + Number(p.amount || 0), 0);
-  return Math.max(total - paid, 0);
+  return guideOrderBalance(order).pending;
 }
 
 export function getPaidAmount(order: OrderHeader): number {

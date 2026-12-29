@@ -1,9 +1,14 @@
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
+import { LINK_CHANNEL_PARAM } from "./liveLinks";
 import type {
+  LiveAdminBag,
   LiveAgreement,
+  LiveBagConfig,
+  LiveBagView,
   LiveCheckout,
+  LiveCheckoutSnapshot,
   LiveConfig,
   LiveConsoleData,
   LiveCustomer,
@@ -101,7 +106,10 @@ export async function updateLiveProducts(
     )
   ).data;
 }
-export async function updateLiveConfig(storeId: string, input: Partial<LiveConfig>) {
+export async function updateLiveConfig(
+  storeId: string,
+  input: Partial<Omit<LiveConfig, "bag">> & { bag?: Partial<LiveBagConfig> },
+) {
   return (
     await axiosAuth.patch<{ config: LiveConfig; serverNow: string }>(
       `${adminPath(storeId)}/config`,
@@ -247,7 +255,12 @@ export async function updateLiveSeller(
 /** L5b: enlace de invitación (7 días) o de restablecer (1 hora). El token llega una sola vez. */
 export async function issueLiveSellerLink(storeId: string, sellerId: string, kind: "invite" | "reset") {
   return (
-    await axiosAuth.post<{ token: string; kind: "INVITE" | "RESET"; expiresAt: string }>(
+    await axiosAuth.post<{
+      token: string;
+      kind: "INVITE" | "RESET";
+      expiresAt: string;
+      email?: { sent: boolean; mode: string; to: string };
+    }>(
       `${sellersPath(storeId)}/${encodeURIComponent(sellerId)}/access/${kind}`,
     )
   ).data;
@@ -264,11 +277,27 @@ export async function changeLiveSellerAccess(
       : await axiosAuth.post<{ access: import("./types").LiveSellerAccess }>(`${path}/${action}`)
   ).data;
 }
-export async function updateLiveSuggestedAgreement(storeId: string, agreement: LiveAgreement) {
+export async function updateLiveSuggestedAgreement(
+  storeId: string,
+  agreement: LiveAgreement,
+  discountBearer?: import("./types").LiveDiscountBearer,
+) {
   return (
-    await axiosAuth.put<{ suggestedAgreement: LiveAgreement }>(
+    await axiosAuth.put<{ suggestedAgreement: LiveAgreement; discountBearer?: import("./types").LiveDiscountBearer }>(
       `${sellersPath(storeId)}/suggested-agreement`,
-      agreement,
+      discountBearer ? { ...agreement, discountBearer } : agreement,
+    )
+  ).data;
+}
+/** Punto 17: quién arma los packs de las creadoras (y, con límites, cuánto pueden bajar del precio live). */
+export async function updateLiveCreatorPacks(
+  storeId: string,
+  config: import("./types").LiveCreatorPacksConfig,
+) {
+  return (
+    await axiosAuth.put<{ creatorPacks: import("./types").LiveCreatorPacksConfig }>(
+      `${sellersPath(storeId)}/creator-packs`,
+      config,
     )
   ).data;
 }
@@ -301,6 +330,8 @@ export async function reserveLiveProduct(
     quantity: number;
     customer: LiveCustomer;
     idempotencyKey: string;
+    /** Punto 15: pack «a elegir»: variante elegida por prenda (mismo `packChoice` de las ventas normales). */
+    packChoice?: { slot: number; variantId: string; quantity: number }[];
   },
 ) {
   return (
@@ -327,6 +358,7 @@ export async function quoteLivePurchase(storeId: string, visitor: string, input:
     customer: cleaned.customer,
     delivery: cleaned.delivery,
     receipt: cleaned.receipt,
+    ...(cleaned.payMode ? { payMode: cleaned.payMode } : {}),
   };
   return (
     await axios.post<LiveQuote>(`${publicPath(storeId)}/quote`, quote, anonymousOptions(visitor))
@@ -448,6 +480,44 @@ export async function createLivePaymentLink(storeId: string, reservationId: stri
     await axiosAuth.post<{ url: string; serverNow: string }>(
       `${adminPath(storeId)}/reservations/${encodeURIComponent(reservationId)}/payment-link`,
       {},
+    )
+  ).data;
+}
+
+/** Punto 18: bolsas abiertas del negocio (Apartados › Bolsas abiertas). */
+export async function getLiveBags(storeId: string, signal?: AbortSignal) {
+  return (
+    await axiosAuth.get<{ bags: LiveAdminBag[]; serverNow: string }>(`${adminPath(storeId)}/bags`, { signal })
+  ).data;
+}
+/** Cierra la bolsa y la pasa a despacho; si falta plata, el servidor deja el link de pago. */
+export async function closeLiveBag(storeId: string, bagId: string) {
+  return (
+    await axiosAuth.post<{ bag: LiveBagView; serverNow: string }>(
+      `${adminPath(storeId)}/bags/${encodeURIComponent(bagId)}/close`,
+      {},
+    )
+  ).data;
+}
+/** Link del pedido del cliente (`/p/<token>`) para que pague lo que falta de su bolsa. */
+export async function liveBagPaymentLink(storeId: string, bagId: string) {
+  return (
+    await axiosAuth.post<{ url: string; due: number }>(
+      `${adminPath(storeId)}/bags/${encodeURIComponent(bagId)}/payment-link`,
+      {},
+    )
+  ).data;
+}
+/**
+ * Punto 18: el cliente pide su envío desde el link del pedido. Con saldo, devuelve un cobro de Yape
+ * (`checkout`) y la bolsa se cierra cuando manda el comprobante; sin saldo, se cierra de una vez.
+ */
+export async function shipLiveBag(token: string) {
+  return (
+    await axios.post<{ bag: LiveBagView; checkout: LiveCheckoutSnapshot | null; serverNow: string }>(
+      `${BASE}/orders/${encodeURIComponent(token)}/bag/ship`,
+      {},
+      { timeout: 20000, withCredentials: false },
     )
   ).data;
 }
@@ -669,7 +739,9 @@ export function liveEntryContext() {
   const sellerCode = query.get("v") || undefined;
   // FEAT-33 A12/D2: el link de asesora o creadora (…/live?a=CÓDIGO) y el formato viejo /catalogo son POWIP Link,
   // salvo que la creadora del link esté en vivo (C5): entonces es su live, con el precio live.
-  const link = window.location.pathname.startsWith("/catalogo") || query.has("a");
+  // Punto 21: `?canal=link` lo agrega el redirect de /catalogo/{tienda} (sin código) para que el link viejo siga a precio normal.
+  const link =
+    window.location.pathname.startsWith("/catalogo") || query.has("a") || query.get(LINK_CHANNEL_PARAM) === "link";
   return {
     channel:
       link && !(creatorOnAir && (advisorCode || sellerCode)) ? ("WHATSAPP" as const) : ("LIVE" as const),

@@ -1,6 +1,18 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bot, Check, ExternalLink, Loader2, Send, ShieldCheck, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import {
+  ArrowRight,
+  Bot,
+  Check,
+  ExternalLink,
+  Loader2,
+  MessageSquarePlus,
+  Send,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -13,15 +25,19 @@ import {
   cancelarAccion,
   confirmarAccion,
   enviarMensaje,
+  errorPideChatNuevo,
   errorPideClave,
   mensajeDeError,
   RUTA_CLAVE_AGENTE,
 } from "./agenteApi";
 import { contextoPantalla, instalarCaptura } from "./capturaPantalla";
 import {
+  accionesPendientes,
   type ChatGuardado,
+  chatVacio,
   claveChat,
   guardarChat,
+  hayConfirmandose,
   historialPara,
   leerChat,
   MAX_AUTOMATICOS,
@@ -103,6 +119,8 @@ function AgenteChatPanel() {
   const recargaPendienteEn = useRef<number | undefined>(undefined);
   const mensajesRef = useRef(mensajes);
   const enviandoRef = useRef(false);
+  // Sube con cada «Nuevo chat»: los temporizadores y respuestas de la conversación anterior se descartan.
+  const generacion = useRef(0);
   const lista = useRef<HTMLDivElement>(null);
   const entrada = useRef<HTMLTextAreaElement>(null);
   // En la pantalla de Pau el chat se dibuja dentro de la página; en el resto, flotante.
@@ -152,6 +170,7 @@ function AgenteChatPanel() {
     if (!limpia || enviandoRef.current) return;
     if (!opciones.automatico) automaticos.current = 0;
     const historial = historialPara(mensajesRef.current);
+    const miGeneracion = generacion.current;
     enviandoRef.current = true;
     setMensajes((prev) => [
       ...prev,
@@ -170,6 +189,8 @@ function AgenteChatPanel() {
         contexto: contextoPantalla(),
         trasRecarga: opciones.trasRecarga || undefined,
       });
+      // Si empezó un chat nuevo mientras tanto, esta respuesta ya no le toca.
+      if (miGeneracion !== generacion.current) return;
       conversacionId.current = r.conversacionId;
       setMensajes((prev) => [
         ...prev,
@@ -197,6 +218,7 @@ function AgenteChatPanel() {
         recargaPendienteEn.current = Date.now();
         setRecargando(true);
         window.setTimeout(() => {
+          if (miGeneracion !== generacion.current) return;
           guardarChat(clave, {
             mensajes: mensajesRef.current,
             conversacionId: conversacionId.current,
@@ -213,16 +235,14 @@ function AgenteChatPanel() {
         if (destino.ruta !== actual) router.push(destino.ruta);
         if (destino.seguir && puedeSeguir) {
           automaticos.current += 1;
-          window.setTimeout(
-            () =>
-              void preguntar(`Ya estoy en ${destino.nombre}. Sigue revisando.`, {
-                automatico: true,
-              }),
-            ESPERA_TRAS_NAVEGAR_MS,
-          );
+          window.setTimeout(() => {
+            if (miGeneracion !== generacion.current) return;
+            void preguntar(`Ya estoy en ${destino.nombre}. Sigue revisando.`, { automatico: true });
+          }, ESPERA_TRAS_NAVEGAR_MS);
         }
       }
     } catch (error) {
+      if (miGeneracion !== generacion.current) return;
       // La pregunta vuelve a la caja: para reintentar basta con Enter.
       if (!opciones.automatico) setTexto((escrito) => escrito || limpia);
       setMensajes((prev) => [
@@ -236,6 +256,8 @@ function AgenteChatPanel() {
           ...(errorPideClave(error)
             ? { navegar: { ruta: RUTA_CLAVE_AGENTE, nombre: "Clave API del agente Pau principal" } }
             : {}),
+          // Conversación demasiado larga para el modelo: la salida es un chat nuevo.
+          ...(errorPideChatNuevo(error) ? { ofreceChatNuevo: true } : {}),
         },
       ]);
     } finally {
@@ -273,6 +295,30 @@ function AgenteChatPanel() {
     } else if (privacidadOk && !enviandoRef.current) void preguntar(pregunta);
     else setTexto(pregunta);
   }, [pedido, ranura]);
+
+  /**
+   * Empieza una conversación de cero. Borra mensajes, conversación del servidor, contador de automáticos,
+   * recarga pendiente y lo guardado en la pestaña. Las acciones que esperaban confirmación se cancelan:
+   * ya no se pueden confirmar desde el chat nuevo. Lo que hay escrito en la caja se conserva.
+   */
+  const nuevoChat = () => {
+    if (enviandoRef.current) return;
+    if (hayConfirmandose(mensajesRef.current)) return;
+    for (const id of accionesPendientes(mensajesRef.current)) {
+      // Si ya venció o se resolvió, no pasa nada: igual no se ejecuta.
+      void cancelarAccion(id).catch(() => undefined);
+    }
+    generacion.current += 1;
+    conversacionId.current = undefined;
+    automaticos.current = 0;
+    recargaPendienteEn.current = undefined;
+    mensajesRef.current = [];
+    setRecargando(false);
+    setMensajes([]);
+    guardarChat(clave, chatVacio(abierto));
+    entrada.current?.focus({ preventScroll: true });
+  };
+  const puedeNuevoChat = !enviando && !recargando && !hayConfirmandose(mensajes);
 
   const guardarAprendizaje = async (m: MensajeChat) => {
     if (!m.aprendizaje || m.estadoAprendizaje) return;
@@ -393,6 +439,19 @@ function AgenteChatPanel() {
               : "Agente IA de Powip · te pide confirmar antes de cambiar algo"}
           </p>
         </div>
+        {privacidadOk && mensajes.length > 0 ? (
+          <button
+            type="button"
+            onClick={nuevoChat}
+            disabled={!puedeNuevoChat}
+            aria-label="Nuevo chat"
+            title="Empezar una conversación nueva"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+            Nuevo chat
+          </button>
+        ) : null}
         {ranura ? null : (
           <button
             type="button"
@@ -482,6 +541,17 @@ function AgenteChatPanel() {
                 ) : null}
                 {m.rol === "agente" && !m.error && !m.enlace && mensajes[i - 1]?.rol === "usuario" && !mensajes[i - 1]?.automatico ? (
                   <Opinion voto={m.voto} onOpinar={(util) => void opinar(m, mensajes[i - 1].texto, util)} />
+                ) : null}
+                {m.ofreceChatNuevo ? (
+                  <button
+                    type="button"
+                    onClick={nuevoChat}
+                    disabled={!puedeNuevoChat}
+                    className={`${BOTON_CHAT} disabled:cursor-not-allowed disabled:opacity-50`}
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Empezar un chat nuevo
+                  </button>
                 ) : null}
                 {m.navegar ? (
                   <button

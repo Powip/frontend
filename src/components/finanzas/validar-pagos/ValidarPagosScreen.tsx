@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { LIVE_PAYMENTS_HREF } from "@/features/live/liveService";
 import {
   mensajeError,
+  mensajeErrorArchivo,
   validarPagosService,
   type EstadoPago,
   type MotivoRechazo,
@@ -25,8 +28,10 @@ import {
   cuentaLabel,
   csvDownload,
   haceX,
+  pideUnidadesLive,
   ORIGEN_LABEL,
   REVISION_LABEL,
+  sinComprobante,
   soles,
 } from "@/lib/validarPagos";
 import { Detalle } from "./Detalle";
@@ -41,7 +46,9 @@ import {
 import { RegistrarPago } from "./RegistrarPago";
 import { TablaHistorica } from "./Historicos";
 import { Precuadre } from "./Precuadre";
+import { ComprobantePerfiles } from "./ComprobantePerfiles";
 import { CuentasAdmin } from "./CuentasAdmin";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 
 type Pestana = "POR_VALIDAR" | "APROBADO" | "RECHAZADO" | "PRECUADRE";
 
@@ -67,12 +74,17 @@ function Kpi({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta
 
 export function ValidarPagosScreen() {
   const qc = useQueryClient();
+  const router = useRouter();
   const [pestana, setPestana] = useState<Pestana>("POR_VALIDAR");
   const [cuenta, setCuenta] = useState<string>("");
   const [chip, setChip] = useState("all");
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [q, setQ] = useState("");
   const [qDeb, setQDeb] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [exportando, setExportando] = useState(false);
+  const exportandoRef = useRef(false);
   const [page, setPage] = useState(1);
   const [selId, setSelId] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -82,6 +94,8 @@ export function ValidarPagosScreen() {
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [registrar, setRegistrar] = useState(false);
   const [cuentasAbierto, setCuentasAbierto] = useState(false);
+  const [perfilesAbierto, setPerfilesAbierto] = useState(false);
+  const { canEdit: puedeAjustarComprobante } = usePaymentProofPolicy();
   const guiasV23 = useGuiasV23();
   // Con la versión 2.3, el efectivo de una ruta se valida junto, con el comprobante del repartidor.
   const conRendiciones = guiasV23 ? (1 as const) : undefined;
@@ -103,9 +117,11 @@ export function ValidarPagosScreen() {
     revision: pestana === "POR_VALIDAR" && chipDef.tipo === "revision" ? chipDef.v : undefined,
     origen: pestana === "POR_VALIDAR" && chipDef.tipo === "origen" ? chipDef.v : undefined,
     q: qDeb || undefined,
+    desde: pestana === "APROBADO" || pestana === "RECHAZADO" ? desde || undefined : undefined,
+    hasta: pestana === "APROBADO" || pestana === "RECHAZADO" ? hasta || undefined : undefined,
     page: pestana === "POR_VALIDAR" ? undefined : page,
     rendiciones: pestana === "POR_VALIDAR" ? conRendiciones : undefined,
-  }), [pestana, cuenta, chipDef, qDeb, page, conRendiciones]);
+  }), [pestana, cuenta, chipDef, qDeb, desde, hasta, page, conRendiciones]);
 
   const lista = useQuery({
     queryKey: ["vp-lista", filtros],
@@ -194,16 +210,23 @@ export function ValidarPagosScreen() {
       refrescar();
       toast.success(`Aprobado ${soles(p.monto)} · ${p.orderNumber}`, {
         duration: UNDO_MS,
-        action: isAdmin
+        action: isAdmin && !p.esLive
           ? { label: "Deshacer", onClick: () => validarPagosService.revertir(p.id).then(() => { refrescar(); toast.message("Aprobación deshecha."); }).catch((e) => toast.error(mensajeError(e, "No se pudo deshacer."))) }
           : undefined,
       });
     } catch (e) {
-      toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      if (pideUnidadesLive(e)) {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR), {
+          duration: 10000,
+          action: { label: "Ir a POWIP Live", onClick: () => router.push(LIVE_PAYMENTS_HREF) },
+        });
+      } else {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      }
     } finally {
       setOcupado(false);
     }
-  }, [ocupado, isAdmin, refrescar, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ocupado, isAdmin, refrescar, items, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rechazar = async (motivo: MotivoRechazo, nota: string) => {
     if (!rechazando) return;
@@ -211,7 +234,7 @@ export function ValidarPagosScreen() {
     try {
       const sig = siguienteDe(rechazando.id);
       await validarPagosService.rechazar(rechazando.id, motivo, nota || undefined);
-      toast.success("Pago rechazado. Se avisó a la vendedora.");
+      toast.success(rechazando.esLive ? "Pago rechazado." : "Pago rechazado. Se avisó a la vendedora.");
       setRechazando(null); setSelId(sig); refrescar();
     } catch (e) {
       toast.error(mensajeError(e, "No se pudo rechazar. Intenta de nuevo."));
@@ -264,9 +287,14 @@ export function ValidarPagosScreen() {
       const r = await validarPagosService.aprobarLote(enLote.map((i) => i.id));
       setLote(false); refrescar();
       const total = r.aprobados.reduce((s, a) => s + a.monto, 0);
+      // Un pago de POWIP Live aprobado no se revierte desde aquí: el «Deshacer» solo cubre los demás.
+      const idsLive = new Set(enLote.filter((i) => i.esLive).map((i) => i.id));
+      const deshacibles = r.aprobados.filter((a) => !idsLive.has(a.id));
       toast.success(`${r.aprobados.length} pagos aprobados · ${soles(total)}`, {
         duration: UNDO_MS,
-        action: { label: "Deshacer", onClick: async () => { await Promise.allSettled(r.aprobados.map((a) => validarPagosService.revertir(a.id))); refrescar(); toast.message("Aprobación masiva deshecha."); } },
+        action: deshacibles.length > 0
+          ? { label: "Deshacer", onClick: async () => { await Promise.allSettled(deshacibles.map((a) => validarPagosService.revertir(a.id))); refrescar(); toast.message("Aprobación masiva deshecha."); } }
+          : undefined,
       });
       if (r.fallidos.length) toast.warning(`${r.fallidos.length} no se pudieron aprobar y siguen por validar.`);
     } catch (e) {
@@ -274,11 +302,18 @@ export function ValidarPagosScreen() {
     } finally { setOcupado(false); }
   };
 
+  // Baja TODOS los pagos de la pestaña que coinciden con lo que se ve (búsqueda y fechas), no solo la página.
   const exportar = async () => {
+    if (exportandoRef.current) return;
+    exportandoRef.current = true;
+    setExportando(true);
     try {
-      const blob = await validarPagosService.exportar({ estado: pestana === "RECHAZADO" ? "RECHAZADO" : "APROBADO", q: qDeb || undefined });
-      csvDownload(blob, `pagos-${pestana.toLowerCase()}.csv`);
-    } catch (e) { toast.error(mensajeError(e, "No se pudo exportar.")); }
+      const estado = pestana === "RECHAZADO" ? "RECHAZADO" : "APROBADO";
+      const archivo = await validarPagosService.exportar({ estado, q: qDeb || undefined, desde: desde || undefined, hasta: hasta || undefined });
+      if (!archivo) { toast.info("No hay pagos para exportar con estos filtros."); return; }
+      csvDownload(archivo, `pagos-${estado === "RECHAZADO" ? "rechazados" : "validados"}-${new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })}.xlsx`);
+    } catch (e) { toast.error(await mensajeErrorArchivo(e, "No se pudo exportar. Inténtalo de nuevo.")); }
+    finally { exportandoRef.current = false; setExportando(false); }
   };
 
   // Teclado: A aprueba, R rechaza, ↑↓ mueven. Se ignora al escribir o con un modal abierto.
@@ -298,7 +333,7 @@ export function ValidarPagosScreen() {
     return () => window.removeEventListener("keydown", h);
   }, [pestana, lightbox, actual, rend, items, puedeValidar, aprobar]);
 
-  const cambiarPestana = (p: Pestana) => { setPestana(p); setPage(1); setQ(""); setSelId(null); };
+  const cambiarPestana = (p: Pestana) => { setPestana(p); setPage(1); setQ(""); setDesde(""); setHasta(""); setSelId(null); };
 
   if (yo.isLoading) return <div className="p-6 text-sm text-[#6B7280]">Cargando…</div>;
   if (yo.isError) {
@@ -316,8 +351,11 @@ export function ValidarPagosScreen() {
     ...(isAdmin ? [{ k: "PRECUADRE" as Pestana, t: "Precuadre" }] : []),
   ];
 
+  // En histórico, bajo lg la pantalla crece y se desplaza: filtros, lista, paginación y ficha van uno debajo de otro.
+  const historico = pestana === "APROBADO" || pestana === "RECHAZADO";
+
   return (
-    <div className="flex h-[calc(100vh-64px)] min-h-0 flex-col gap-3 p-4" data-testid="validar-pagos">
+    <div className={`flex flex-col gap-3 p-4 ${historico ? "min-h-[calc(100vh-64px)] lg:h-[calc(100vh-64px)] lg:min-h-0" : "h-[calc(100vh-64px)] min-h-0"}`} data-testid="validar-pagos">
       <div className="flex flex-wrap items-center gap-2">
         <div>
           <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
@@ -337,10 +375,11 @@ export function ValidarPagosScreen() {
             </button>
           ))}
         </nav>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           <span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-[#6B7280]" data-testid="ia-sin-conectar">IA sin conectar</span>
           {guiasV23 && <Button size="sm" variant="outline" onClick={() => setQueCambio(true)}><Info /> Qué cambió</Button>}
           {isAdmin && <Button size="sm" variant="outline" onClick={() => setCuentasAbierto(true)} data-testid="btn-cuentas"><Landmark /> Cuentas</Button>}
+          {puedeAjustarComprobante && <Button size="sm" variant="outline" onClick={() => setPerfilesAbierto(true)} data-testid="btn-comprobante-perfiles"><ShieldCheck /> Comprobante por perfil</Button>}
           <Button size="sm" onClick={() => setRegistrar(true)} data-testid="btn-registrar"><Plus /> Registrar pago</Button>
         </span>
       </div>
@@ -423,6 +462,7 @@ export function ValidarPagosScreen() {
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-[#1F2937]">{p.cliente}</span>
                     <span className={`shrink-0 rounded-full border px-2 text-[11px] ${REVISION_LABEL[p.revision].clase}`}>{REVISION_LABEL[p.revision].texto}</span>
+                    {sinComprobante(p) && <span className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 text-[11px] text-amber-800" data-testid="chip-sin-comprobante">Sin comprobante</span>}
                   </span>
                   <span className="block truncate text-xs text-[#6B7280]">
                     {p.orderNumber} · {ORIGEN_LABEL[p.origen]} · {cuentaLabel(p)}
@@ -465,7 +505,7 @@ export function ValidarPagosScreen() {
       )}
 
       {(pestana === "APROBADO" || pestana === "RECHAZADO") && (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
           <TablaHistorica
             tipo={pestana}
             items={items}
@@ -476,6 +516,11 @@ export function ValidarPagosScreen() {
             puedeValidar={puedeValidar}
             q={q}
             setQ={setQ}
+            desde={desde}
+            hasta={hasta}
+            setDesde={setDesde}
+            setHasta={setHasta}
+            exportando={exportando}
             setPage={setPage}
             onAbrir={(p) => setSelId(p.id)}
             onRevertir={revertir}
@@ -541,6 +586,7 @@ export function ValidarPagosScreen() {
         cuentas={cuentasQ.data ?? []}
         onRegistrado={refrescar}
       />
+      {puedeAjustarComprobante && perfilesAbierto && <ComprobantePerfiles abierto={perfilesAbierto} onCerrar={() => setPerfilesAbierto(false)} />}
       {isAdmin && <CuentasAdmin abierto={cuentasAbierto} onCerrar={() => setCuentasAbierto(false)} cuentas={cuentasQ.data ?? []} onCambio={() => { qc.invalidateQueries({ queryKey: ["vp-cuentas"] }); refrescar(); }} />}
     </div>
   );

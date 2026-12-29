@@ -1,4 +1,6 @@
 "use client";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { canPrepareDeferredManualOrder, salesPhysicalOperationBlockReason, salesStatusBlockReason } from "@/utils/commercialOrders";
 
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
@@ -123,8 +125,9 @@ export function PedidosContent() {
     sub: activeTab === "preparados" ? state.sub : undefined,
     view: state.view === "guia" && (activeTab === "camino" || activeTab === "despachados") ? "guia" : undefined,
     minAgeDays: activeTab === "preparados" || activeTab === "camino" || activeTab === "despachados" ? state.minAgeDays : undefined,
-    // «En agencia» vale en En camino y Despachados; los filtros de tracking solo en Despachados.
-    quick: activeTab === "despachados" || (activeTab === "camino" && state.quick === "en-agencia") ? state.quick : undefined,
+    // «En agencia» y «Retornos Shalom» valen en En camino y Despachados; los filtros de tracking solo en Despachados.
+    quick: activeTab === "despachados" || (activeTab === "camino" && (state.quick === "en-agencia" || state.quick === "retornos-shalom")) ? state.quick : undefined,
+    tipo: state.tipo,
     page: state.page,
     limit: pageSize,
     filters: state.filters,
@@ -167,6 +170,8 @@ export function PedidosContent() {
   const [isReassigning, setIsReassigning] = useState(false);
   const [llamadaSale, setLlamadaSale] = useState<Sale | null>(null);
   const llamadasOpsActiva = useLlamadasOpsActiva();
+  const v23 = useGuiasV23();
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget>(null);
 
   useEffect(() => {
@@ -232,6 +237,29 @@ export function PedidosContent() {
   useEffect(() => {
     if (guideReturn) setActiveTab("preparados");
   }, [guideReturn]);
+
+  // FEAT-44 T4: «Recibir y despachar el cambio» llega con el pedido que hay que despachar: se abre «Generar guía» con él, una vez.
+  const paraGuia = searchParams.get("guia");
+  const guiaAbierta = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paraGuia) guiaAbierta.current = null;
+    if (!paraGuia || !canFetch || guiaAbierta.current === paraGuia) return;
+    guiaAbierta.current = paraGuia;
+    setActiveTab("preparados");
+    setTabStates((prev) => ({ ...prev, preparados: { ...emptyTabState(), filters: { ...emptyTabState().filters, search: initialQ ?? "" } } }));
+    loadSalesByIds([paraGuia])
+      .then((encontrados) => {
+        const lista = encontrados.filter((s) => s.status === "PREPARADO");
+        if (lista.length) void guardAdvance(
+          { rows: advanceRowsFromSales(lista), action: "Si generas la guía ahora", confirmLabel: "Generar guía igual" },
+          () => setCreateGuideOrders(lista),
+        );
+        else toast.error("Ese pedido todavía no está en Preparados.");
+      })
+      .catch(() => toast.error("No se pudo abrir la guía. Elige el pedido en la lista."));
+    // Al volver a esta dirección no se abre otra vez.
+    router.replace(`/operaciones/pedidos?tab=preparados&q=${encodeURIComponent(initialQ ?? "")}`);
+  }, [paraGuia, canFetch, initialQ, loadSalesByIds, router, guardAdvance]);
 
   const [lifecycle, setLifecycle] = useState<{ orderId: string; action: SaleUnitLifecycleAction } | null>(null);
   const [courierReturnOrder, setCourierReturnOrder] = useState<{ id: string; orderNumber: string } | null>(null);
@@ -853,6 +881,7 @@ export function PedidosContent() {
     onAgencySaved: () => { void fetchOrders(); void invalidateBusinessData(); },
     loadSalesByIds,
     onCourierReturn: handleCourierReturn,
+    ...(v23 ? { onCambio: (orderId: string, cambioId?: string) => setCambio({ orderId, cambioId }) } : {}),
     companyId: auth?.company?.id,
   };
 
@@ -1015,6 +1044,8 @@ export function PedidosContent() {
         />
 
         {llamadaSale && <PedirLlamadaDialog pedido={llamadaSale} onClose={() => setLlamadaSale(null)} />}
+
+        {cambio && <CambioDialog {...cambio} onClose={() => setCambio(null)} onGuardada={() => { void fetchOrders(); }} />}
 
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
       </div>

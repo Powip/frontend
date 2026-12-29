@@ -8,6 +8,72 @@ export type LiveReservationStatus =
   | "RELEASED"
   | "RELEASING";
 export type LivePaymentMethod = "yape";
+/** Punto 18: bolsa de clientes que acumulan pedidos (términos que fija el negocio). */
+export interface LiveBagConfig {
+  enabled: boolean;
+  payEach: boolean;
+  deposit: boolean;
+  depositPct: number;
+  depositFor: "ALL" | "TRUSTED";
+  days: number;
+  shipping: "FIRST" | "CLOSING";
+  surcharge: boolean;
+  surchargeFrom: number;
+  surchargeAmount: number;
+}
+export type LiveBagStatus = "OPEN" | "CLOSING" | "CLOSED" | "CANCELLED";
+export type LiveBagPayMode = "FULL" | "DEPOSIT";
+export interface LiveBagPurchase {
+  checkoutId: string;
+  createdAt: string;
+  channel: "LIVE" | "WHATSAPP";
+  platform?: string | null;
+  units: number;
+  items: { name: string; attributes?: string | null; quantity: number }[];
+  amount: number;
+  payMode: LiveBagPayMode;
+  payNow: number;
+  paymentStatus: "UNDER_REVIEW" | "APPROVED" | "REJECTED";
+}
+export interface LiveBagView {
+  status: LiveBagStatus;
+  orderNumber: string | null;
+  openedAt: string;
+  expiresAt: string;
+  closedAt: string | null;
+  units: number;
+  total: number;
+  paid: number;
+  review: number;
+  due: number;
+  shipping: { amount: number; when: "PAID" | "CLOSING" | "NONE" };
+  surcharge: number;
+  canShip: boolean;
+  purchases: LiveBagPurchase[];
+  /** Solo en el catálogo público: enlace a su pedido. */
+  trackingUrl?: string | null;
+}
+export interface LiveAdminBag extends LiveBagView {
+  id: string;
+  orderId: string;
+  closeRequestedBy?: string | null;
+  customer: { name: string; phone: string };
+  deliveryType?: string | null;
+}
+/** Lo que la cotización dice de la bolsa: qué se paga hoy y qué queda para antes del envío. */
+export interface LiveQuoteBag {
+  orderNumber: string | null;
+  units: number;
+  expiresAt: string;
+  pendingShipping: number;
+  surcharge: number;
+  canDeposit: boolean;
+  depositPct: number;
+  deposit: number;
+  payMode: LiveBagPayMode;
+  payNow: number;
+  balance: number;
+}
 export interface LiveConfig {
   enabled: boolean;
   allowBuyNow: boolean;
@@ -15,6 +81,8 @@ export interface LiveConfig {
   reservationMinutes: number;
   maxReservedUnits: number;
   allowAccumulation: boolean;
+  /** Punto 18: bolsa de varias compras en un solo envío. Ausente = apagada. */
+  bag?: LiveBagConfig;
   combineShipping: boolean;
   homeShipping: number | null;
   agencyShipping: number | null;
@@ -66,11 +134,33 @@ export interface LiveProduct {
   enabled: boolean;
   /** Si es un pack: sus componentes. El stock ya es el de los componentes en el almacén del live. */
   packComponents?: { variantId: string; quantity: number }[];
+  /** Punto 15: pack «a elegir»: las prendas del pack con las variantes que se pueden elegir (talla y color de cada una). */
+  packChoose?: LivePackChooseView;
   /**
    * FEAT-32 M7 — contenido del producto en la vitrina (igual en todas sus variantes). En `/live`, `photos` son
    * las fotos del live (hasta 12); en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
    */
   content?: LiveProductContent;
+}
+export interface LivePackChooseOption {
+  variantId: string;
+  sku: string;
+  /** Atributos de la variante (Color, Talla…). */
+  attributes: Record<string, string>;
+  label: string;
+  imageUrl?: string | null;
+  availableStock: number;
+}
+export interface LivePackChooseSlot {
+  slot: number;
+  /** Unidades de esta prenda en el pack: se elige una variante por unidad. */
+  quantity: number;
+  name: string;
+  imageUrl?: string | null;
+  options: LivePackChooseOption[];
+}
+export interface LivePackChooseView {
+  slots: LivePackChooseSlot[];
 }
 /** FEAT-32 M7 — lo que trae la tarjeta en el catálogo público (liviano: se consulta cada 5 s). */
 export interface LiveProductContent {
@@ -238,6 +328,8 @@ export interface LivePublicData {
   reservations: LiveReservation[];
   serverNow: string;
   isTrusted: boolean;
+  /** Punto 18: la bolsa abierta de este visitante (solo la suya). */
+  bag?: LiveBagView | null;
   customer?: LiveCustomer | null;
   orders?: LivePublicOrder[];
   paymentMethods?: LivePaymentMethod[];
@@ -253,6 +345,8 @@ export interface LiveQuoteInput {
     ruc?: string;
     businessName?: string;
   };
+  /** Punto 18: con bolsa, cuánto paga hoy (todo o el adelanto). */
+  payMode?: LiveBagPayMode;
 }
 export interface LivePurchaseInput extends LiveQuoteInput {
   method: LivePaymentMethod;
@@ -273,6 +367,10 @@ export interface LiveQuote {
   /** FEAT-39 T3c: solo con la regla de la tienda. «Por coordinar» llega con `shipping` = 0. */
   shippingStatus?: LiveShippingStatus;
   shippingLabel?: string;
+  /** Punto 18: esta compra entra a una bolsa. `total` es la compra; hoy se paga `bag.payNow`. */
+  bag?: LiveQuoteBag | null;
+  /** Punto 18: hay bolsa, pero esta compra va a otra dirección o comprobante: pedido aparte. */
+  bagNotice?: "DIFFERENT_DELIVERY" | null;
 }
 export type LiveShippingStatus = "OK" | "POR_COORDINAR";
 /** FEAT-39 T3c: lo que cobra la regla de la tienda por un destino. */
@@ -462,6 +560,17 @@ export interface LiveSellersData {
   advisors: { id: string; name: string; code: string }[];
   kpis: { sales: number; earned: number; toPay: number; pendingConfirmation: number; sellers: number };
   suggestedAgreement: LiveAgreement;
+  /** Punto 14: quién asume el descuento en las ventas de creadoras. Sin valor = SELLER (como siempre). */
+  discountBearer?: LiveDiscountBearer;
+  /** Punto 17: quién arma los packs de las creadoras. Sin valor = solo el negocio (como siempre). */
+  creatorPacks?: LiveCreatorPacksConfig;
+}
+export type LiveDiscountBearer = "SELLER" | "BUSINESS";
+/** Punto 17: negocio = solo el negocio arma; aprobacion = la creadora arma y el negocio aprueba; limites = se publica sola si no baja del descuento máximo. */
+export type LiveCreatorPackMode = "negocio" | "aprobacion" | "limites";
+export interface LiveCreatorPacksConfig {
+  mode: LiveCreatorPackMode;
+  maxDiscountPct: number;
 }
 export interface LiveSellerSaleLine {
   id: string;
@@ -519,6 +628,61 @@ export interface LiveSellerPortalProduct {
   regularPrice: number;
   livePrice: number;
   available: number;
+}
+/** Punto 17: «Mis packs» de la creadora. */
+export type LiveCreatorPackState = "PUBLISHED" | "PAUSED" | "PENDING" | "REJECTED";
+export interface LiveCreatorPackComponent {
+  variantId: string;
+  productId: string;
+  name: string;
+  variantLabel: string;
+  quantity: number;
+  imageUrl: string | null;
+  livePrice: number;
+}
+export interface LiveCreatorPack {
+  id: string;
+  variantId: string;
+  name: string;
+  price: number;
+  state: LiveCreatorPackState;
+  components: LiveCreatorPackComponent[];
+  /** Lo que sumarían sus productos a precio live. */
+  liveTotal: number;
+  /** Solo en «con límites»: el precio más bajo que el negocio permite. */
+  minPrice: number | null;
+}
+export interface LiveCreatorPackCatalogItem {
+  variantId: string;
+  productId: string;
+  name: string;
+  variantLabel: string;
+  imageUrl: string | null;
+  livePrice: number;
+  available: number;
+}
+export interface LiveCreatorPacksOverview {
+  mode: LiveCreatorPackMode;
+  maxDiscountPct: number;
+  canCreate: boolean;
+  maxPacks: number;
+  packs: LiveCreatorPack[];
+  /** Sus productos habilitados, para armar el bundle. */
+  catalog: LiveCreatorPackCatalogItem[];
+  /** Packs que armó el negocio y que ella también puede vender. */
+  businessPacks: {
+    productId: string;
+    variantId: string;
+    name: string;
+    imageUrl: string | null;
+    livePrice: number;
+    available: number;
+  }[];
+}
+export interface LiveCreatorPackInput {
+  name: string;
+  price: number;
+  components: { variantId: string; quantity: number }[];
 }
 export interface LiveSellerPortalSales {
   stats: LiveSellerStats;

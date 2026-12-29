@@ -15,7 +15,7 @@ import { limaToday, soles } from "@/components/liquidaciones-courier/liquidation
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "@/components/liquidaciones-courier/WhatsAppMessageModal";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePorRecoger } from "@/hooks/useGuiasT4";
+import { useConfirmarEnShalom, usePorRecoger } from "@/hooks/useGuiasT4";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import {
   type AgencyPickupAction, type AgencyPickupOrder, liquidationErrorMessage, logWhatsapp, markAgencyPickup,
@@ -23,6 +23,7 @@ import {
 import { useMensajesClave } from "./EnviarClave";
 import { Aviso, Chip, Indicadores, Pildora, type Tono } from "./piezas";
 import { plural } from "./pickupKeys";
+import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
 
@@ -55,6 +56,17 @@ export function porQueSigueAhi(o: AgencyPickupOrder): string {
   return o.debe > 0 && o.clave.estado === "debe_saldo" ? `${o.clave.label} ${soles(o.debe)}` : o.clave.label;
 }
 
+const UN_DIA = 86_400_000;
+/** Figura entregado en POWIP, pero el courier no lo entregó: qué dice y de cuándo es el dato. */
+export function avisoEntregado(o: AgencyPickupOrder, ahora = Date.now()): string {
+  if (o.etapa !== "agencia") return "Figura como entregado.";
+  if (!/shalom/i.test(o.courierName)) return `Figura como entregado, pero ${o.courierName} dice que sigue en agencia.`;
+  if (!o.confirmadoEl) return "Figura como entregado, pero su último dato de Shalom es en agencia. Confírmalo con Shalom.";
+  const viejo = ahora - Date.parse(o.confirmadoEl) > UN_DIA;
+  const dia = new Date(o.confirmadoEl).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", timeZone: "America/Lima" });
+  return `Figura como entregado, pero Shalom dice que sigue en agencia${viejo ? ` (dato del ${dia})` : ""}.`;
+}
+
 /** Recordatorio para el cliente. Nunca lleva la clave de recojo. */
 export function mensajeRecordatorio(o: AgencyPickupOrder, negocio: string): string {
   const nombre = o.customerName?.trim().split(/\s+/)[0];
@@ -74,7 +86,8 @@ const HECHO: Record<AgencyPickupAction, [string, string]> = {
   llego: ["pedido marcado en agencia", "pedidos marcados en agencia"],
   recogido: ["pedido entregado", "pedidos entregados"],
   retorno: ["retorno anotado", "retornos anotados"],
-  recibido: ["pedido recibido, vuelve al stock", "pedidos recibidos, vuelven al stock"],
+  recibido: ["pedido anulado; recíbelo en Recepciones", "pedidos anulados; recíbelos en Recepciones"],
+  reenviar: ["pedido listo para volver a enviar", "pedidos listos para volver a enviar"],
   perdido: ["pedido va a Merma", "pedidos van a Merma"],
 };
 
@@ -84,11 +97,13 @@ export function PorRecogerTab() {
   const negocio = auth?.company?.name ?? "Tu negocio";
   const queryClient = useQueryClient();
   const { data, isError, isFetching, refetch } = usePorRecoger();
+  useConfirmarEnShalom(data?.porConfirmar);
   const [courier, setCourier] = useState("");
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const [guardando, setGuardando] = useState(false);
   const [confirmar, setConfirmar] = useState<{ accion: "perdido" | "recibido"; pedido: AgencyPickupOrder } | null>(null);
+  const recibido = confirmar?.accion === "recibido" ? confirmar.pedido : null;
   const [ver, setVer] = useState<string | null>(null);
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
   const [destinatariosClave, setDestinatariosClave] = useState<WhatsAppRecipient[] | null>(null);
@@ -124,6 +139,8 @@ export function PorRecogerTab() {
   const tabla = [...enAgencia, ...enRetorno];
   const pidenRetorno = enAgencia.filter((o) => o.aviso === "pide_retorno" || o.aviso === "alerta_diaria");
   const pasaron = enAgencia.filter((o) => o.aviso === "paso_limite").length;
+  // El servidor no manda costos a quien solo gestiona Operaciones: sin este aviso diría «en riesgo: S/ 0».
+  const conCostos = todos.some((o) => o.costoProducto !== null);
   const demorados = enRetorno.filter((o) => o.retornoDemorado).length;
   const elegidos = enAgencia.filter((o) => marcados.has(o.orderId)).map((o) => o.orderId);
 
@@ -194,7 +211,7 @@ export function PorRecogerTab() {
       <Indicadores
         items={[
           { titulo: "En agencia", valor: enAgencia.length, nota: "esperando al cliente" },
-          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` },
+          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: conCostos ? `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` : "antes de que venza" },
           { titulo: "Pasaron el límite", valor: pasaron, nota: pasaron ? "llama hoy al courier" : "ninguno", rojo: pasaron > 0 },
           { titulo: "Retornos en camino", valor: enRetorno.length, nota: demorados ? `${demorados} con 10 días o más: reclama` : "falta que lleguen" },
         ]}
@@ -286,7 +303,7 @@ export function PorRecogerTab() {
                     )}
                     {o.entregadoAMano && (
                       <p className="mt-1 text-xs text-[#8a3f05] dark:text-amber-300">
-                        Figura como entregado, pero {o.courierName} dice que sigue en agencia.
+                        {avisoEntregado(o)}
                       </p>
                     )}
                   </TableCell>
@@ -375,26 +392,29 @@ export function PorRecogerTab() {
         </div>
       )}
 
-      <AlertDialog open={!!confirmar} onOpenChange={(abierto) => !abierto && setConfirmar(null)}>
+      <AlertDialog open={confirmar?.accion === "perdido"} onOpenChange={(abierto) => !abierto && setConfirmar(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmar?.accion === "recibido" ? `¿Ya recibiste ${confirmar.pedido.orderNumber}?` : `¿Dar por perdido ${confirmar?.pedido.orderNumber ?? ""}?`}
-            </AlertDialogTitle>
+            <AlertDialogTitle>¿Dar por perdido {confirmar?.pedido.orderNumber}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmar?.accion === "recibido"
-                ? `${confirmar.pedido.entregadoAMano ? "Hoy figura como entregado. " : ""}El pedido se cierra como devuelto y sus productos quedan por recibir en Inventario › Recepciones.`
-                : "El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer."}
+              El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => { if (confirmar) void guardar([confirmar.pedido.orderId], confirmar.accion); }}>
-              {confirmar?.accion === "recibido" ? "Ya lo recibí" : "Sí, a Merma"}
+              Sí, a Merma
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <RetornoRecibidoDialog
+        orderNumber={recibido?.orderNumber ?? null}
+        nota={recibido?.entregadoAMano ? "Hoy figura como entregado." : undefined}
+        onClose={() => setConfirmar(null)}
+        onAnular={() => { if (recibido) void guardar([recibido.orderId], "recibido"); }}
+        onReenviar={() => { if (recibido) void guardar([recibido.orderId], "reenviar"); }}
+      />
       <WhatsAppMessageModal open={!!destinatarios} title="Recordatorio de recojo" recipients={destinatarios ?? []} onClose={() => setDestinatarios(null)} onSent={recordado} />
       <WhatsAppMessageModal open={!!destinatariosClave} title="Clave de recojo" recipients={destinatariosClave ?? []} onClose={() => setDestinatariosClave(null)} onSent={claveEnviada} />
       {ver && (

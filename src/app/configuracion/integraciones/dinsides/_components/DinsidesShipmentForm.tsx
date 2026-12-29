@@ -80,6 +80,9 @@ export interface DinsidesDraft {
   /** La venta dice solo «Lima», que no es un distrito. */
   esLima?: boolean;
   contenido?: string;
+  /** FEAT-44: el pedido es un cambio o un recojo. */
+  servicio?: "cambio" | "recojo";
+  observaciones?: string;
 }
 
 interface Props {
@@ -218,6 +221,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     telefono: draft?.telefono ?? "",
     documento: draft?.documento ?? "",
     servicio:
+      account.services.find((option) => option.value === draft?.servicio)?.value ??
       account.services.find((option) => option.value === "entrega")?.value ??
       account.services[0]?.value ??
       "entrega",
@@ -234,7 +238,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     cobroElegido: false,
     fechaEnvio: firstShippingDay(todayLima()),
     referenciaExterna: draft?.referenciaExterna ?? "",
-    observaciones: "",
+    observaciones: draft?.observaciones ?? "",
     recojoDireccion: defaultPickup(pickups),
     recojoTurno: "",
     departamento: "",

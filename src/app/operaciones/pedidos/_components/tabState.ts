@@ -19,6 +19,8 @@ export interface TabQueryState {
   /** "Cualquier antigüedad" = sin valor. */
   minAgeDays?: 7 | 15;
   quick?: OperationsQuickFilter;
+  /** FEAT-44: faltantes y cambios. */
+  tipo?: OperationsPedidosQuery["tipo"];
 }
 
 export const emptyTabState = (): TabQueryState => ({ filters: { ...emptySalesFilters }, page: 1, view: "pedido" });

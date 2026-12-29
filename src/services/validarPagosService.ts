@@ -7,7 +7,7 @@ const BASE = `${GATEWAY.ventas}/finanzas`;
 export type EstadoPago = "POR_VALIDAR" | "APROBADO" | "RECHAZADO";
 export type MotivoRechazo = "NO_LLEGO" | "MONTO" | "REPETIDO" | "ILEGIBLE";
 export type RevisionPago = "REPETIDO" | "POR_REVISAR" | "COINCIDE";
-export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR";
+export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR" | "NO_COMPARADA";
 
 export interface CuentaTienda {
   id: string;
@@ -56,6 +56,8 @@ export interface PagoFinanzas {
   enLote: boolean;
   revision: RevisionPago;
   repetido: boolean;
+  /** Pago creado por POWIP Live: no se revierte ni se le corrige el monto desde aquí. */
+  esLive?: boolean;
   chequeos: { monto: Chequeo; fecha: Chequeo; destino: Chequeo; autenticidad: Chequeo; nroOperacion: Chequeo; captura: Chequeo };
   pedido: { total: number; pagadoValidado: number; saldoSiApruebas: number; estado: string | null };
   apruebaEnLote: boolean;
@@ -213,7 +215,7 @@ export const validarPagosService = {
     (await axiosAuth.post<{ aprobados: { id: string; monto: number }[]; fallidos: { id: string; motivo: string }[] }>(`${BASE}/pagos/aprobar-lote`, { ids })).data,
   buscarPedidos: async (q: string) => (await axiosAuth.get<PedidoBusqueda[]>(`${BASE}/pedidos/buscar`, { params: { q } })).data,
   checkOp: async (metodo: string, nro: string) =>
-    (await axiosAuth.get<{ available: boolean; message: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
+    (await axiosAuth.get<{ available: boolean; message: string | null; warning?: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
   registrar: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos`, form)).data,
   registrarVoucher: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/vouchers`, form)).data,
   cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
@@ -224,6 +226,36 @@ export const validarPagosService = {
   guardarPrecuadre: async (b: { fecha: string; cuentaId: string; montoBanco: number | null }) =>
     (await axiosAuth.put(`${BASE}/precuadre`, b)).data,
   avisos: async () => (await axiosAuth.get<Avisos>(`${BASE}/avisos`)).data,
-  exportar: async (f: Partial<FiltrosLista>) =>
-    (await axiosAuth.get<Blob>(`${BASE}/pagos/export`, { params: f, responseType: "blob" })).data,
+  /** Excel con TODOS los pagos de la pestaña según búsqueda y fechas. `null` = no hay ningún pago con esos filtros (204). */
+  exportar: async (f: Pick<FiltrosLista, "estado" | "q" | "desde" | "hasta">): Promise<Blob | null> => {
+    const r = await axiosAuth.get<Blob>(`${BASE}/pagos/export.xlsx`, { params: f, responseType: "blob" });
+    return r.status === 204 ? null : r.data;
+  },
 };
+
+function leerBlob(b: Blob): Promise<string> {
+  if (typeof b.text === "function") return b.text();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result ?? ""));
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
+}
+
+/** Como `mensajeError`, pero para descargas: con `responseType: "blob"` el cuerpo del error llega como Blob y hay que leerlo. */
+export async function mensajeErrorArchivo(e: unknown, fallback: string): Promise<string> {
+  const data = (e as { response?: { data?: unknown } })?.response?.data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const texto = await leerBlob(data);
+      const m = (JSON.parse(texto) as { message?: unknown })?.message;
+      if (typeof m === "string") return m;
+      if (Array.isArray(m)) return m.join(" ");
+    } catch {
+      /* cuerpo que no es JSON: se usa el texto por defecto */
+    }
+    return fallback;
+  }
+  return mensajeError(e, fallback);
+}

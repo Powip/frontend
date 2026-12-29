@@ -20,7 +20,6 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -143,6 +142,7 @@ import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
 import ubigeos from "@/utils/json/ubigeos.json";
+import { districtLocalities } from "@/features/shipping/ubigeo";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
@@ -186,6 +186,8 @@ import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
 import { nroOperacionValido } from "@/lib/validarPagos";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -208,6 +210,19 @@ const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
 /** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
 // Métodos que exigen Nº de operación y captura (todo menos efectivo, contraentrega y POS).
 const PAYMENT_METHODS_WITH_PROOF = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION"];
+
+/** Misma regla de siempre para la captura: JPG, PNG, WEBP o PDF, hasta 5 MB. Avisa con un toast si no sirve. */
+function validateSaleProofFile(file: File): boolean {
+  if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+    toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
+    return false;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.error("El archivo es muy grande. Máximo 5MB.");
+    return false;
+  }
+  return true;
+}
 
 function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
   const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
@@ -481,10 +496,14 @@ function RegistrarVentaContent() {
   const districtOptions = useMemo(() => {
     const dept = (ubigeos[0] as any).departments.find((d: any) => d.name === clientForm.department);
     const prov = dept?.provinces.find((p: any) => p.name === clientForm.province);
-    return (prov?.districts || []).map((dist: any) => ({
-      value: dist,
-      label: dist,
-    }));
+    // «Chosica» se elige aparte (el courier la nombra así); zonas, tarifas y la guía la cuentan como Lurigancho.
+    const localities = prov ? districtLocalities(clientForm.department, clientForm.province) : [];
+    return [...(prov?.districts || []), ...localities]
+      .sort((a: string, b: string) => a.localeCompare(b, "es"))
+      .map((dist: string) => ({
+        value: dist,
+        label: localities.includes(dist) ? `${dist} (Lurigancho)` : dist,
+      }));
   }, [clientForm.department, clientForm.province]);
 
   /* ---------------- Pago ---------------- */
@@ -520,8 +539,7 @@ function RegistrarVentaContent() {
   // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
   const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
-  const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
-  const paymentProofInputRef = useRef<HTMLInputElement>(null);
+  const proofPolicy = usePaymentProofPolicy();
   const [paymentOperationNo, setPaymentOperationNo] = useState("");
   const [selectedProofPaymentId, setSelectedProofPaymentId] = useState("");
   const [pendingProofUpload, setPendingProofUpload] = useState<SavedOrderProof | null>(null);
@@ -1356,11 +1374,9 @@ function RegistrarVentaContent() {
     setPendingPaymentsCount(0);
     setPrefilledPayment(null);
     setPaymentProofFile(null);
-    setPaymentProofPreview(null);
     setPaymentOperationNo("");
     setSelectedProofPaymentId("");
     setPendingProofUpload(null);
-    if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
     setBillingSunatProfileId(null);
 
@@ -2463,6 +2479,13 @@ function RegistrarVentaContent() {
     setOrderDetails((prev) => ({ ...prev, deliveryType: type }));
   };
 
+  // «A domicilio» con una agencia de Shalom escrita como dirección: se ofrece pasar a «Recojo en agencia».
+  const chosenAddress = ((secondChosen && secondAddress?.address) || clientForm.address).trim();
+  const agencyAsAddress =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO &&
+    deliveryChoices.includes(DeliveryType.PUNTO_EXTERNO) &&
+    /\bshalom\b/i.test(chosenAddress);
+
   // Venta nueva: si la tienda o el canal no habilitan el courier elegido, se saca (con la agencia) y se avisa; si el
   // courier ya no da el tipo de entrega elegido (llegó su ficha), pasa al suyo.
   useEffect(() => {
@@ -2702,9 +2725,12 @@ function RegistrarVentaContent() {
         (!prefilledPayment ||
           Math.round(advancePayment * 100) !== Math.round(prefilledPayment.amount * 100) ||
           paymentMethod !== prefilledPayment.method)));
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil.
+  // Aquí solo se avisa en pantalla: el pedido se guarda primero y la captura se sube después.
+  const paymentProofRequired = paymentNeedsProof && !proofPolicy.exempt;
   const paymentProofOk =
     !paymentNeedsProof ||
-    (nroOperacionValido(paymentOperationNo) && (!!paymentProofFile || (!!pendingProofUpload)));
+    (nroOperacionValido(paymentOperationNo) && (!paymentProofRequired || !!paymentProofFile || (!!pendingProofUpload)));
   const operationCheck = useOperationCheck(paymentNeedsProof ? paymentMethod : "", paymentOperationNo);
 
   const canSubmit =
@@ -3835,7 +3861,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   {orderData?.id && <OrderPaymentMethodPanel orderId={orderData.id} />}
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Método de pago */}
                   <div className="space-y-1">
                     <Label>
@@ -3868,7 +3894,7 @@ function RegistrarVentaContent() {
 
                   </div>
 
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
                   <div className="space-y-1">
                     <Label>Adelanto de Pago</Label>
@@ -3916,6 +3942,9 @@ function RegistrarVentaContent() {
                       {operationCheck.state === "duplicate" && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-duplicate">{operationCheck.message}</p>
                       )}
+                      {operationCheck.state === "warning" && (
+                        <p className="text-xs text-amber-700" data-testid="sale-operation-warning">{operationCheck.message}</p>
+                      )}
                       {paymentNeedsProof && !nroOperacionValido(paymentOperationNo) && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-missing">
                           Falta el Nº de operación. Es obligatorio si no es efectivo.
@@ -3927,7 +3956,7 @@ function RegistrarVentaContent() {
                   {/* Comprobante de pago */}
                   <div className="space-y-1">
                     <Label htmlFor="sale-payment-proof">
-                      Comprobante de pago{paymentNeedsProof ? <span className="text-destructive"> *</span> : " (opcional)"}
+                      Comprobante de pago{paymentProofRequired ? <span className="text-destructive"> *</span> : " (opcional)"}
                     </Label>
                     {(orderData?.payments ?? [])
                       .filter((payment) => payment.paymentProofUrl)
@@ -3967,90 +3996,19 @@ function RegistrarVentaContent() {
                         </Select>
                       </div>
                     )}
-                    <div
-                      className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
-                  ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
-                      onClick={() => paymentProofInputRef.current?.click()}
-                    >
-                      <input
-                        id="sale-payment-proof"
-                        ref={paymentProofInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-
-                          const allowedTypes = [
-                            "image/jpeg",
-                            "image/png",
-                            "image/webp",
-                            "application/pdf",
-                          ];
-                          if (!allowedTypes.includes(file.type)) {
-                            toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
-                            return;
-                          }
-
-                          if (file.size > 5 * 1024 * 1024) {
-                            toast.error("El archivo es muy grande. Máximo 5MB.");
-                            return;
-                          }
-
-                          setPaymentProofFile(file);
-
-                          if (file.type.startsWith("image/")) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setPaymentProofPreview(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
-                          } else {
-                            setPaymentProofPreview(null);
-                          }
-                        }}
-                        className="hidden"
-                      />
-
-                      {!paymentProofFile ? (
-                        <div className="space-y-1">
-                          <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
-                          <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {paymentProofPreview ? (
-                            <Image
-                              src={paymentProofPreview}
-                              alt="Preview"
-                              width={200}
-                              height={100}
-                              className="max-h-24 mx-auto rounded-md object-contain"
-                            />
-                          ) : (
-                            <p className="text-sm text-primary font-medium">PDF seleccionado</p>
-                          )}
-                          <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="mt-2"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPaymentProofFile(null);
-                              setPaymentProofPreview(null);
-                              if (paymentProofInputRef.current) {
-                                paymentProofInputRef.current.value = "";
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Quitar
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                        {paymentNeedsProof && !paymentProofFile && !pendingProofUpload && (
+                    <ProofDropzone
+                      variant="full"
+                      testId="sale-proof-zone"
+                      inputId="sale-payment-proof"
+                      inputLabel="Comprobante de pago"
+                      file={paymentProofFile}
+                      onFile={setPaymentProofFile}
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      validate={validateSaleProofFile}
+                      disabled={isSubmitting}
+                      globalPaste
+                    />
+                        {paymentProofRequired && !paymentProofFile && !pendingProofUpload && (
                           <p className="text-xs text-destructive" data-testid="sale-proof-missing">
                             Falta la captura del pago. Es obligatoria si no es efectivo.
                           </p>
@@ -4296,6 +4254,24 @@ function RegistrarVentaContent() {
                           Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[orderDetails.deliveryType]}</span>
                         </p>
                       ) : null}
+                      {agencyAsAddress && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                          <span>La dirección parece una agencia de Shalom. Si el cliente la recoge ahí, elige la agencia de la lista.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                              handleDeliveryTypeChoice(DeliveryType.PUNTO_EXTERNO);
+                              if (chosenIsOther) setOrderDeliveryAgency(chosenAddress.slice(0, 150));
+                            }}
+                          >
+                            Pasar a «Recojo en agencia»
+                          </Button>
+                        </div>
+                      )}
                       {legacyAgencyNote && orderDetails.deliveryType === DeliveryType.DOMICILIO && (
                         <p className="text-xs text-muted-foreground">Pedido anterior a la entrega por agencia: se mantiene a domicilio.</p>
                       )}
@@ -4318,6 +4294,33 @@ function RegistrarVentaContent() {
                             setShalomAgencyApiName("");
                           }}
                         />
+                        {/* «Otros» con Shalom escrito a mano: se ofrece la lista para que la guía salga con su agencia. */}
+                        {/shalom/i.test(orderDeliveryAgency) && !shalomCatalogDown && (
+                          <div className="space-y-1 pt-2">
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              ¿Va por Shalom? Elige la agencia de la lista: así la guía ya sale con ella. Si Shalom no aparece en
+                              «Método de envío», habilítalo en Envíos por canal para esta tienda.
+                            </p>
+                            <ShalomAgencyField
+                              label="Agencia de Shalom (destino)"
+                              selectedAgency={shalomAgencyApiName}
+                              onSelect={handleShalomAgencySelect}
+                              onClear={() => {
+                                setShalomAgencyApiName("");
+                                setShalomAgencyId("");
+                                setOrderDeliveryAgency("SHALOM");
+                              }}
+                              onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                              location={{
+                                department: destination.department,
+                                province: destination.province,
+                                district: destination.district,
+                              }}
+                              disabled={isSubmitting}
+                              required={false}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (

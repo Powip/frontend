@@ -175,8 +175,8 @@ describe("Centro de Integraciones: publicidad", () => {
 
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
     await waitFor(() => expect(counter("Conectadas")).toBe("1"));
-    // 13 integrations (MERCourier, Dinsides and Flujos Inteligentes included) plus Meta Ads; TikTok is not offered yet.
-    expect(counter("Partners")).toBe("14");
+    // 14 integrations (MERCourier, Dinsides, Flujos Inteligentes and Wizybot included) plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("15");
     expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
   });
 
@@ -310,8 +310,8 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
     await waitFor(() => expect(counter("Conectadas")).toBe("0"));
     await screen.findByRole("heading", { name: "Meta Ads" });
     expect(screen.queryByRole("heading", { name: "Flujos Inteligentes" })).not.toBeInTheDocument();
-    // 12 integrations without Flujos plus Meta Ads.
-    expect(counter("Partners")).toBe("13");
+    // 13 integrations without Flujos (Wizybot included) plus Meta Ads.
+    expect(counter("Partners")).toBe("14");
   });
 
   it("hides the card even if a connection was saved before the company was disabled", async () => {
@@ -353,5 +353,15 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
 
     resolveFlujos({ enabled: true, connected: false, isActive: false, status: "NEEDS_SETUP" });
     expect(await screen.findByRole("heading", { name: "Flujos Inteligentes" })).toBeInTheDocument();
+  });
+});
+
+describe("Centro de Integraciones: Wizybot", () => {
+  it("lists the Wizybot card, linking to its page", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Wizybot" });
+
+    expect(card("Wizybot")).toHaveTextContent("Chatbot de ventas por WhatsApp");
+    expect(card("Wizybot").closest("a")).toHaveAttribute("href", "/configuracion/integraciones/wizybot");
   });
 });

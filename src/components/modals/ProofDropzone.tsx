@@ -25,6 +25,8 @@ interface ProofDropzoneProps {
   variant?: "full" | "compact";
   /** Acepta Ctrl+V en cualquier parte de la pantalla mientras esté montado. */
   globalPaste?: boolean;
+  /** data-testid de la zona y del selector de archivos (pruebas). */
+  testId?: string;
 }
 
 /** Saca el primer archivo de un DataTransfer (arrastrar o pegar). */
@@ -59,13 +61,14 @@ export default function ProofDropzone({
   busy = false,
   variant = "full",
   globalPaste = false,
+  testId,
 }: ProofDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!file || !file.type.startsWith("image/")) {
+    if (!file || !file.type.startsWith("image/") || typeof URL.createObjectURL !== "function") {
       setPreviewUrl(null);
       return;
     }
@@ -125,7 +128,8 @@ export default function ProofDropzone({
 
   const handlePasteEvent = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    if (globalPaste) return; // ya lo maneja el listener global
+    // Detiene la propagación: ni el contenedor (p. ej. la ficha COD) ni el listener global lo procesan por segunda vez.
+    e.stopPropagation();
     const { file: pasted, count } = pickFile(e.clipboardData);
     if (pasted) accepted(pasted, count);
     else toast.error("No hay una imagen en el portapapeles.");
@@ -160,6 +164,7 @@ export default function ProofDropzone({
       type="file"
       id={inputId}
       aria-label={inputLabel}
+      data-testid={testId ? `${testId}-input` : undefined}
       accept={accept}
       className="hidden"
       onChange={handleInputChange}
@@ -203,6 +208,7 @@ export default function ProofDropzone({
 
   return (
     <div
+      data-testid={testId}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

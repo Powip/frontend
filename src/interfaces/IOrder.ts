@@ -1,3 +1,4 @@
+import type { EtiquetaCambio } from "@/services/cambiosService";
 import type { InventoryUnit, TrackingMode } from "@/services/inventoryTrackingService";
 import type { UnitAssignmentState } from "@/services/saleTrackingService";
 import type { Client } from "./ICliente";
@@ -309,6 +310,10 @@ export interface OrderHeader extends UnitAssignmentState {
   /** FEAT-24 H12: pedido original si este es un pedido de cambio (`orderType` CAMBIO). */
   parentOrderId?: string | null;
   parentOrderNumber?: string | null;
+  /** FEAT-44: faltantes y cambios del pedido. Sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
+  /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+  saldoVinculado?: number | string | null;
   /** FEAT-31: N° con el que el cliente identifica el pedido fuera de Powip (Shopify, Excel o API). */
   externalOrderNumber?: string | null;
   storeId: string;
@@ -348,6 +353,8 @@ export interface OrderHeader extends UnitAssignmentState {
   taxMode?: "AUTOMATICO" | "INCLUIDO";
   callStatus?: "PENDING" | "NO_ANSWER" | "CONFIRMED" | "SCHEDULED" | null;
   callbackAt?: string | null;
+  /** POWIP Live, punto 18: bolsa abierta (OPEN/CLOSING) del pedido; el pedido sale como «Acumulando». */
+  liveBag?: { status: string; expiresAt: string } | null;
   callAttempts?: number;
   cancellationReason: string | null;
   notes: string | null;

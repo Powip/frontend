@@ -68,6 +68,7 @@ import { ShalomStatusBadge } from "./ShalomStatusBadge";
 import { useShalomLiveStatuses, SHALOM_STEP_STYLES, SHALOM_STEP_ICONS } from "./useShalomLiveStatus";
 import { formatShalomSyncedAt } from "./shalomSyncedAt";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 interface ShippingGuide {
   id: string;
@@ -82,15 +83,7 @@ interface EnvioItem {
   guide?: ShippingGuide | null;
 }
 
-const calculatePendingPayment = (order: OrderHeader): number => {
-  if (!order) return 0;
-  const grandTotal = parseFloat(order.grandTotal) || 0;
-  if (!order.payments) return grandTotal;
-  const totalPaid = order.payments
-    .filter((p) => p && p.status === "PAID")
-    .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-  return grandTotal - totalPaid;
-};
+const calculatePendingPayment = (order: OrderHeader): number => (order ? guideOrderBalance(order).pending : 0);
 
 const ITEMS_PER_PAGE = 15;
 
