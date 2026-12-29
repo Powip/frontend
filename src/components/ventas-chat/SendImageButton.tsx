@@ -112,8 +112,12 @@ export function SendImageButton({
         const error = crmError(err);
         failed.push(file);
         toast.error(`No se envió ${file.name}: ${error.message}`);
-        // Ventana cerrada o número desconectado: las demás también fallarían.
-        if (error.code === "WINDOW_CLOSED" || error.code === "CHANNEL_DISCONNECTED") {
+        // Ventana cerrada, número desconectado o límite de envíos: las demás también fallarían.
+        if (
+          error.code === "WINDOW_CLOSED" ||
+          error.code === "CHANNEL_DISCONNECTED" ||
+          error.code === "WHATSAPP_RATE_LIMIT"
+        ) {
           failed.push(...queue.slice(queue.indexOf(file) + 1));
           break;
         }

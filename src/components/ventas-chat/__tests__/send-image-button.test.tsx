@@ -5,7 +5,7 @@ import { sendImageMessage } from "@/services/crmService";
 
 jest.mock("@/services/crmService", () => ({
   sendImageMessage: jest.fn(async () => ({ id: "m-img", conversationId: "c1", type: "image" })),
-  crmError: (e: Error) => ({ message: e.message }),
+  crmError: (e: Error & { code?: string }) => ({ message: e.message, code: e.code }),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -93,6 +93,27 @@ describe("SendImageButton", () => {
     await waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
     expect(await screen.findByText("Enviar foto", { selector: "h2" })).toBeInTheDocument();
     expect(screen.getByAltText("b.jpg")).toBeInTheDocument();
+  });
+
+  it("si se llega al límite de envíos, no intenta las demás y las deja para reintentar", async () => {
+    const mock = sendImageMessage as jest.Mock;
+    mock.mockClear();
+    const limit = Object.assign(new Error("Espera 12 s y vuelve a intentar."), { code: "WHATSAPP_RATE_LIMIT" });
+    mock.mockResolvedValueOnce({ id: "m1" }).mockRejectedValueOnce(limit);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SendImageButton conversationId="c1" />
+      </QueryClientProvider>,
+    );
+    const files = ["a", "b", "c", "d"].map((n) => new File([new Uint8Array([1])], `${n}.jpg`, { type: "image/jpeg" }));
+    fireEvent.change(screen.getByTestId("send-image-input"), { target: { files } });
+    fireEvent.click(await screen.findByRole("button", { name: "Enviar 4 fotos" }));
+
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Enviar 3 fotos", { selector: "h2" })).toBeInTheDocument();
+    expect(screen.getByAltText("d.jpg")).toBeInTheDocument();
+    expect(screen.getByAltText("b.jpg")).toBeInTheDocument();
+    expect(screen.getByAltText("c.jpg")).toBeInTheDocument();
   });
 
   it("queda deshabilitado con la ventana cerrada", () => {

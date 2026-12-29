@@ -31,8 +31,8 @@ export function audioProblem(
 ): string | null {
   if (file.size === 0) return "El audio está vacío.";
   if (file.size > MAX_AUDIO_BYTES) return "El audio pesa más de 16 MB.";
-  const isAudio = file.type.startsWith("audio/") || /\.(mp3|ogg|opus|m4a|webm)$/i.test(file.name);
-  if (!isAudio) return "Solo se envían audios MP3, M4A u OGG.";
+  const isAudio = file.type.startsWith("audio/") || /\.(mp3|ogg|opus|m4a|mp4|aac|webm)$/i.test(file.name);
+  if (!isAudio) return "Solo se envían audios MP3, M4A, MP4 u OGG.";
   if (channel === "instagram" && (/ogg|opus|webm/i.test(file.type) || /\.(ogg|opus|webm)$/i.test(file.name))) {
     return "Instagram solo acepta audios MP3, M4A o MP4.";
   }

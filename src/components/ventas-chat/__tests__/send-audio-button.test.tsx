@@ -77,7 +77,9 @@ describe("SendAudioButton", () => {
   it("acepta audios de hasta 16 MB y rechaza lo que no es audio", () => {
     expect(audioProblem({ type: "audio/mpeg", size: 10, name: "a.mp3" })).toBeNull();
     expect(audioProblem({ type: "", size: 10, name: "nota.opus" })).toBeNull();
-    expect(audioProblem({ type: "image/jpeg", size: 10, name: "a.jpg" })).toMatch(/MP3, M4A u OGG/);
+    expect(audioProblem({ type: "image/jpeg", size: 10, name: "a.jpg" })).toMatch(/MP3, M4A, MP4 u OGG/);
+    // Un .mp4 de solo audio suele llegar como video/mp4: Instagram lo acepta.
+    expect(audioProblem({ type: "video/mp4", size: 10, name: "nota.mp4" }, "instagram")).toBeNull();
     expect(audioProblem({ type: "audio/ogg", size: MAX_AUDIO_BYTES + 1, name: "a.ogg" })).toMatch(/16 MB/);
   });
 
