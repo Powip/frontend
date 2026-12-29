@@ -57,6 +57,15 @@ export async function sendDespatchAdviceApi(adviceId: string): Promise<DespatchA
   return data;
 }
 
+/**
+ * Anota que la empresa dio de baja la guía en SUNAT SOL. No habla con SUNAT:
+ * solo la guarda así para poder emitir otra. Solo guías aceptadas.
+ */
+export async function markDespatchAdviceVoidedInSolApi(adviceId: string, reason: string | null): Promise<DespatchAdvice> {
+  const { data } = await axiosAuth.post<DespatchAdvice>(`${base()}/despatch-advices/${id(adviceId)}/voided-in-sol`, { reason });
+  return data;
+}
+
 async function downloadDespatchAdviceFile(adviceId: string, file: "xml" | "cdr"): Promise<DownloadFileResult> {
   const response = await axiosAuth.get<Blob>(`${base()}/despatch-advices/${id(adviceId)}/${file}`, { responseType: "blob" });
   return { blob: response.data, filename: extractFilename(response.headers["content-disposition"]) };

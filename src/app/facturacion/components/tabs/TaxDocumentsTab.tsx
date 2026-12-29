@@ -73,6 +73,7 @@ import type { SunatDocument } from "@/features/sunat/sunat-document/models/sunat
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
 import { countsAsIssued } from "@/features/sunat/sunat-document/utils/counts-as-issued";
 import { decodeHtmlEntities } from "@/features/sunat/sunat-document/utils/decode-html-entities";
+import { describePendingRetry } from "@/features/sunat/sunat-document/utils/pending-retry";
 import { documentNumberOf, grandTotalOf } from "@/features/sunat/sunat-document/utils/prepayments";
 import {
   computeTaxDocumentKpis,
@@ -666,7 +667,7 @@ export function TaxDocumentsTab({
           </Button>
         );
 
-      case "PENDING":
+      case "PENDING": {
         // Not being processed: it waits until SUNAT authorizes the issuer.
         if (getIssuerAccessState(issuerAccessBlocks, row.taxDocument)) {
           return (
@@ -676,11 +677,24 @@ export function TaxDocumentsTab({
           );
         }
 
+        const retryNote = describePendingRetry(row.taxDocument?.pendingRetry);
+
         return (
-          <Button size="sm" disabled variant="secondary">
-            Procesando
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button size="sm" disabled variant="secondary">
+              Procesando
+            </Button>
+            {retryNote && (
+              <span
+                className="max-w-[14rem] whitespace-normal text-right text-[11px] leading-snug text-muted-foreground"
+                data-testid={`reintento-${row.taxDocument?.id}`}
+              >
+                {retryNote}
+              </span>
+            )}
+          </div>
         );
+      }
 
       case "ACCEPTED":
       case "ACCEPTED_WITH_OBSERVATION": {

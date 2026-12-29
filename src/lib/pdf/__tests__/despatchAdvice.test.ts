@@ -64,3 +64,21 @@ describe("despatchAdvicePdfSpec — emisor", () => {
     expect(spec.issuer).toEqual({ name: "ACME S.A.C.", ruc: "20111111111", address: null });
   });
 });
+
+describe("despatchAdvicePdfSpec — dada de baja en SUNAT SOL", () => {
+  const VOIDED = { ...ADVICE, voidedInSolAt: "2026-12-29T15:00:00Z", voidedInSolReason: "Dirección equivocada" } as DespatchAdvice;
+
+  it("no la imprime como aceptada ni con QR: avisa que no sirve para trasladar", () => {
+    const spec = despatchAdvicePdfSpec(VOIDED, { qrDataUrl: "data:image/png;base64,AAA" });
+    expect(spec.meta).toEqual(expect.arrayContaining([["Estado SUNAT", "Dada de baja en SUNAT SOL"]]));
+    expect(spec.note).toBe("Sin validez para trasladar mercadería: esta guía fue dada de baja en SUNAT SOL.");
+    expect(spec.image).toBeUndefined();
+  });
+
+  it("la aceptada sin marcar sigue con QR y leyenda de representación impresa", () => {
+    const spec = despatchAdvicePdfSpec(ADVICE, { qrDataUrl: "data:image/png;base64,AAA" });
+    expect(spec.meta).toEqual(expect.arrayContaining([["Estado SUNAT", "Aceptada"]]));
+    expect(spec.note).toMatch(/^Representación impresa/);
+    expect(spec.image).toBeDefined();
+  });
+});
