@@ -14,6 +14,7 @@ import { SOLICITUDES_KEY } from "@/hooks/useGuiasT4";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { classifyExchangeError, newExchangeKey } from "@/lib/orderExchange";
 import { apiErrorMessage } from "@/lib/orderStock";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCambio, type DatosDevolucion, getDatosDevolucion, getTarifaEnvio, guardarDatosDevolucion, type ItemPedidoCambio, type ParteCambio, type QuePaso, type Solucion } from "@/services/cambiosService";
 import { CambioDetalle } from "./CambioDetalle";
 import {
@@ -23,6 +24,7 @@ import {
 import { DATOS_VACIOS, DatosDevolucionForm } from "./DatosDevolucionForm";
 import { MensajeCliente } from "./MensajeCliente";
 import { Opcion } from "./piezas";
+import { ReporteCliente } from "./ReporteCliente";
 import { ProductoNuevoPicker } from "./ProductoNuevoPicker";
 import { leerCosto } from "./solicitudes";
 import { useAccionCambio, usePermisosCambio } from "./useAccionCambio";
@@ -187,6 +189,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{pedido.motivoNo}</p>
       ) : (
         <fieldset disabled={guardando || !!incierto} className="min-w-0 space-y-4">
+          {caso && <ReporteCliente c={caso} />}
           <div className="space-y-3">
             {items.map((i) => (
               <Producto key={i.id} orderId={pedido.orderId} minimo={caso?.faltan?.find((x) => x.itemId === i.id)?.cantidad ?? 0} item={i} linea={f.lineas[i.id] ?? lineaVacia(i.libres)} codigo={pedido.cambios.find((c) => c.estado !== "anulado" && c.lineas.some((l) => l.itemId === i.id))?.codigo}
@@ -233,6 +236,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                         <option value="" disabled>Elegir...</option>
                         <option value="whatsapp">WhatsApp</option>
                         <option value="llamada">Llamada</option>
+                        <option value="link">Pedirle que acepte en su link</option>
                       </select>
                     </Campo>
                     {nuevoCuestaMas(f, items) && (
@@ -310,6 +314,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                 <MensajeCliente texto={mensajeCliente({
                   cliente, orderNumber: pedido.orderNumber, entrega, recoge, pagaEnvio: envio ? (f.paga || f.causa || null) : null, costoEnvio: costo ?? 0, enAgencia: pedido.enAgencia,
                   cobrar: calculo.cobrar, aFavor: calculo.aFavor, destinoAFavor: f.aFavor === "compensar" ? "saldo" : f.aFavor || null, devolucion: f.devolucion,
+                  faltaAceptar: envio && f.medio === "link", link: buildTrackingUrl(pedido.orderNumber),
                 })} />
               )}
             </>
@@ -319,7 +324,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
       {incierto && <p role="alert" className="text-sm font-medium text-destructive">{incierto}</p>}
       {anulando && caso && (
         <div className="space-y-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-          <p><b>¿Anular {caso.codigo}?</b> El pedido vuelve a cobrar su total: úsalo si el producto sí había llegado.</p>
+          <p><b>¿Anular {caso.codigo}?</b> {caso.reporte ? "No se hará nada con lo que reportó el cliente." : "El pedido vuelve a cobrar su total: úsalo si el producto sí había llegado."}</p>
           <div className="flex gap-2">
             <Button size="sm" variant="destructive" disabled={anular.ocupado} onClick={() => void anular.hacer(() => anularCambio(caso.id), `${caso.codigo} anulado.`)}>Sí, anular</Button>
             <Button size="sm" variant="outline" disabled={anular.ocupado} onClick={() => setAnulando(false)}>No</Button>

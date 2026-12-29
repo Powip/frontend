@@ -11,11 +11,13 @@ import { Label } from "@/components/ui/label";
 import { useDevoluciones } from "@/hooks/useCambios";
 import { anularCambio, type Cambio, cerrarSinCambio, consultarShalom, devolverDineroCambio, reprogramarCambio, retornoPedido } from "@/services/cambiosService";
 import type { OrderStatus } from "@/interfaces/IOrder";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import {
   diasTexto, ETAPAS, mensajeCliente, movimientosStock, PARTES, type PasoCambio, precioAcordado, quePasoTexto, seEntrega, siguientePaso, SOLUCIONES, TIPO_CAMBIO, tonoCambio,
 } from "./cambios";
 import { copiarMensaje } from "./MensajeCliente";
+import { ReporteCliente } from "./ReporteCliente";
 import { DevolucionShalomPanel } from "./DevolucionShalomPanel";
 import { Aviso, Pildora } from "./piezas";
 import { RecepcionCambio } from "./RecepcionCambio";
@@ -29,6 +31,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
 }) {
   const permisos = usePermisosCambio();
   const siguiente = siguientePaso(c);
+  const link = buildTrackingUrl(c.orderNumber);
   const puede = !!siguiente && permisos[siguiente.quien];
   const [paso, setPaso] = useState<"" | "anular" | "cerrar" | "devolver" | "recibir" | "guia" | "retorno">(
     puede && siguiente?.paso === pasoInicial && (pasoInicial === "recibir" || pasoInicial === "devolver" || pasoInicial === "guia" || pasoInicial === "retorno") ? pasoInicial : "",
@@ -62,7 +65,8 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
 
   const salio = c.vinculadoEstado === "EN_ENVIO" || c.vinculadoEstado === "DESPACHADO" || c.vinculadoEstado === "ENTREGADO";
   const linea: Array<[string, boolean, string]> = [
-    ["Acuerdo con el cliente", true, [dateTimeLabel(c.creadoEn), c.creadoNombre].filter(Boolean).join(" · ")],
+    ...(c.reporte ? [["Lo reportó el cliente en su link", true, dateTimeLabel(c.creadoEn)] as [string, boolean, string]] : []),
+    ["Acuerdo con el cliente", !c.faltaAceptar, c.faltaAceptar ? "falta que acepte en su link" : c.aceptadoEn ? `aceptó en su link · ${dateTimeLabel(c.aceptadoEn)}` : c.reporte ? "" : [dateTimeLabel(c.creadoEn), c.creadoNombre].filter(Boolean).join(" · ")],
   ];
   const sh = c.porAgencia ? c.devolucion : null;
   if (sh) {
@@ -107,6 +111,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
       {c.noSeHizo && <p className="text-sm font-semibold text-destructive">{[FALLA[c.revision ?? ""] ?? "No se pudo entregar", c.revisionNota].filter(Boolean).join(": ")}.</p>}
       {c.etapa === "diferencia" && c.devNota && <p className="text-sm font-semibold text-destructive">{c.devNota}</p>}
       {c.recibiendo && <Caja><p>Inventario está terminando de registrar la recepción.</p></Caja>}
+      {c.reporte && <ReporteCliente c={c} />}
       {c.aviso && <Caja><p><b>Revisar:</b> {c.aviso}</p></Caja>}
 
       <ul className="space-y-1 rounded-lg border px-4 py-3 text-sm">
@@ -126,7 +131,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
         {c.causa && <Dato t="Error de">{PARTES[c.causa]}</Dato>}
         <Dato t="Motivo">{c.motivo}</Dato>
         {c.pagaEnvio && <Dato t="Paga el envío">{PARTES[c.pagaEnvio]} · {soles(c.costoEnvio)}</Dato>}
-        {c.acuerdoMedio && <Dato t="Aceptó por">{c.acuerdoMedio === "whatsapp" ? "WhatsApp" : "Llamada"}</Dato>}
+        {c.acuerdoMedio && <Dato t="Aceptó por">{c.acuerdoMedio === "link" ? `Link (${c.aceptadoEn ? dateTimeLabel(c.aceptadoEn) : "pendiente"})` : c.acuerdoMedio === "whatsapp" ? "WhatsApp" : "Llamada"}</Dato>}
         {c.notaAcuerdo && <Dato t="Nota">{c.notaAcuerdo}</Dato>}
         {precio && <Dato t="Precio">{precio}</Dato>}
         {c.vinculado && !c.cerradoSinCambio && <Dato t="Se cobra">{soles(c.cobrar)}{c.cobrar > 0 && pagado ? " · pagado" : ""}</Dato>}
@@ -208,9 +213,10 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         {c.estado !== "anulado" && (
           <Button variant="outline" onClick={() => void copiarMensaje(mensajeCliente({
-            ...c, entrega, recoge: sh && c.etapa === "recibido" ? [] : recoge, sinCambio: c.cerradoSinCambio, enAgencia, retornoPaga: sh?.retornoPaga,
+            ...c, entrega, recoge: sh && c.etapa === "recibido" ? [] : recoge, sinCambio: c.cerradoSinCambio, enAgencia, retornoPaga: sh?.retornoPaga, link,
           }))}>Copiar mensaje</Button>
         )}
+        {c.estado !== "anulado" && <Button variant="outline" onClick={() => void copiarMensaje(link, "Link copiado.")}>Link del cliente</Button>}
         {c.puedeAnular && permisos.crear && !paso && <Button variant="outline" className="text-destructive" onClick={() => setPaso("anular")}>Anular</Button>}
         <span className="flex-1" />
         {!paso && c.noSeHizo && permisos.crear && (
