@@ -8,7 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useDevoluciones } from "@/hooks/useCambios";
 import { type Devolucion, type EtapaDevolucion, guardarLimites, type LimitesDevolucion } from "@/services/cambiosService";
-import { ETAPAS, listaRecoge } from "./cambios";
+import { dateTimeLabel } from "@/components/liquidaciones-courier/liquidationFormat";
+import { alertaShalom, ETAPAS, guiaDe, listaRecoge } from "./cambios";
+import { agenciaParaCliente } from "./agenciaParaCliente";
 import { Chip, Indicadores, Pildora } from "./piezas";
 import { type AbrirCaso, SiguientePaso } from "./SiguientePaso";
 import { useAccionCambio, usePermisosCambio } from "./useAccionCambio";
@@ -37,7 +39,7 @@ export function DevolucionesPorLlegar({ onAbrir }: { onAbrir: (a: AbrirCaso) => 
       <Indicadores items={[
         { titulo: "Falta que lo envíen", valor: en("espera"), nota: "provincia" },
         { titulo: "En camino", valor: en("transito"), nota: "por Shalom" },
-        { titulo: "Llegaron", valor: en("agencia"), nota: "por recoger en agencia" },
+        { titulo: "Llegaron", valor: en("agencia", "retorno"), nota: "por recoger en agencia" },
         { titulo: "Con el repartidor", valor: en("puerta", "repartidor", "diferencia"), nota: "Lima y otros couriers" },
       ]} />
       <div className="mb-3 flex flex-wrap gap-2">
@@ -55,7 +57,14 @@ export function DevolucionesPorLlegar({ onAbrir }: { onAbrir: (a: AbrirCaso) => 
                     <Button variant="link" className="h-auto px-0" onClick={() => onAbrir({ orderId: d.orderId, cambioId: d.id })}>{d.codigo}</Button><br />
                     <span className="text-xs text-muted-foreground">{[d.cliente, d.telefono].filter(Boolean).join(" · ")}</span>
                   </TableCell>
-                  <TableCell className="whitespace-normal">{ETAPAS[d.etapa].texto}<br /><span className="text-xs text-muted-foreground">{[d.vinculadoCourier, d.vinculado].filter(Boolean).join(" · ")}</span></TableCell>
+                  <TableCell className="whitespace-normal">
+                    {d.porAgencia && d.etapa === "espera" ? d.estadoTexto : ETAPAS[d.etapa].texto}<br />
+                    <span className="text-xs text-muted-foreground">{d.devolucion
+                      ? [guiaDe(d), d.devolucion.guia ? agenciaParaCliente(d.devolucion.agencia) : `Destino ${agenciaParaCliente(d.devolucion.agencia)}`].filter(Boolean).join(" · ")
+                      : [d.vinculadoCourier, d.vinculado].filter(Boolean).join(" · ")}</span>
+                    {d.devolucion?.consultadoEn && <><br /><span className="text-xs text-muted-foreground">Consultado a Shalom: {dateTimeLabel(d.devolucion.consultadoEn)}</span></>}
+                    {alertaShalom(d) && <><br /><b className="text-xs text-destructive">{alertaShalom(d)}</b></>}
+                  </TableCell>
                   <TableCell>{d.atrasada ? <Pildora tono="rojo">{d.etapa === "diferencia" ? "Revisar" : `${d.dias} de ${d.limite}`}</Pildora> : `${d.dias} de ${d.limite}`}</TableCell>
                   <TableCell>{d.avisos ?? 0}</TableCell>
                   <TableCell>

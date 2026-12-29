@@ -14,17 +14,18 @@ import { SOLICITUDES_KEY } from "@/hooks/useGuiasT4";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { classifyExchangeError, newExchangeKey } from "@/lib/orderExchange";
 import { apiErrorMessage } from "@/lib/orderStock";
-import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCambio, getTarifaEnvio, type ItemPedidoCambio, type ParteCambio, type QuePaso, type Solucion } from "@/services/cambiosService";
+import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCambio, type DatosDevolucion, getDatosDevolucion, getTarifaEnvio, guardarDatosDevolucion, type ItemPedidoCambio, type ParteCambio, type QuePaso, type Solucion } from "@/services/cambiosService";
 import { CambioDetalle } from "./CambioDetalle";
 import {
-  armarCambio, type CambioForm, conEnvio, conRecojo, faltaCambio, formDeFaltan, type LineaForm, lineasListas, lineaVacia, loReporto, mensajeCliente, MOTIVOS,
-  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, puedeDevolverDinero, QUE_PASO, SOLUCIONES,
+  armarCambio, type CambioForm, conEnvio, faltaCambio, faltaDatos, formDeFaltan, type LineaForm, lineasListas, lineaVacia, loReporto, mensajeCliente, mezclaShalom, MOTIVOS,
+  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, puedeDevolverDinero, QUE_PASO, recortar, SOLUCIONES,
 } from "./cambios";
+import { DATOS_VACIOS, DatosDevolucionForm } from "./DatosDevolucionForm";
 import { MensajeCliente } from "./MensajeCliente";
 import { Opcion } from "./piezas";
 import { ProductoNuevoPicker } from "./ProductoNuevoPicker";
 import { leerCosto } from "./solicitudes";
-import { useAccionCambio } from "./useAccionCambio";
+import { useAccionCambio, usePermisosCambio } from "./useAccionCambio";
 
 const select = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60";
 
@@ -82,7 +83,17 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
 
   const { items } = pedido;
   const conDevolucion = puedeDevolverDinero(escrito, items);
-  const f: CambioForm = conDevolucion ? escrito : { ...escrito, aFavor: "saldo" };
+  const { recoge: porRecoger } = movimientos(escrito, items);
+  // §5: si su pedido va a una agencia, nadie pasa a recoger: el cliente lo manda por Shalom a la agencia del negocio.
+  const porShalom = pedido.enAgencia && porRecoger.length > 0;
+  const permisos = usePermisosCambio();
+  const guardados = useQuery({
+    queryKey: [SOLICITUDES_KEY, "datos-devolucion"], queryFn: ({ signal }) => getDatosDevolucion(signal), enabled: pedido.enAgencia, retry: 1, staleTime: 5 * 60_000,
+  });
+  const datos: DatosDevolucion = escrito.devolucion ?? guardados.data ?? DATOS_VACIOS;
+  const datosNuevos = JSON.stringify(recortar(datos)) !== JSON.stringify(guardados.data ? recortar(guardados.data) : null);
+  const [recordar, setRecordar] = useState(true);
+  const f: CambioForm = { ...escrito, ...(conDevolucion ? {} : { aFavor: "saldo" as const }), devolucion: porShalom ? datos : undefined };
   const costo = leerCosto(f.costo);
   const listas = lineasListas(f, items);
   const envio = conEnvio(f, items);
@@ -99,7 +110,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
     if (tarifa && !costoTocado.current) setF((v) => (v.costo ? v : { ...v, costo: String(tarifa) }));
   }, [tarifa]);
   // Solo lo que mueve el dinero: cambiar el motivo o la nota no vuelve a calcular.
-  const paraCalcular = JSON.stringify(armarCambio({ ...f, motivo: "", nota: "", medio: "", aFavor: "" }, items, costo, { aFavor: 0, cobrar: 0 }));
+  const paraCalcular = JSON.stringify(armarCambio({ ...f, motivo: "", nota: "", medio: "", aFavor: "", devolucion: undefined }, items, costo, { aFavor: 0, cobrar: 0 }));
   const [aCalcular, setACalcular] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setACalcular(listas ? paraCalcular : ""), 250);
@@ -115,7 +126,8 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
   const alDia = listas && aCalcular === paraCalcular;
   const calculo = alDia && !cuenta.isFetching ? cuenta.data : undefined;
   const errorCalculo = alDia && cuenta.isError ? apiErrorMessage(cuenta.error, "No se pudo calcular. Intenta de nuevo.") : "";
-  const falta = errorCalculo || faltaCambio(f, items, costo, calculo);
+  const mezcla = porShalom && mezclaShalom(f, items) ? "Por Shalom, registra aparte lo que faltó: sale enseguida, sin esperar la devolución." : "";
+  const falta = mezcla || errorCalculo || faltaCambio(f, items, costo, calculo);
   const { cliente } = pedido;
   const { entrega, recoge } = movimientos(f, items);
   // En agencia nadie cobra al entregar: se paga antes de enviarlo.
@@ -132,7 +144,10 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
     setGuardando(true);
     try {
       const c = await crearCambio(pedido.orderId, enviado.current);
-      toast.success(c.vinculado ? (c.pagoPendiente ? `Listo. ${c.vinculado} sale cuando Finanzas valide el pago.` : `Listo. ${c.vinculado} ya está en Preparados.`) : c.estado === "procesando" ? "Guardado. Inventario lo está terminando." : "Listo. El pedido quedó actualizado.");
+      const usados = enviado.current.devolucion;
+      if (usados && recordar && permisos.recibir && datosNuevos)
+        await guardarDatosDevolucion(usados).catch(() => toast.error("El cambio quedó guardado, pero tus datos de devolución no. Se piden de nuevo en el próximo."));
+      toast.success(c.porAgencia ? "Listo. Copia el mensaje para que el cliente lo envíe por Shalom." : c.vinculado ? (c.pagoPendiente ? `Listo. ${c.vinculado} sale cuando Finanzas valide el pago.` : `Listo. ${c.vinculado} ya está en Preparados.`) : c.estado === "procesando" ? "Guardado. Inventario lo está terminando." : "Listo. El pedido quedó actualizado.");
       // Primero se renueva el pedido: el caso nuevo tiene que estar en la lista para poder mostrarlo.
       await queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
       void invalidarPedidos();
@@ -167,7 +182,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
         <fieldset disabled={guardando || !!incierto} className="min-w-0 space-y-4">
           <div className="space-y-3">
             {items.map((i) => (
-              <Producto key={i.id} orderId={pedido.orderId} enAgencia={pedido.enAgencia} minimo={caso?.faltan?.find((x) => x.itemId === i.id)?.cantidad ?? 0} item={i} linea={f.lineas[i.id] ?? lineaVacia(i.libres)} codigo={pedido.cambios.find((c) => c.estado !== "anulado" && c.lineas.some((l) => l.itemId === i.id))?.codigo}
+              <Producto key={i.id} orderId={pedido.orderId} minimo={caso?.faltan?.find((x) => x.itemId === i.id)?.cantidad ?? 0} item={i} linea={f.lineas[i.id] ?? lineaVacia(i.libres)} codigo={pedido.cambios.find((c) => c.estado !== "anulado" && c.lineas.some((l) => l.itemId === i.id))?.codigo}
                 onCambio={(c) => ponerLinea(i, c)} />
             ))}
           </div>
@@ -191,7 +206,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                   <>
                     <Campo id="cam-costo" titulo={recoge.length ? "Costo del envío, ida y vuelta (S/)" : "Costo del envío (S/)"}>
                       <Input id="cam-costo" inputMode="decimal" maxLength={8} value={f.costo} onChange={(e) => { costoTocado.current = true; poner({ costo: e.target.value }); }} aria-invalid={costo === null} />
-                      {!!tarifa && costo === tarifa && <p className="mt-1 text-xs text-muted-foreground">{recoge.length ? "Tarifa del courier por un viaje. Súmale el recojo si lo cobra aparte." : "Tarifa del courier."}</p>}
+                      {!!tarifa && costo === tarifa && <p className="mt-1 text-xs text-muted-foreground">{recoge.length ? porShalom ? "Tarifa del courier por un viaje. Súmale el envío del cliente." : "Tarifa del courier por un viaje. Súmale el recojo si lo cobra aparte." : "Tarifa del courier."}</p>}
                     </Campo>
                     <Campo id="cam-paga" titulo="Paga el envío">
                       <select id="cam-paga" className={select} value={f.paga || f.causa} disabled={!f.causa} onChange={(e) => poner({ paga: e.target.value as ParteCambio })}>
@@ -232,6 +247,18 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                   </>
                 )}
               </div>
+              {porShalom && !mezcla && (
+                <section className="space-y-3 rounded-lg border p-3" aria-label="Datos para la devolución">
+                  <div>
+                    <p className="text-sm font-semibold">El cliente lo envía por Shalom a estos datos</p>
+                    <p className="text-xs text-muted-foreground">Tu cambio sale cuando lo recojas y lo revises.</p>
+                  </div>
+                  <DatosDevolucionForm datos={datos} onCambio={(c) => poner({ devolucion: { ...datos, ...c } })} />
+                  {permisos.recibir && datosNuevos && !faltaDatos(datos) && (
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} /> Usar estos datos en los próximos cambios</label>
+                  )}
+                </section>
+              )}
               {calculo && calculo.aFavor > 0 && (
                 <div>
                   <p className="mb-2 text-sm font-semibold">{soles(calculo.aFavor)} a favor del cliente</p>
@@ -247,7 +274,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
               {calculo && (
                 <dl className="space-y-1 rounded-lg bg-muted/60 px-4 py-3 text-sm" data-testid="cambio-resumen">
                   {entrega.length > 0 && <Fila t="Se entrega">{entrega.join(", ")}</Fila>}
-                  {recoge.length > 0 && <Fila t="Se recoge en su casa">{recoge.join(", ")}</Fila>}
+                  {recoge.length > 0 && <Fila t={porShalom ? "Lo envía el cliente por Shalom" : "Se recoge en su casa"}>{recoge.join(", ")}</Fila>}
                   <Fila t="Total del pedido">{calculo.total !== calculo.totalNuevo ? `${soles(calculo.total)} → ${soles(calculo.totalNuevo)}` : soles(calculo.total)}</Fila>
                   {calculo.aFavor > 0
                     ? <Fila t="A favor del cliente">{soles(calculo.aFavor)}{calculo.envioCliente > 0 && `, ya descontado su envío de ${soles(calculo.envioCliente)}`}</Fila>
@@ -261,7 +288,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
               {!falta && calculo && (
                 <MensajeCliente texto={mensajeCliente({
                   cliente, orderNumber: pedido.orderNumber, entrega, recoge, pagaEnvio: envio ? (f.paga || f.causa || null) : null, costoEnvio: costo ?? 0, enAgencia: pedido.enAgencia,
-                  cobrar: calculo.cobrar, aFavor: calculo.aFavor, destinoAFavor: f.aFavor || null,
+                  cobrar: calculo.cobrar, aFavor: calculo.aFavor, destinoAFavor: f.aFavor || null, devolucion: f.devolucion,
                 })} />
               )}
             </>
@@ -293,8 +320,8 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
 /** Lo que falta cobrar en el original después de pasar al cambio lo que le toca. */
 const saldoOriginal = (c: { totalNuevo: number; cubierto: number; cobrarDelOriginal: number }) => Math.max(0, Math.round((c.totalNuevo - c.cubierto - c.cobrarDelOriginal) * 100) / 100);
 
-function Producto({ orderId, enAgencia, minimo, item, linea, codigo, onCambio }: {
-  orderId: string; enAgencia: boolean; /** Unidades que el repartidor marcó como faltantes: no se pueden dejar de resolver. */ minimo: number; item: ItemPedidoCambio; linea: LineaForm; codigo?: string; onCambio: (c: Partial<LineaForm>) => void;
+function Producto({ orderId, minimo, item, linea, codigo, onCambio }: {
+  orderId: string; /** Unidades que el repartidor marcó como faltantes: no se pueden dejar de resolver. */ minimo: number; item: ItemPedidoCambio; linea: LineaForm; codigo?: string; onCambio: (c: Partial<LineaForm>) => void;
 }) {
   const id = `cam-${item.id}`;
   const detalle = Object.values(item.atributos ?? {}).filter(Boolean).join(" · ");
@@ -308,17 +335,14 @@ function Producto({ orderId, enAgencia, minimo, item, linea, codigo, onCambio }:
           <Campo id={`${id}-paso`} titulo="Qué pasó">
             <select id={`${id}-paso`} className={select} value={linea.quePaso} disabled={minimo > 0} onChange={(e) => onCambio({ ...lineaVacia(item.libres), quePaso: e.target.value as QuePaso | "" })}>
               <option value="">Llegó bien</option>
-              {QUE_PASO.map(([v, t]) => {
-                const pronto = enAgencia && SOLUCIONES[v].every(([s]) => conRecojo(s));
-                return <option key={v} value={v} disabled={pronto}>{t}{pronto ? " (pronto)" : ""}</option>;
-              })}
+              {QUE_PASO.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
             </select>
           </Campo>
           {linea.quePaso && (
             <Campo id={`${id}-quiere`} titulo="Qué quiere el cliente">
               <select id={`${id}-quiere`} className={select} value={linea.solucion} onChange={(e) => onCambio({ solucion: e.target.value as Solucion, nuevo: null })}>
                 <option value="" disabled>Elegir...</option>
-                {SOLUCIONES[linea.quePaso].map(([v, t]) => <option key={v} value={v} disabled={enAgencia && conRecojo(v)}>{t}{enAgencia && conRecojo(v) ? " (pronto)" : ""}</option>)}
+                {SOLUCIONES[linea.quePaso].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
               </select>
             </Campo>
           )}

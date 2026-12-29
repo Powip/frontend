@@ -238,6 +238,29 @@ export function PedidosContent() {
     if (guideReturn) setActiveTab("preparados");
   }, [guideReturn]);
 
+  // FEAT-44 T4: «Recibir y despachar el cambio» llega con el pedido que hay que despachar: se abre «Generar guía» con él, una vez.
+  const paraGuia = searchParams.get("guia");
+  const guiaAbierta = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paraGuia) guiaAbierta.current = null;
+    if (!paraGuia || !canFetch || guiaAbierta.current === paraGuia) return;
+    guiaAbierta.current = paraGuia;
+    setActiveTab("preparados");
+    setTabStates((prev) => ({ ...prev, preparados: { ...emptyTabState(), filters: { ...emptyTabState().filters, search: initialQ ?? "" } } }));
+    loadSalesByIds([paraGuia])
+      .then((encontrados) => {
+        const lista = encontrados.filter((s) => s.status === "PREPARADO");
+        if (lista.length) void guardAdvance(
+          { rows: advanceRowsFromSales(lista), action: "Si generas la guía ahora", confirmLabel: "Generar guía igual" },
+          () => setCreateGuideOrders(lista),
+        );
+        else toast.error("Ese pedido todavía no está en Preparados.");
+      })
+      .catch(() => toast.error("No se pudo abrir la guía. Elige el pedido en la lista."));
+    // Al volver a esta dirección no se abre otra vez.
+    router.replace(`/operaciones/pedidos?tab=preparados&q=${encodeURIComponent(initialQ ?? "")}`);
+  }, [paraGuia, canFetch, initialQ, loadSalesByIds, router, guardAdvance]);
+
   const [lifecycle, setLifecycle] = useState<{ orderId: string; action: SaleUnitLifecycleAction } | null>(null);
   const [courierReturnOrder, setCourierReturnOrder] = useState<{ id: string; orderNumber: string } | null>(null);
 

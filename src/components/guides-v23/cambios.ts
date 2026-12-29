@@ -1,5 +1,6 @@
-import type { BorradorCambio, CalculoCambio, Cambio, Devolucion, EtapaDevolucion, EtiquetaCambio, ItemPedidoCambio, MomentoPago, ParteCambio, ProductoNuevo, QuePaso, ReglaPrecio, Solucion, TipoCambio } from "@/services/cambiosService";
+import type { BorradorCambio, CalculoCambio, Cambio, DatosDevolucion, Devolucion, EtapaDevolucion, EtiquetaCambio, ItemPedidoCambio, MomentoPago, ParteCambio, ProductoNuevo, QuePaso, ReglaPrecio, Solucion, TipoCambio } from "@/services/cambiosService";
 import { soles } from "@/components/liquidaciones-courier/liquidationFormat";
+import { agenciaParaCliente } from "./agenciaParaCliente";
 import type { Tono } from "./piezas";
 
 // FEAT-44 T2 — textos y reglas de los faltantes y cambios, sin pantalla. Quien decide es ms-ventas.
@@ -24,7 +25,7 @@ export const SOLUCIONES: Record<QuePaso, Array<[Solucion, string]>> = {
   llego_otro: [["cambiar", "Cambiarlo por el correcto"], ["quedar", "Se queda con lo que llegó"], ["devolver", "Devolverlo y cancelar"]],
   quiere_cambiar: [["cambiar", "Cambiarlo por otro"], ["devolver", "Devolverlo y cancelar"]],
 };
-/** Necesitan recoger un producto: hoy a domicilio; en agencia llegan con T4. */
+/** El cliente devuelve un producto: lo recoge el courier o, si su pedido va a una agencia, lo manda él por Shalom. */
 export const conRecojo = (s: Solucion) => s === "cambiar" || s === "devolver";
 
 export const MOTIVOS: Record<ParteCambio, string[]> = {
@@ -50,7 +51,7 @@ export function accionCambio(o: { status: string; cambios?: EtiquetaCambio[] | n
 
 /** El pedido lleva un cambio con recojo: qué deja el courier y qué se lleva. null si solo entrega. */
 export function recojoDe(cambios?: EtiquetaCambio[] | null) {
-  const c = cambios?.find((x) => x.esVinculado && x.recoge?.length);
+  const c = cambios?.find((x) => x.esVinculado && !x.porAgencia && x.recoge?.length);
   return c ? { origen: c.origen, entrega: c.entrega, recoge: c.recoge! } : null;
 }
 /** §5: la indicación que lee el courier en las observaciones, recortada a lo que acepta su API. */
@@ -69,6 +70,14 @@ const ESTADO_CAMBIO: Record<string, [Tono, GrupoCambio, boolean?]> = {
   "No se hizo el cambio": ["rojo", "Por definir", true],
   "Pago por validar": ["naranja", "Con el cliente"],
   "Procesando con inventario": ["naranja", "Por enviar"],
+  "Esperando que el cliente lo envíe": ["naranja", "Con el cliente"],
+  "Shalom no encuentra la guía": ["rojo", "Con el cliente", true],
+  "Por consultar en Shalom": ["azul", "Con el cliente"],
+  "En camino a tu agencia": ["azul", "Por recibir"],
+  "Por recoger en Shalom": ["naranja", "Por recibir", true],
+  "Falta la clave del cliente": ["naranja", "Por recibir", true],
+  "Por pedir retorno en Shalom": ["rojo", "Por recibir", true],
+  "Falta registrar en Shalom": ["naranja", "Por enviar", true],
   "En Preparados": ["morado", "Por enviar"],
   "En ruta": ["azul", "En ruta"],
   "Entrega por validar": ["naranja", "En ruta", true],
@@ -82,23 +91,33 @@ const ESTADO_CAMBIO: Record<string, [Tono, GrupoCambio, boolean?]> = {
 export type GrupoCambio = "Por definir" | "Con el cliente" | "Por enviar" | "En ruta" | "Por recibir" | "Por devolver dinero" | "Cerrados";
 export const GRUPOS_CAMBIO: GrupoCambio[] = ["Por definir", "Con el cliente", "Por enviar", "En ruta", "Por recibir", "Por devolver dinero"];
 type ConEstado = Pick<Cambio, "estadoTexto">;
-export const tonoCambio = (c: ConEstado): Tono => ESTADO_CAMBIO[c.estadoTexto]?.[0] ?? "azul";
-export const grupoCambio = (c: ConEstado): GrupoCambio => ESTADO_CAMBIO[c.estadoTexto]?.[1] ?? "En ruta";
+/** «Falta la guía y el código del cliente»: cambia según lo que ya mandó. */
+const FALTA_GUIA: [Tono, GrupoCambio] = ["naranja", "Con el cliente"];
+const deEstado = (c: ConEstado) => ESTADO_CAMBIO[c.estadoTexto] ?? (/^Falta .* del cliente$/.test(c.estadoTexto) ? FALTA_GUIA : undefined);
+export const tonoCambio = (c: ConEstado): Tono => deEstado(c)?.[0] ?? "azul";
+export const grupoCambio = (c: ConEstado): GrupoCambio => deEstado(c)?.[1] ?? "En ruta";
 /** Lo que espera a alguien del negocio; lo demás está en manos del courier o del cliente. */
-export const esperaAlNegocio = (c: ConEstado & Pick<Cambio, "aviso">) => !!ESTADO_CAMBIO[c.estadoTexto]?.[2] || !!c.aviso;
+export const esperaAlNegocio = (c: ConEstado & Pick<Cambio, "aviso">) => !!deEstado(c)?.[2] || !!c.aviso;
 
 export const loReporto = (c: Pick<Cambio, "origen" | "creadoNombre">) => `Lo reportó ${c.origen === "repartidor" ? "el repartidor" : c.creadoNombre ?? "Ventas"}`;
 
 /** Lo que se abre dentro del caso; lo demás se hace en otra pantalla. */
-export type PasoCambio = "recibir" | "devolver" | "resolver" | "definir";
+export type PasoCambio = "recibir" | "devolver" | "resolver" | "definir" | "guia" | "consultar" | "retorno";
 export type PermisoPaso = "admin" | "recibir" | "crear" | "dinero";
 export interface SiguientePaso { texto: string; quien: PermisoPaso; href?: string; paso?: PasoCambio }
 const enPedidos = (tab: string, c: Pick<Cambio, "vinculado">) => `/operaciones/pedidos?tab=${tab}&q=${encodeURIComponent(c.vinculado ?? "")}`;
 /** §10: el único botón que hace avanzar el caso; null si ya no falta nada o hay que esperar. */
-export function siguientePaso(c: Pick<Cambio, "estadoTexto" | "vinculado" | "vinculadoEstado" | "puedeCerrarSinCambio" | "revision" | "recibiendo">): SiguientePaso | null {
+export function siguientePaso(c: Pick<Cambio, "estadoTexto" | "vinculado" | "vinculadoEstado" | "puedeCerrarSinCambio" | "revision" | "recibiendo" | "etapa">): SiguientePaso | null {
   if (c.recibiendo) return null;
   switch (c.estadoTexto) {
     case "Por definir": return { texto: "Definir solución", quien: "crear", paso: "definir" };
+    case "Esperando que el cliente lo envíe": return { texto: "Agregar datos de la guía", quien: "crear", paso: "guia" };
+    case "Shalom no encuentra la guía": return { texto: "Corregir datos de la guía", quien: "crear", paso: "guia" };
+    case "Por consultar en Shalom":
+    case "En camino a tu agencia": return { texto: "Consultar Shalom", quien: "crear", paso: "consultar" };
+    case "Por recoger en Shalom": return { texto: "Recoger y recibir", quien: "recibir", paso: "recibir" };
+    case "Por pedir retorno en Shalom": return { texto: "Ya pedí el retorno", quien: "recibir", paso: "retorno" };
+    case "Falta registrar en Shalom": return { texto: "Registrar en Shalom", quien: "recibir", href: enPedidos("camino", c) };
     case "Pago por validar": return { texto: "Validar pago", quien: "dinero", href: "/finanzas/validar-pagos" };
     case "En Preparados": return c.vinculadoEstado === "ASIGNADO_A_GUIA"
       ? { texto: "Ver guía", quien: "recibir", href: enPedidos("camino", c) }
@@ -109,9 +128,11 @@ export function siguientePaso(c: Pick<Cambio, "estadoTexto" | "vinculado" | "vin
     case "Por recibir en almacén": return { texto: "Recibir en almacén", quien: "recibir", paso: "recibir" };
     case "Recepción con diferencia": return { texto: "Resolver diferencia", quien: "recibir", paso: "recibir" };
     case "Dinero por devolver": return { texto: "Registrar devolución de dinero", quien: "dinero", paso: "devolver" };
-    default: return null;
+    default: return c.etapa === "espera" || c.etapa === "agencia" ? { texto: "Completar datos de la guía", quien: "crear", paso: "guia" } : null;
   }
 }
+/** Pedidos con «Generar guía» ya abierta para el pedido que lleva el cambio. */
+export const despacharCambio = (c: Pick<Cambio, "vinculado" | "vinculadoId">) => `${enPedidos("preparados", c)}&guia=${encodeURIComponent(c.vinculadoId ?? "")}`;
 
 /* ---------- Devoluciones por llegar (§7) ---------- */
 
@@ -122,16 +143,42 @@ export const ETAPAS: Record<EtapaDevolucion, { texto: string; boton: string }> =
   puerta: { texto: "El repartidor debe recogerlo", boton: "Avisar al repartidor" },
   repartidor: { texto: "Lo tiene el repartidor", boton: "Avisar al repartidor" },
   diferencia: { texto: "Con diferencia", boton: "Copiar detalle" },
+  retorno: { texto: "Falta pedir el retorno a Shalom", boton: "Avisar para pedirlo" },
 };
 export const diasTexto = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
 export const listaRecoge = (c: Pick<Cambio, "recoge">) => listar(c.recoge ?? []);
 /** Lo que se copia para avisarle a quien tiene el producto. */
-export function mensajeAviso(d: Pick<Devolucion, "etapa" | "orderNumber" | "codigo" | "cliente" | "recoge" | "devNota">): string {
+export function mensajeAviso(d: Pick<Devolucion, "etapa" | "orderNumber" | "codigo" | "cliente" | "recoge" | "devNota" | "dias"> & { devolucion?: Pick<DatosDevolucion, "agencia"> & { guia: string | null } | null }): string {
   const productos = listaRecoge(d);
+  const agencia = agenciaParaCliente(d.devolucion?.agencia);
+  const guia = d.devolucion?.guia ? `la guía ${d.devolucion.guia}` : `el paquete del cambio ${d.codigo}`;
+  if (d.etapa === "espera") return `Hola${primerNombre(d.cliente)}, para tu cambio del pedido ${d.orderNumber} todavía nos falta que envíes ${productos} por Shalom a la agencia ${agencia}. Cuando lo dejes, mándanos el número de guía, el código y la clave.`;
+  if (d.etapa === "transito") return `Consulta a Shalom por ${guia}: debía llegar a ${agencia} y no llega. Lleva ${diasTexto(d.dias)}.`;
+  if (d.etapa === "agencia") return `Hay que recoger ${guia} en ${agencia}. Lleva ${diasTexto(d.dias)} en agencia.`;
+  return `Hay que pedir a Shalom el retorno de ${guia} al cliente. No pasó la revisión y sigue en ${agencia}.`;
   if (d.etapa === "puerta") return `${d.orderNumber}: falta recoger ${productos}${d.cliente ? ` de ${d.cliente}` : ""}.`;
   if (d.etapa === "diferencia") return `Revisar ${d.codigo}: ${d.devNota || `la recepción de ${productos} quedó con diferencia`}.`;
   if (d.etapa === "repartidor") return `Tienes pendiente entregar en almacén: ${productos}, del cambio ${d.codigo}.`;
-  return `${d.codigo}: ${ETAPAS[d.etapa].texto.toLowerCase()}, ${productos}.`;
+}
+
+export const DEVOLUCIONES = "/operaciones/guias?tab=solicitudes&ver=devoluciones";
+/** Lo que ya está en la agencia del negocio, esperando que alguien lo recoja. */
+export const enTuAgencia = (items: Devolucion[] | undefined) => (items ?? []).filter((d) => d.etapa === "agencia");
+export const llegaron = (n: number) => (n === 1 ? "1 devolución llegó a tu agencia" : `${n} devoluciones llegaron a tu agencia`);
+export const guiaDe = (c: Pick<Cambio, "devolucion">) => [c.devolucion?.guia && `Guía ${c.devolucion.guia}`, c.devolucion?.codigo && `Código ${c.devolucion.codigo}`].filter(Boolean).join(" · ");
+/** Lo que alguien tiene que mirar de lo que informa Shalom; vacío si todo va bien. */
+export function alertaShalom(c: Pick<Cambio, "devolucion" | "etapa">): string {
+  const d = c.devolucion;
+  if (!d || !c.etapa || !["espera", "transito", "agencia"].includes(c.etapa)) return "";
+  if (d.recogidaSinRecibir) return "Recogida en Shalom, falta recibir en almacén.";
+  return d.otraOficina ? `Va a otra agencia: ${d.oficina}.` : "";
+}
+/** Los datos con los que el cliente llena la guía; el primer problema, o vacío. */
+export function faltaDatos(d: DatosDevolucion): string {
+  if (!d.agencia.trim()) return "Elige tu agencia Shalom.";
+  if (!d.nombre.trim()) return "Escribe el nombre de quien recoge.";
+  if (!/^[A-Za-z0-9]{8,15}$/.test(d.documento.trim())) return "El documento tiene de 8 a 15 letras o números.";
+  return /^\+?[\d ]{6,19}$/.test(d.telefono.trim()) ? "" : "Escribe un teléfono válido.";
 }
 
 /** Columnas «Tipo» y «Pedido de origen» del Excel; vacío si la empresa no tiene v2.3 (los pedidos llegan sin `cambios`). */
@@ -166,6 +213,8 @@ export interface CambioForm {
   aFavor: "devolver" | "saldo" | "";
   reglaPrecio: ReglaPrecio;
   momentoPago: MomentoPago;
+  /** Solo si el cliente manda lo suyo por Shalom. */
+  devolucion?: DatosDevolucion;
 }
 export const lineaVacia = (libres: number): LineaForm => ({ quePaso: "", solucion: "", cantidad: libres, ubicacion: "", llego: null, nuevo: null });
 export const FORM_VACIO: CambioForm = { lineas: {}, causa: "", motivo: "", costo: "", paga: "", nota: "", medio: "", aFavor: "", reglaPrecio: "respeta", momentoPago: "al_recibir" };
@@ -205,6 +254,12 @@ export function movimientos(f: CambioForm, items: ItemPedidoCambio[]) {
 export const puedeDevolverDinero = (f: Pick<CambioForm, "lineas">, items: ItemPedidoCambio[]) =>
   items.some((i) => { const l = f.lineas[i.id]; return !!l?.quePaso && ["cancelar", "devolver"].includes(l.solucion); });
 
+export const recortar = (d: DatosDevolucion): DatosDevolucion => ({ agencia: d.agencia.trim(), nombre: d.nombre.trim(), documento: d.documento.trim(), telefono: d.telefono.trim() });
+/** Por Shalom lo que faltó sale enseguida y lo que se cambia espera la devolución: van en casos aparte. */
+export const mezclaShalom = (f: CambioForm, items: ItemPedidoCambio[]) => {
+  const m = marcadas(f, items);
+  return m.some(({ l }) => l.solucion === "enviar") && m.some(({ l }) => conRecojo(l.solucion as Solucion));
+};
 /** Lo que se manda a ms-ventas; `costo` ya leído. Lo que no corresponde al caso no se manda. */
 export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, dinero: { aFavor: number; cobrar: number }): BorradorCambio {
   const envio = conEnvio(f, items);
@@ -225,6 +280,7 @@ export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
     ...(dinero.aFavor > 0 && f.aFavor ? { aFavor: f.aFavor } : {}),
     ...(nuevoCuestaMas(f, items) ? { reglaPrecio: f.reglaPrecio } : {}),
     ...(dinero.cobrar > 0 ? { momentoPago: f.momentoPago } : {}),
+    ...(f.devolucion && marcadas(f, items).some(({ l }) => conRecojo(l.solucion as Solucion)) ? { devolucion: recortar(f.devolucion) } : {}),
   };
 }
 
@@ -246,6 +302,7 @@ export function faltaCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
     if (f.paga && f.paga !== f.causa && !f.nota.trim()) return "Explica por qué se acordó así el envío.";
     if (!f.medio) return "Indica por dónde aceptó el cliente.";
   }
+  if (f.devolucion && m.some(({ l }) => conRecojo(l.solucion as Solucion)) && faltaDatos(f.devolucion)) return faltaDatos(f.devolucion);
   if (!calculo) return "Calculando...";
   if (calculo.aFavor > 0 && !f.aFavor) return "Elige qué se hace con el dinero a favor del cliente.";
   return "";
@@ -253,6 +310,7 @@ export function faltaCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
 
 /* ---------- Mensaje al cliente ---------- */
 
+const primerNombre = (cliente: string | null) => { const n = cliente?.trim().split(/\s+/)[0]; return n ? ` ${n}` : ""; };
 const listar = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`);
 export interface DatosMensaje {
   cliente: string | null;
@@ -267,17 +325,31 @@ export interface DatosMensaje {
   cobrar: number;
   aFavor: number;
   destinoAFavor: "devolver" | "saldo" | null;
+  /** El cliente manda lo suyo por Shalom a estos datos. */
+  devolucion?: DatosDevolucion | null;
+  /** Se rechazó en la agencia: quién paga el retorno. */
+  retornoPaga?: ParteCambio | null;
 }
 export function mensajeCliente(d: DatosMensaje): string {
-  const nombre = d.cliente?.trim().split(/\s+/)[0];
-  const partes = [`Hola${nombre ? ` ${nombre}` : ""}, sobre tu pedido ${d.orderNumber}:`];
-  if (d.sinCambio) return `${partes[0]} el producto no pasó la revisión, por eso no se hizo el cambio y te quedas con el que tienes.`;
-  if (d.entrega.length) partes.push(`Te enviaremos ${listar(d.entrega)}.`);
-  if (d.recoge.length)
+  const partes = [`Hola${primerNombre(d.cliente)}, sobre tu pedido ${d.orderNumber}:`];
+  if (d.sinCambio || d.retornoPaga) partes.push("el producto no pasó la revisión, por eso no se hizo el cambio y te quedas con el que tienes.");
+  if (d.retornoPaga) partes.push(`Pedimos a Shalom que te lo retorne. El retorno lo paga ${d.retornoPaga === "cliente" ? "el cliente" : "la tienda"}, como acordamos.`);
+  if (partes.length > 1) return partes.join(" ");
+  const porShalom = d.recoge.length > 0 ? d.devolucion : null;
+  const clientePaga = d.pagaEnvio === "cliente";
+  if (porShalom) partes.push(
+    `Envíanos ${listar(d.recoge)} por Shalom ${clientePaga ? "con el envío pagado" : "con el envío por pagar"}, a estos datos: agencia ${agenciaParaCliente(porShalom.agencia)}, a nombre de ${porShalom.nombre}, ${porShalom.documento.length === 11 ? "RUC" : "DNI"} ${porShalom.documento}, teléfono ${porShalom.telefono}.`,
+    "Debe estar tal como lo recibiste, sin uso, con etiqueta y empaque; si no, no hay cambio ni devolución.",
+    "Cuando lo dejes en la agencia, envíanos la foto de la guía, el número de guía, el código y la clave de recojo.",
+    d.entrega.length ? `Cuando lo recojamos y revisemos, sale tu cambio: ${listar(d.entrega)}.` : "Cuando lo recojamos y revisemos, terminamos tu devolución.",
+  );
+  else if (d.entrega.length) partes.push(`Te enviaremos ${listar(d.entrega)}.`);
+  if (d.recoge.length && !porShalom)
     partes.push(`El repartidor recogerá ${listar(d.recoge)}. Debe estar tal como lo recibiste, sin uso, con etiqueta y empaque. Si no pasa la revisión, no hay cambio ni devolución.`);
   if (d.entrega.length || d.recoge.length) {
     partes.push(
-      d.pagaEnvio !== "cliente" || !d.costoEnvio ? "El envío lo asumimos nosotros."
+      porShalom && clientePaga ? "El envío de ida y vuelta va por tu cuenta, como acordamos."
+      : !clientePaga || !d.costoEnvio ? "El envío lo asumimos nosotros."
       : d.enAgencia ? "El envío va por tu cuenta, como acordamos."
       : `El envío de ${soles(d.costoEnvio)} va por tu cuenta, como acordamos.`,
     );
