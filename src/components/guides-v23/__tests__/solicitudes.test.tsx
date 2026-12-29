@@ -125,9 +125,20 @@ it("destino en Shalom: «mantuvo los mismos» no pide la clave, y otra agencia s
   await elegirAgencia(/AREQUIPA CERCADO/);
   await userEvent.click(screen.getByRole("button", { name: "Guardar y confirmar el cambio" }));
   await waitFor(() => expect(api.resolverSolicitud).toHaveBeenCalledWith("x1", {
-    accion: "reenviado", tracking: "96118320", codigo: "K7RT",
+    accion: "reenviado", tracking: "96118320", codigo: "K7RT", mismos: true,
     destino: { department: "Arequipa", province: "Arequipa", district: "Arequipa", agency: "Shalom — AREQUIPA / AREQUIPA / AREQUIPA / AREQUIPA CERCADO", agencyId: "22", courier: "shalom" },
   }));
+});
+
+it("un retorno marcado por error se cambia por un reenvío, y lo guardado se puede borrar", async () => {
+  conItems([{ ...deDestino(), estado: "retorno", acciones: ["recibido", "dejar", "reenviado", "guardar", "no_procede"], avance: { metodo: "retorna", tracking: "97", tieneClave: false } }]);
+  api.resolverSolicitud.mockResolvedValue({});
+  mostrar(<SolicitudesTab />);
+  await userEvent.click(await resolverBtn());
+  await userEvent.selectOptions(await screen.findByLabelText(/Cómo se corrige/), "reenvia");
+  await userEvent.clear(screen.getByLabelText("Nro tracking"));
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.resolverSolicitud).toHaveBeenCalledWith("x1", expect.objectContaining({ accion: "guardar", metodo: "reenvia", tracking: "", codigo: "" })));
 });
 
 it("destino: «lo recoge ahí» no pide datos nuevos; sin hacerse, guarda cómo se corrige", async () => {

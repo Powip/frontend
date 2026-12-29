@@ -56,6 +56,8 @@ export interface Solicitud {
   /** Lo que el administrador fue guardando sin cerrar. */
   avance?: { metodo?: MetodoDestino; tracking?: string; codigo?: string; tieneClave: boolean } | null;
   cambio?: { antes: EnvioSolicitud; ahora: EnvioSolicitud } | null;
+  /** Se marcó por error y volvió a la cola. */
+  reabierta?: boolean;
   creadoNombre: string | null;
   resueltoNombre: string | null;
   createdAt: string;
@@ -127,6 +129,8 @@ export interface ResolverSolicitud {
   destino?: DestinoSolicitud;
   tracking?: string;
   codigo?: string;
+  /** Shalom lo reenvió con la misma guía, código y clave. */
+  mismos?: boolean;
 }
 
 const PEDIDOS = `${API.ventas}/order-header`;

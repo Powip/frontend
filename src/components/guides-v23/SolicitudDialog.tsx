@@ -139,7 +139,8 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
   const [motivo, setMotivo] = useState("");
   const [recibir, setRecibir] = useState(false);
   const pedida = s.datos.destino;
-  const errada = s.datos.antes?.agencyId;
+  // Reabierta, se puede volver a la agencia de antes.
+  const errada = s.reabierta ? null : s.datos.antes?.agencyId;
   const [otra, setOtra] = useState(deShalom && !pedida?.agencyId);
   const [zona, setZona] = useState(() => quotationLocation(pedida));
   const [agencia, setAgencia] = useState<AgenciaElegida>(SIN_AGENCIA);
@@ -155,12 +156,13 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
     : !hecho ? (clave && revisarClaveNueva(clave)) || ""
     : !accion ? "El pedido ya no está en ese punto."
     : s.tipo === "clave" ? (claveGuardada && !clave ? "" : revisarClaveNueva(clave))
-    : !conGuiaNueva ? ""
+    : !conGuiaNueva || mismos ? ""
     : !trackingValido(tracking) ? "Falta el Nro tracking nuevo (8 dígitos o más)."
     : !codigoValido(codigo) ? "Falta el código nuevo (4 letras o números)."
-    : mismos || (claveGuardada && !clave) ? "" : revisarClaveNueva(clave);
+    : claveGuardada && !clave ? "" : revisarClaveNueva(clave);
 
-  const envio = conGuiaNueva ? { ...(tracking ? { tracking } : {}), ...(codigo ? { codigo } : {}) } : {};
+  // Con «Todavía no» también se manda vacío: así se puede borrar lo guardado.
+  const envio = conGuiaNueva ? { ...(tracking || !hecho ? { tracking } : {}), ...(codigo || !hecho ? { codigo } : {}), ...(mismos ? { mismos } : {}) } : {};
   const comunes: Omit<ResolverSolicitud, "accion"> = {
     ...(s.tipo === "destino" && monto != null && metodo !== "recoge" && eligeMetodo ? { costo: monto } : {}),
     ...(destino && metodo !== "recoge" ? { destino } : {}),
@@ -237,8 +239,8 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
             <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
               <div className="space-y-1">
                 <Label htmlFor="res-metodo">Cómo se corrige{deShalom ? " en Shalom" : ""}</Label>
-                <select id="res-metodo" value={metodo} disabled={s.estado === "retorno"} onChange={(e) => setMetodo(e.target.value as MetodoDestino)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60">
+                <select id="res-metodo" value={metodo} onChange={(e) => setMetodo(e.target.value as MetodoDestino)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
                   {(Object.keys(METODOS) as MetodoDestino[]).map((m) => <option key={m} value={m}>{METODOS[m]}</option>)}
                 </select>
               </div>
@@ -267,7 +269,7 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
           <p className={info}>
             {metodo === "retorna" && eligeMetodo ? "Márcalo como hecho cuando recibas el paquete. El pedido vuelve a prepararse con el destino correcto y saca guía y clave nuevas al registrarlo."
               : metodo === "recoge" && eligeMetodo ? "No cambia tracking, código ni clave."
-              : puede(s, "corregir") && s.conGuia ? "Todavía no ingresó a la agencia. Al marcarlo como hecho se guarda el destino nuevo. Después anula el registro y hazlo otra vez desde la guía, sin costo."
+              : puede(s, "corregir") && s.conGuia && courierDeAgencias(s.courier) === "shalom" ? "Todavía no ingresó a la agencia. Al marcarlo como hecho se guarda el destino nuevo. Después anula el registro y hazlo otra vez desde la guía, sin costo."
               : `Al marcarlo como hecho, el pedido queda con destino ${lugar(destino ?? pedida)}.`}
           </p>
         </>
@@ -372,7 +374,7 @@ function Cerrada({ s, administra, clave, setClave }: { s: Solicitud; administra:
           {(cambio!.antes.tieneClave || cambio!.ahora.tieneClave) && !claves && (
             <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
               <Button size="sm" variant="outline" disabled={abriendo} onClick={() => void verClaves()}>Ver claves</Button>
-              Queda registrado quién las abrió.
+              Si no eres el dueño, queda registrado que las abriste.
             </div>
           )}
         </div>
