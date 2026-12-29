@@ -1589,6 +1589,31 @@ describe('precarga de la agencia guardada en el pedido', () => {
     expect(agencySearchTerms().filter((term) => term === 'Agencia Fantasma')).toHaveLength(1);
   });
 
+  it('si por el nombre no aparece, vuelve a las agencias del distrito', async () => {
+    (axios.get as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve({ data: { success: true, data: /Fantasma$/.test(String(url)) ? [] : [MOCK_AGENCY, MOCK_AGENCY_SURCO] } }),
+    );
+
+    await renderModal({ orders: [withSavedAgency('Shalom — Agencia Fantasma')] });
+
+    await waitFor(() => expect(agencySearchTerms()).toContain('Agencia Fantasma'));
+    await waitFor(() => expect(screen.getAllByPlaceholderText('Buscar distrito / provincia').some((i) => (i as HTMLInputElement).value === MOCK_ORDER.customer.district)).toBe(true));
+  });
+
+  it('con «SHALOM» a secas no busca esa palabra y sugiere la agencia escrita en la dirección', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
+    const user = userEvent.setup();
+
+    await renderModal({
+      orders: [withSavedAgency('SHALOM', undefined, { customer: { ...MOCK_ORDER.customer, address: 'SURCO SHALOM' } })],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Usar Agencia Surco en ORD-001' }));
+    expect(selectsWithValue('SURCO')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Usar / })).not.toBeInTheDocument();
+    expect(agencySearchTerms()).not.toContain('SHALOM');
+  });
+
   it('un pedido a domicilio (sin agencia guardada) no preselecciona nada', async () => {
     (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
 
@@ -2250,6 +2275,25 @@ describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
     expect(packageSelect().value).toBe('PAQUETE M');
     // Solo la agencia de origen (no la había tocado) viene de la ficha.
     await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(1));
+  });
+
+  it.each([
+    ['PAQUETE XS', 15, 20, 12],
+    ['PAQUETE M', 24, 30, 20],
+    ['PAQUETE L', 30, 42, 23],
+  ])('el tamaño elegido (%s) viaja en el envío con sus medidas', async (content, height, width, length) => {
+    getCourierCard.mockResolvedValue(shalomCard({}));
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const user = userEvent.setup();
+    await renderWithCard();
+    await fillValidForm(user);
+    await user.selectOptions(packageSelect(), content);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+    await waitFor(() => {
+      const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect(sendCall?.[1].packageDetails[MOCK_ORDER.id]).toMatchObject({ content, height, width, length });
+    });
   });
 
   it('la declaración de la ficha viaja en el envío', async () => {

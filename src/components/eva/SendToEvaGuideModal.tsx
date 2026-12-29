@@ -138,6 +138,7 @@ export interface EvaGuideOrderItem {
     grandTotal: number;
     totalPaid?: number;
     pendingAmount?: number;
+    saldoVinculado?: number;
   };
   payments?: Array<{
     id?: string;
@@ -228,7 +229,8 @@ function computeOrderAmounts(order: EvaGuideOrderItem): {
       ?.filter((p) => p.status === "PAID")
       .reduce((sum, p) => sum + Number(p.amount), 0) ?? 0;
   // Redondeo a centavos: pagos en cuotas dejan residuos (12.30 - 12.10 - 0.20 ≠ 0).
-  const pending = Math.max(roundToCents(total - paid), 0);
+  // Sin lo que cobra su pedido vinculado (FEAT-44).
+  const pending = Math.max(roundToCents(total - Number(order.totals?.saldoVinculado ?? 0) - paid), 0);
   return { total, paid, pending };
 }
 

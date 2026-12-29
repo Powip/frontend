@@ -49,6 +49,7 @@ import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint
 import { buildWhatsAppUrl } from "@/utils/whatsapp/build-whatsapp-url";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { ShalomAgencyOption } from "@/services/shalomService";
+import { isGenericShalomAgency, suggestAgencyFromAddress } from "@/components/shalom/shalomAgencyLocation";
 import { ShalomAgencySelector as AgencySelector } from "@/components/shalom/ShalomAgencySelector";
 import {
   useShalomAgencySearch,
@@ -227,12 +228,15 @@ interface SavedAgency {
   agencyId?: string;
   /** true cuando ya se buscó por el nombre de la agencia (último intento). */
   triedName: boolean;
+  /** Distrito del cliente: si por el nombre no aparece, se vuelve a esta búsqueda. */
+  place?: string;
 }
 
 const savedAgencyOfOrder = (order: any): SavedAgency | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
   if (order?.delivery?.type !== "AGENCY" || !order.delivery.agency) return null;
   const name = String(order.delivery.agency).replace(/^\s*Shalom\s*[—-]\s*/i, "").trim();
-  if (!name) return null;
+  // «SHALOM» a secas no es una agencia: buscarla taparía las del distrito.
+  if (!name || (!order.delivery.agencyId && isGenericShalomAgency(name))) return null;
   const agencyId = order.delivery.agencyId ? String(order.delivery.agencyId) : undefined;
   return { name, agencyId, triedName: false };
 };
@@ -423,7 +427,9 @@ export default function SendToShalomModal({
         const saved = pending ? findSavedAgency(agencies, pending) : undefined;
         if (saved) setSaleAgencies((prev) => ({ ...prev, [type]: saved.api_name }));
         let retryByName = "";
+        let backToPlace = "";
         if (pending) {
+          if (!saved && pending.triedName && pending.place) backToPlace = pending.place;
           if (saved || pending.triedName || pending.name.length < AGENCY_SEARCH_MIN_CHARS) {
             delete pendingSavedAgencyRef.current[type];
           } else {
@@ -440,10 +446,10 @@ export default function SendToShalomModal({
             ...(saved && !prev[type]?.destinationAgencyId
               ? { destinationAgencyId: saved.api_name }
               : {}),
-            ...(retryByName ? { destinationSearch: retryByName } : {}),
+            ...(retryByName || backToPlace ? { destinationSearch: retryByName || backToPlace } : {}),
           },
         }));
-        if (retryByName) void fetchAgencies(retryByName, type);
+        if (retryByName || backToPlace) void fetchAgencies(retryByName || backToPlace, type);
       }
     },
   });
@@ -513,6 +519,7 @@ export default function SendToShalomModal({
         pendingSavedAgencyRef.current[order.id] = {
           ...savedAgency,
           triedName: !customerPlace,
+          place: customerPlace || undefined,
         };
       }
       initialData[order.id] = {
@@ -1806,6 +1813,13 @@ export default function SendToShalomModal({
 
                     {listedOrders.map((order) => {
                       const data = shipmentsData[order.id] || {};
+                      const suggestedAgency = data.destinationAgencyId
+                        ? null
+                        : suggestAgencyFromAddress(
+                            data.destinationAgencies || [],
+                            order.customer?.address || order.address,
+                            order.customer?.province,
+                          );
                       const details = data.packageDetails || {};
                       const checked = !guiasV23 || !uncheckedIds.has(order.id);
                       const checkbox = guiasV23 && (
@@ -2050,6 +2064,25 @@ export default function SendToShalomModal({
                                     isLoadingAgencies={data.loadingAgencies}
                                     error={!data.destinationAgencyId}
                                   />
+                                  {suggestedAgency && (
+                                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                      <span>
+                                        Según la dirección: <b>{suggestedAgency.nombre_agencia}</b>
+                                      </span>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 text-xs"
+                                        aria-label={`Usar ${suggestedAgency.nombre_agencia} en ${order.orderNumber}`}
+                                        onClick={() =>
+                                          updateShipmentField(order.id, "destinationAgencyId", suggestedAgency.api_name)
+                                        }
+                                      >
+                                        Usar esta
+                                      </Button>
+                                    </div>
+                                  )}
                                 </div>
 
                                 <div className="space-y-1.5">
@@ -2064,7 +2097,7 @@ export default function SendToShalomModal({
                                   <div className="grid grid-cols-2 gap-4 pt-1">
                                     <div className="space-y-1.5">
                                       <Label className="text-[9px] font-bold text-slate-400 dark:text-slate-500">
-                                        MERCADERÍA (TIPO DE CARGA)
+                                        TAMAÑO DEL PAQUETE
                                       </Label>
                                       <Select
                                         value={data.content}

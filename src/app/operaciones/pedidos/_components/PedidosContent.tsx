@@ -1,4 +1,6 @@
 "use client";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { canPrepareDeferredManualOrder, salesPhysicalOperationBlockReason, salesStatusBlockReason } from "@/utils/commercialOrders";
 
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
@@ -125,6 +127,7 @@ export function PedidosContent() {
     minAgeDays: activeTab === "preparados" || activeTab === "camino" || activeTab === "despachados" ? state.minAgeDays : undefined,
     // «En agencia» y «Retornos Shalom» valen en En camino y Despachados; los filtros de tracking solo en Despachados.
     quick: activeTab === "despachados" || (activeTab === "camino" && (state.quick === "en-agencia" || state.quick === "retornos-shalom")) ? state.quick : undefined,
+    tipo: state.tipo,
     page: state.page,
     limit: pageSize,
     filters: state.filters,
@@ -167,6 +170,8 @@ export function PedidosContent() {
   const [isReassigning, setIsReassigning] = useState(false);
   const [llamadaSale, setLlamadaSale] = useState<Sale | null>(null);
   const llamadasOpsActiva = useLlamadasOpsActiva();
+  const v23 = useGuiasV23();
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget>(null);
 
   useEffect(() => {
@@ -853,6 +858,7 @@ export function PedidosContent() {
     onAgencySaved: () => { void fetchOrders(); void invalidateBusinessData(); },
     loadSalesByIds,
     onCourierReturn: handleCourierReturn,
+    ...(v23 ? { onCambio: (orderId: string, cambioId?: string) => setCambio({ orderId, cambioId }) } : {}),
     companyId: auth?.company?.id,
   };
 
@@ -1015,6 +1021,8 @@ export function PedidosContent() {
         />
 
         {llamadaSale && <PedirLlamadaDialog pedido={llamadaSale} onClose={() => setLlamadaSale(null)} />}
+
+        {cambio && <CambioDialog {...cambio} onClose={() => setCambio(null)} onGuardada={() => { void fetchOrders(); }} />}
 
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
       </div>

@@ -1,3 +1,5 @@
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { columnasCambio } from "@/components/guides-v23/cambios";
 import {
   parseWhatsAppLastNotice,
   type WhatsAppLastNotice,
@@ -36,6 +38,9 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   stockState?: string | null;
   customerId: string;
   orderNumber: string;
+  /** FEAT-44: faltantes y cambios; sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
+  parentOrderNumber?: string | null;
   externalOrderNumber?: string | null;
   clientName: string;
   phoneNumber: string;
@@ -161,6 +166,8 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     stockState: order.stockState ?? null,
     customerId: order.customer?.id,
     orderNumber: order.orderNumber,
+    cambios: order.cambios,
+    parentOrderNumber: order.parentOrderNumber ?? null,
     externalOrderNumber: order.externalOrderNumber ?? null,
     clientName: order.customer?.fullName ?? "—",
     phoneNumber: order.customer?.phoneNumber ?? "",
@@ -283,6 +290,7 @@ export function formatScheduledDispatchDate(callbackAt?: string | null): string 
 export function buildPedidosExportRows(sales: Sale[], productFilter?: string): SaleExportData[] {
   return sales.map((s) => ({
     orderNumber: s.orderNumber,
+    ...columnasCambio(s),
     externalOrderNumber: s.externalOrderNumber,
     storeId: s.storeId,
     storeName: s.storeName,
@@ -456,6 +464,8 @@ export interface PedidosActions {
   onAgencySaved?: () => void;
   /** FEAT-24 H2-F: el courier devolvió el pedido (queda por recibir en Inventario › Recepciones). */
   onCourierReturn: (sale: Sale) => void;
+  /** FEAT-44: registrar un faltante o cambio, o ver el caso `cambioId`. Sin la acción (sin v2.3) no aparece. */
+  onCambio?: (orderId: string, cambioId?: string) => void;
   /** Pide al servidor pedidos concretos de Preparados (máx. 100 por llamada): restaurar la selección y acciones por guía. */
   loadSalesByIds: (ids: string[]) => Promise<Sale[]>;
   companyId?: string;

@@ -2479,6 +2479,13 @@ function RegistrarVentaContent() {
     setOrderDetails((prev) => ({ ...prev, deliveryType: type }));
   };
 
+  // «A domicilio» con una agencia de Shalom escrita como dirección: se ofrece pasar a «Recojo en agencia».
+  const chosenAddress = ((secondChosen && secondAddress?.address) || clientForm.address).trim();
+  const agencyAsAddress =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO &&
+    deliveryChoices.includes(DeliveryType.PUNTO_EXTERNO) &&
+    /\bshalom\b/i.test(chosenAddress);
+
   // Venta nueva: si la tienda o el canal no habilitan el courier elegido, se saca (con la agencia) y se avisa; si el
   // courier ya no da el tipo de entrega elegido (llegó su ficha), pasa al suyo.
   useEffect(() => {
@@ -4247,6 +4254,24 @@ function RegistrarVentaContent() {
                           Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[orderDetails.deliveryType]}</span>
                         </p>
                       ) : null}
+                      {agencyAsAddress && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                          <span>La dirección parece una agencia de Shalom. Si el cliente la recoge ahí, elige la agencia de la lista.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                              handleDeliveryTypeChoice(DeliveryType.PUNTO_EXTERNO);
+                              if (chosenIsOther) setOrderDeliveryAgency(chosenAddress.slice(0, 150));
+                            }}
+                          >
+                            Pasar a «Recojo en agencia»
+                          </Button>
+                        </div>
+                      )}
                       {legacyAgencyNote && orderDetails.deliveryType === DeliveryType.DOMICILIO && (
                         <p className="text-xs text-muted-foreground">Pedido anterior a la entrega por agencia: se mantiene a domicilio.</p>
                       )}
@@ -4269,6 +4294,33 @@ function RegistrarVentaContent() {
                             setShalomAgencyApiName("");
                           }}
                         />
+                        {/* «Otros» con Shalom escrito a mano: se ofrece la lista para que la guía salga con su agencia. */}
+                        {/shalom/i.test(orderDeliveryAgency) && !shalomCatalogDown && (
+                          <div className="space-y-1 pt-2">
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              ¿Va por Shalom? Elige la agencia de la lista: así la guía ya sale con ella. Si Shalom no aparece en
+                              «Método de envío», habilítalo en Envíos por canal para esta tienda.
+                            </p>
+                            <ShalomAgencyField
+                              label="Agencia de Shalom (destino)"
+                              selectedAgency={shalomAgencyApiName}
+                              onSelect={handleShalomAgencySelect}
+                              onClear={() => {
+                                setShalomAgencyApiName("");
+                                setShalomAgencyId("");
+                                setOrderDeliveryAgency("SHALOM");
+                              }}
+                              onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                              location={{
+                                department: destination.department,
+                                province: destination.province,
+                                district: destination.district,
+                              }}
+                              disabled={isSubmitting}
+                              required={false}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (

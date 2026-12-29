@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { saveAs } from "file-saver";
 import {
   OrderResponseDto,
@@ -279,7 +280,7 @@ function buildRowsForOrder(
     0,
   );
   const total = Number(order.grandTotal) || 0;
-  const pendingPayment = Math.max(0, total - advancePayment);
+  const pendingPayment = guideOrderBalance(order).pending;
   const paymentMethod =
     order.payments && order.payments.length > 0
       ? order.payments[0].paymentMethod

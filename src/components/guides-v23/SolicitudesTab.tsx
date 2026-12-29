@@ -1,39 +1,34 @@
 "use client";
 
 import { lazy, Suspense, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { dateTimeLabel, soles } from "@/components/liquidaciones-courier/liquidationFormat";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
-import { SOLICITUDES_KEY, useSolicitudes, useSolicitudesResumen } from "@/hooks/useGuiasT4";
-import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
-import { apiErrorMessage } from "@/lib/orderStock";
-import { getSolicitudCaptura, resolverSolicitud, type Solicitud, type TipoSolicitud } from "@/services/solicitudesService";
+import { useSolicitudes, useSolicitudesResumen } from "@/hooks/useGuiasT4";
+import { useCambios } from "@/hooks/useCambios";
+import type { Cambio } from "@/services/cambiosService";
+import { cn } from "@/lib/utils";
+import type { Solicitud, TipoSolicitud } from "@/services/solicitudesService";
 import { NuevaSolicitudDialog } from "./NuevaSolicitudDialog";
 import { Chip, Indicadores, Pildora } from "./piezas";
+import { CambioDialog } from "./CambioDialog";
+import { cambioAbierto, seEntrega, TIPO_CAMBIO, tonoCambio } from "./cambios";
 import { DestinoVista } from "./DestinoVista";
-import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
-import { abierta, claveValida, ESTADOS, lugar, puede, resumenSolicitud, TIPOS, TIPOS_ORDEN } from "./solicitudes";
+import { abrirCaptura, SolicitudDialog } from "./SolicitudDialog";
+import { abierta, ESTADOS, resumenSolicitud, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
-type Resolver = (s: Solicitud, cuerpo: Parameters<typeof resolverSolicitud>[1]) => Promise<boolean>;
 
 export function SolicitudesTab() {
-  const queryClient = useQueryClient();
-  const invalidarPedidos = useInvalidateBusinessData();
   const { data, isError, refetch } = useSolicitudes();
   const { data: resumen } = useSolicitudesResumen();
-  const [tipo, setTipo] = useState<TipoSolicitud | "">("");
+  const [tipo, setTipo] = useState<TipoSolicitud | "cambio" | "">("");
   const [nueva, setNueva] = useState(false);
   const [ver, setVer] = useState<string | null>(null);
-  const [guardando, setGuardando] = useState<string | null>(null);
-  const [rechazar, setRechazar] = useState<Solicitud | null>(null);
-  const [motivo, setMotivo] = useState("");
+  const { data: cambios, isError: errorCambios, refetch: releerCambios } = useCambios();
+  const [caso, setCaso] = useState<{ orderId: string; cambioId: string } | null>(null);
+  const [hechas, setHechas] = useState(false);
+  const [detalle, setDetalle] = useState<Solicitud | null>(null);
 
   if (isError && !data)
     return (
@@ -44,25 +39,23 @@ export function SolicitudesTab() {
     );
   if (!data?.items) return <PowipPulseLoader label="Cargando solicitudes..." />;
 
-  const resolver: Resolver = async (s, cuerpo) => {
-    if (guardando) return false;
-    setGuardando(s.id);
-    try {
-      await resolverSolicitud(s.id, cuerpo);
-      toast.success("Listo. Ventas ya lo ve en el pedido y en la campana.");
-      return true;
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "No se pudo guardar. Intenta de nuevo."));
-      return false;
-    } finally {
-      setGuardando(null);
-      void queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
-      void queryClient.invalidateQueries({ queryKey: ["courier-liquidations"] });
-      void invalidarPedidos();
-    }
-  };
-  const visibles = data.items.filter((s) => !tipo || s.tipo === tipo);
-  const abiertas = data.items.filter(abierta);
+  const cola = data.items.filter(abierta);
+  const cerradas = data.items.filter((s) => !abierta(s));
+  const lista = hechas ? cerradas : cola;
+  const casos = (cambios?.items ?? []).filter((c) => c.estado !== "anulado");
+  const casosDe = (cerrados: boolean) => casos.filter((c) => cambioAbierto(c) !== cerrados);
+  const listaCasos = casosDe(hechas);
+  // Las dos listas juntas: por hacer, primero lo que más espera; hechas, primero lo último que se cerró.
+  const visibles = [
+    ...(tipo === "cambio" ? [] : lista.filter((s) => !tipo || s.tipo === tipo).map((s) => ({ fecha: hechas ? (s.resueltoEn ?? s.createdAt) : s.createdAt, s, c: undefined }))),
+    ...(tipo && tipo !== "cambio" ? [] : listaCasos.map((c) => ({ fecha: hechas ? (c.cerradoEn ?? c.creadoEn) : c.creadoEn, s: undefined, c }))),
+  ].sort((a, b) => (Date.parse(a.fecha) - Date.parse(b.fecha)) * (hechas ? -1 : 1));
+  const inicioMes = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }).slice(0, 7);
+  const costoCambios = casos
+    .filter((c) => c.pagaEnvio === "negocio" && new Date(c.creadoEn).toLocaleDateString("en-CA", { timeZone: "America/Lima" }).startsWith(inicioMes))
+    .reduce((n, c) => n + c.costoEnvio, 0);
+  // Lo que espera a alguien del negocio; lo demás está en manos del courier.
+  const casosPorRevisar = casosDe(false).filter((c) => c.estadoTexto === "No se hizo el cambio" || c.estadoTexto === "Dinero por devolver" || c.aviso).length;
 
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5" aria-label="Solicitudes de cambio">
@@ -75,48 +68,43 @@ export function SolicitudesTab() {
         </div>
         <Button onClick={() => setNueva(true)}>＋ Nueva solicitud</Button>
       </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Chip activo={!tipo} cantidad={abiertas.length} onClick={() => setTipo("")}>Todas</Chip>
-        {TIPOS_ORDEN.map((t) => (
-          <Chip key={t} activo={tipo === t} cantidad={abiertas.filter((s) => s.tipo === t).length} onClick={() => setTipo(t)}>{TIPOS[t].titulo}</Chip>
+      <div className="mt-4 flex gap-1 border-b" role="group" aria-label="Qué solicitudes ver">
+        {([[false, "Solicitudes", cola.length + casosDe(false).length], [true, "Hechas", cerradas.length + casosDe(true).length]] as const).map(([valor, titulo, n]) => (
+          <button key={titulo} type="button" aria-pressed={hechas === valor} onClick={() => setHechas(valor)}
+            className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-semibold", hechas === valor ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            {titulo} ({n})
+          </button>
         ))}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Chip activo={!tipo} cantidad={lista.length + listaCasos.length} onClick={() => setTipo("")}>Todas</Chip>
+        {TIPOS_ORDEN.map((t) => (
+          <Chip key={t} activo={tipo === t} cantidad={lista.filter((s) => s.tipo === t).length} onClick={() => setTipo(t)}>{TIPOS[t].titulo}</Chip>
+        ))}
+        <Chip activo={tipo === "cambio"} cantidad={listaCasos.length} onClick={() => setTipo("cambio")}>📦 Faltante o cambio</Chip>
       </div>
       <Indicadores
         items={[
-          { titulo: "Por revisar", valor: resumen?.porRevisar ?? "—", nota: "los pidió Ventas", rojo: !!resumen?.porRevisar },
-          { titulo: "En proceso", valor: resumen?.enProceso ?? "—", nota: "esperando al courier" },
+          { titulo: "Por revisar", valor: resumen ? resumen.porRevisar + casosPorRevisar : "—", nota: "solicitudes y cambios", rojo: !!resumen && resumen.porRevisar + casosPorRevisar > 0 },
+          { titulo: "En proceso", valor: resumen ? resumen.enProceso + casosDe(false).length - casosPorRevisar : "—", nota: "esperando al courier" },
           { titulo: "Destinos por error nuestro", valor: resumen?.destinosNegocioMes ?? "—", nota: "este mes" },
           // El rol Ventas no ve montos del negocio: ms-ventas los manda en null.
-          ...(resumen && resumen.costoExtraMes === null ? [] : [{ titulo: "Costo extra", valor: resumen ? soles(resumen.costoExtraMes ?? 0) : "—", nota: "lo asumió el negocio" }]),
+          ...(resumen && resumen.costoExtraMes === null ? [] : [{ titulo: "Costo extra", valor: resumen ? soles((resumen.costoExtraMes ?? 0) + costoCambios) : "—", nota: "lo asumió el negocio" }]),
         ]}
       />
       <div className="space-y-3.5">
-        {visibles.map((s) => (
-          <Tarjeta key={s.id} s={s} administra={data.puedeResolver} ocupada={guardando !== null} resolver={resolver}
-            onVer={() => setVer(s.orderId)} onRechazar={() => { setMotivo(""); setRechazar(s); }} />
-        ))}
-        {!visibles.length && <p className="rounded-xl border border-dashed py-9 text-center text-sm text-muted-foreground">No hay solicitudes.</p>}
+        {errorCambios && (
+          <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">No se pudieron cargar los faltantes y cambios.
+            <Button variant="outline" size="sm" onClick={() => void releerCambios()}>Reintentar</Button></p>
+        )}
+        {visibles.map(({ s, c }) => s
+          ? <Tarjeta key={s.id} s={s} administra={data.puedeResolver} onVer={() => setVer(s.orderId)} onDetalle={() => setDetalle(s)} />
+          : <TarjetaCambio key={c.id} c={c} onVer={() => setVer(c.orderId)} onDetalle={() => setCaso({ orderId: c.orderId, cambioId: c.id })} />)}
+        {!visibles.length && <p className="rounded-xl border border-dashed py-9 text-center text-sm text-muted-foreground">{hechas ? "Todavía no hay solicitudes hechas." : "No hay solicitudes."}</p>}
       </div>
 
-      <Dialog open={!!rechazar} onOpenChange={(o) => !o && setRechazar(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>No procede</DialogTitle>
-            <DialogDescription>Ventas verá el motivo y le avisa al cliente.</DialogDescription>
-          </DialogHeader>
-          <Label htmlFor="solicitud-motivo">Motivo</Label>
-          <Textarea id="solicitud-motivo" maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRechazar(null)}>Cancelar</Button>
-            <Button
-              disabled={!motivo.trim() || guardando !== null}
-              onClick={async () => { if (rechazar && (await resolver(rechazar, { accion: "no_procede", respuesta: motivo.trim() }))) setRechazar(null); }}
-            >
-              Guardar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {detalle && <SolicitudDialog id={detalle.id} orderId={detalle.orderId} onClose={() => setDetalle(null)} />}
+      {caso && <CambioDialog {...caso} onClose={() => setCaso(null)} />}
       {nueva && <NuevaSolicitudDialog onClose={() => setNueva(false)} />}
       {ver && (
         <Suspense fallback={null}>
@@ -127,23 +115,36 @@ export function SolicitudesTab() {
   );
 }
 
-function Tarjeta({ s, administra, ocupada, resolver, onVer, onRechazar }: {
-  s: Solicitud; administra: boolean; ocupada: boolean; resolver: Resolver; onVer: () => void; onRechazar: () => void;
-}) {
+function TarjetaCambio({ c, onVer, onDetalle }: { c: Cambio; onVer: () => void; onDetalle: () => void }) {
+  const entrega = seEntrega(c);
+  return (
+    <article className="rounded-xl border px-4 py-4" data-testid={`caso-${c.codigo}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pildora tono="morado">{TIPO_CAMBIO[c.tipo].icono} {TIPO_CAMBIO[c.tipo].nombre}</Pildora>
+        <b>{c.orderNumber}</b>
+        <span className="text-sm text-muted-foreground">{[c.cliente, c.vinculadoCourier].filter(Boolean).join(" · ")}</span>
+        <span className="flex-1" />
+        <Pildora tono={tonoCambio(c)}>{c.estadoTexto}</Pildora>
+        <Button size="sm" variant="outline" onClick={onVer} aria-label={`Ver ${c.orderNumber}`}>Ver</Button>
+      </div>
+      <p className="my-3 text-sm">{entrega.length ? <>Se entrega <b>{entrega.join(", ")}</b> con {c.vinculado ?? c.codigo}</> : "No hay envío. Solo se ajustó el pedido."}</p>
+      {c.aviso && <p className="mb-3 text-sm font-semibold text-destructive">{c.aviso}</p>}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p><b>{c.causa === "negocio" ? "Error nuestro" : "Lo pidió el cliente"}: </b>{c.motivo}{" · "}
+          <span className="text-muted-foreground">Registró: {c.creadoNombre ?? "Ventas"}, {dateTimeLabel(c.creadoEn)}</span></p>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+        <span className="text-muted-foreground">¿Se hizo?</span>
+        <Pildora tono={cambioAbierto(c) ? "rojo" : "verde"}>{cambioAbierto(c) ? "No" : "✓ Sí"}</Pildora>
+        <span className="flex-1" />
+        <Button size="sm" variant="outline" onClick={onDetalle} aria-label={`Ver cambio ${c.codigo}`}>Ver cambio</Button>
+      </div>
+    </article>
+  );
+}
+
+function Tarjeta({ s, administra, onVer, onDetalle }: { s: Solicitud; administra: boolean; onVer: () => void; onDetalle: () => void }) {
   const estado = ESTADOS[s.estado];
-  const verCaptura = async () => {
-    // La pestaña se abre dentro del clic: si se espera la respuesta, el navegador la bloquea.
-    const pestana = window.open("", "_blank");
-    if (pestana) pestana.opener = null;
-    try {
-      const url = await getSolicitudCaptura(s.id);
-      if (pestana) pestana.location.href = url;
-      else toast.error("Permite las ventanas emergentes para ver la captura.");
-    } catch (error) {
-      pestana?.close();
-      toast.error(apiErrorMessage(error, "No se pudo abrir la captura."));
-    }
-  };
   return (
     <article className="rounded-xl border px-4 py-4" data-testid={`solicitud-${s.id}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -164,102 +165,32 @@ function Tarjeta({ s, administra, ocupada, resolver, onVer, onRechazar }: {
       )}
       <p className="text-sm">
         {s.causa && <b>{s.causa === "negocio" ? "Error nuestro" : "El cliente cambió de opinión"}: </b>}
-        {s.motivo}{" "}
+        {s.motivo}{" · "}
         <span className="text-muted-foreground">Pidió: {s.creadoNombre ?? "Ventas"}, {dateTimeLabel(s.createdAt)}</span>
       </p>
-      {s.tieneCaptura && <Button size="sm" variant="link" className="h-auto px-0" onClick={() => void verCaptura()}>Ver captura</Button>}
-      {!abierta(s) ? (
+      {s.tieneCaptura && <Button size="sm" variant="link" className="h-auto px-0" onClick={() => void abrirCaptura(s.id)}>Ver captura</Button>}
+      {!abierta(s) && (
         <p className="mt-2 text-sm text-muted-foreground">
           {s.estado === "rechazada" ? `Motivo: ${s.respuesta ?? "—"}` : s.respuesta}
           {!!s.costoExtra && ` Costo extra: ${soles(s.costoExtra)}, ${s.causa === "cliente" ? "lo paga el cliente" : "lo asumió el negocio"}.`}
+          {s.resueltoNombre && ` · Confirmó ${s.resueltoNombre}, ${dateTimeLabel(s.resueltoEn)}`}
         </p>
-      ) : (
-        <div className="mt-3 border-t pt-3">
-          {administra ? (
-            <Acciones s={s} ocupada={ocupada} resolver={resolver} onRechazar={onRechazar} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {s.estado === "revision" ? "Enviado. Lo resuelve el administrador." : "El administrador ya lo pidió al courier."} Te avisamos en la campana.
-            </p>
-          )}
-        </div>
       )}
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+        <span className="text-muted-foreground">¿Se hizo?</span>
+        <Pildora tono={s.estado === "resuelta" ? "verde" : s.estado === "rechazada" ? "gris" : "rojo"}>
+          {s.estado === "resuelta" ? "✓ Sí" : s.estado === "rechazada" ? "No procede" : "No"}
+        </Pildora>
+        <span className="flex-1" />
+        {abierta(s) && administra ? (
+          <Button size="sm" onClick={onDetalle} aria-label={`Resolver ${s.orderNumber}`}>Resolver</Button>
+        ) : (
+          <>
+            {abierta(s) && <span className="text-muted-foreground">Lo resuelve el administrador.</span>}
+            <Button size="sm" variant="link" className="h-auto px-0" onClick={onDetalle} aria-label={`Ver detalle de ${s.orderNumber}`}>Ver detalle</Button>
+          </>
+        )}
+      </div>
     </article>
   );
-}
-
-function Acciones({ s, ocupada, resolver, onRechazar }: { s: Solicitud; ocupada: boolean; resolver: Resolver; onRechazar: () => void }) {
-  const [clave, setClave] = useState("");
-  const [costo, setCosto] = useState("");
-  const [llegoRetorno, setLlegoRetorno] = useState(false);
-  const courier = s.courier ?? "el courier";
-  const no = puede(s, "no_procede") && <Button size="sm" variant="ghost" disabled={ocupada} onClick={onRechazar}>No procede</Button>;
-  const boton = (accion: Solicitud["acciones"][number], texto: string, principal = true) =>
-    puede(s, accion) && (
-      <Button size="sm" variant={principal ? "default" : "outline"} disabled={ocupada} onClick={() => void resolver(s, { accion })}>{texto}</Button>
-    );
-  const con = (nota: string, botones: React.ReactNode) => (
-    <>
-      <p className="mb-2.5 text-sm">{nota}</p>
-      <div className="flex flex-wrap items-end gap-2">{botones}{no}</div>
-    </>
-  );
-  if (puede(s, "agregado"))
-    return con(`Agrégalo en ${courier} y confirma aquí. Desde ese momento también lo ve Ventas.`, boton("agregado", `Ya lo agregué en ${courier}`));
-  if (puede(s, "clave_cambiada"))
-    return (
-      <>
-        {con(
-          "Cámbiala en Shalom Pro y escríbela aquí. Al guardar, queda lista para enviarla al cliente.",
-          <>
-            <div className="w-44">
-              <Label htmlFor={`clave-${s.id}`} className="text-xs">Clave nueva (4 dígitos)</Label>
-              <Input id={`clave-${s.id}`} inputMode="numeric" autoComplete="off" maxLength={4} value={clave} onChange={(e) => setClave(e.target.value.replace(/\D/g, ""))} />
-            </div>
-            <Button size="sm" disabled={ocupada || !claveValida(clave)} onClick={() => void resolver(s, { accion: "clave_cambiada", clave })}>Guardar clave nueva</Button>
-          </>,
-        )}
-        {clave.length === 4 && !claveValida(clave) && <p className="mt-1.5 text-sm text-destructive">4 dígitos sin secuencias ni repetidos.</p>}
-      </>
-    );
-  if (puede(s, "corregir"))
-    return con(
-      s.conGuia
-        ? "Todavía no ingresó a la agencia. Al corregir se guarda el destino nuevo. Después anula el registro y hazlo otra vez desde la guía, sin costo."
-        : "Todavía no lo tiene el courier. Al corregir se guarda el destino nuevo en el pedido.",
-      boton("corregir", s.conGuia ? "Corregir para registrar de nuevo" : "Corregir destino"),
-    );
-  if (puede(s, "reenvio")) {
-    const monto = /^\d{1,5}([.,]\d{1,2})?$/.test(costo.trim()) ? Number(costo.trim().replace(",", ".")) : null;
-    return con(
-      `Ya está con ${courier}. Pide el cambio en su web o agencia y marca aquí lo que harán.`,
-      <>
-        <div className="w-44">
-          <Label htmlFor={`costo-${s.id}`} className="text-xs">Costo del reenvío (S/)</Label>
-          <Input id={`costo-${s.id}`} inputMode="decimal" autoComplete="off" placeholder="Lo que cobre" value={costo} onChange={(e) => setCosto(e.target.value)} />
-        </div>
-        <Button size="sm" disabled={ocupada || monto === null} onClick={() => void resolver(s, { accion: "reenvio", costo: monto! })}>Pedí el reenvío</Button>
-        {boton("retorno", "Que retorne y sale otra vez", false)}
-        {boton("dejar", "El cliente lo recoge ahí", false)}
-      </>,
-    );
-  }
-  if (puede(s, "llego"))
-    return con(`Reenvío pedido. Cuando llegue a ${lugar(s.datos.destino)}, márcalo aquí.`, boton("llego", "Llegó a la agencia correcta"));
-  if (puede(s, "recibido"))
-    return (
-      <>
-        {con(
-          "Cuando recibas el paquete, elige si vuelve a salir con el destino correcto o si se anula.",
-          <Button size="sm" disabled={ocupada} onClick={() => setLlegoRetorno(true)}>Ya lo recibí</Button>,
-        )}
-        <RetornoRecibidoDialog
-          orderNumber={llegoRetorno ? s.orderNumber : null}
-          onClose={() => setLlegoRetorno(false)}
-          onAnular={() => void resolver(s, { accion: "recibido", reenviar: false })}
-          onReenviar={() => void resolver(s, { accion: "recibido", reenviar: true })}
-        />
-      </>
-    );
-  return con("El pedido ya está cerrado.", null);
 }

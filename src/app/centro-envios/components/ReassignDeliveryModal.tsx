@@ -23,6 +23,7 @@ import {
 import { OrderHeader } from "@/interfaces/IOrder";
 import type { CancellationReason } from "@/components/modals/CancellationModal";
 import { cn } from "@/lib/utils";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 const CANCELLATION_REASONS: { value: CancellationReason; label: string }[] = [
   { value: "CLIENT_REJECTED", label: "Cliente rechazó el pedido" },
@@ -92,13 +93,7 @@ export default function ReassignDeliveryModal({
 
   if (!order) return null;
 
-  const pendingPayment = Math.max(
-    Number(order.grandTotal) -
-      order.payments
-        .filter((p) => p.status === "PAID")
-        .reduce((acc, p) => acc + Number(p.amount || 0), 0),
-    0,
-  );
+  const pendingPayment = guideOrderBalance(order).pending;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>

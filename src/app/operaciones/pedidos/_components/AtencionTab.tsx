@@ -1,4 +1,5 @@
 "use client";
+import { EtiquetasPedido } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
 import { FinancialStatusBadge } from "@/components/shared/FinancialStatusBadge";
@@ -411,6 +412,7 @@ export function AtencionTab({
                   )}
                   <TableCell className="font-medium">
                     {sale.orderNumber}<OrderOriginLabel {...sale} />
+                    <EtiquetasPedido pedido={sale} conProductos onVer={(id) => actions.onCambio?.(sale.id, id)} />
                     <StockStateBadge state={sale.stockState} className="mt-1 flex w-fit" />
                   </TableCell>
                   {showExternalCol && <ExternalOrderNumberCell value={sale.externalOrderNumber} />}

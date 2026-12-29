@@ -54,6 +54,8 @@ export interface OrderReceipt extends PrintableReceiptTracking {
     status: string;
   }[];
   totals: {
+    /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+    saldoVinculado?: number;
     productsTotal: number;
     taxTotal: number;
     shippingTotal: number;

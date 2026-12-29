@@ -8,6 +8,7 @@ import { render, screen, within } from '@testing-library/react';
  */
 // FEAT-43: tiene sus propias pruebas en guides-v23.
 jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
