@@ -10,7 +10,7 @@ import type { Cambio } from "@/services/cambiosService";
 import type { Solicitud } from "@/services/solicitudesService";
 import { cn } from "@/lib/utils";
 import { CambioDialog } from "./CambioDialog";
-import { cambioAbierto, diasTexto, esperaAlNegocio, ETAPAS, listaRecoge, seEntrega } from "./cambios";
+import { alertaShalom, cambioAbierto, diasTexto, esperaAlNegocio, ETAPAS, listaRecoge, seEntrega } from "./cambios";
 import { type AbrirCaso, SiguientePaso } from "./SiguientePaso";
 import { SolicitudDialog } from "./SolicitudDialog";
 import { abierta, TIPOS } from "./solicitudes";
@@ -42,7 +42,7 @@ export function CambiosPorAtender() {
       ...deCaso(c), tono: "verde" as const, que: "Listo para despachar",
       nota: `${seEntrega(c).length ? `Sale ${seEntrega(c).join(", ")}` : `Sale a recoger ${listaRecoge(c)}`}${c.vinculadoCourier ? ` con ${c.vinculadoCourier}` : ""}`,
     })),
-    ...abiertos.filter((c) => !listo(c) && esperaAlNegocio(c)).map((c) => ({ ...deCaso(c), que: c.aviso || c.estadoTexto, nota: debeVolver(c) })),
+    ...abiertos.filter((c) => !listo(c) && (esperaAlNegocio(c) || !!alertaShalom(c))).map((c) => ({ ...deCaso(c), que: c.aviso || alertaShalom(c) || c.estadoTexto, nota: debeVolver(c) })),
     ...porRevisar.map((s) => ({ id: s.id, numero: TIPOS[s.tipo].titulo, pedido: s.orderNumber, cliente: s.cliente, que: "Por revisar", s })),
   ];
   const total = (cambios?.items ?? []).filter(cambioAbierto).length + (solicitudes?.items ?? []).filter(abierta).length;

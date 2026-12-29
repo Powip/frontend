@@ -39,7 +39,7 @@ export function EtiquetasPedido({ pedido, conProductos, onVer, className }: {
             {c.abierto && <span className="text-[11px] text-muted-foreground">{c.situacion}</span>}
             {c.esVinculado && <span className="text-[11px] text-muted-foreground">de {c.origen}</span>}
             {conProductos && c.esVinculado && c.entrega.length > 0 && <span className="text-[11px]">Entrega {c.entrega.join(", ")}</span>}
-            {conProductos && c.esVinculado && !!c.recoge?.length && <span className="text-[11px]">Recoge {c.recoge.join(", ")}</span>}
+            {conProductos && c.esVinculado && !c.porAgencia && !!c.recoge?.length && <span className="text-[11px]">Recoge {c.recoge.join(", ")}</span>}
           </div>
         );
       })}
@@ -54,7 +54,7 @@ export function MarcaVinculado({ cambios }: Pick<PedidoConCambios, "cambios">) {
   return (
     <>
       <span className={cn(base, TIPO_CAMBIO[c.tipo].clase)}>{TIPO_CAMBIO[c.tipo].icono} {TIPO_CAMBIO[c.tipo].nombre.toUpperCase()} de {c.origen}</span>
-      {!!c.recoge?.length && (
+      {!c.porAgencia && !!c.recoge?.length && (
         <span className="text-xs font-normal">{c.entrega.length > 0 && <>Entrega {c.entrega.join(", ")} · </>}Recoge {c.recoge.join(", ")}</span>
       )}
     </>

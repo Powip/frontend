@@ -13,6 +13,17 @@ import { ZonaSelects } from "./ZonaSelects";
 export interface AgenciaElegida { nombre: string; id: string }
 export const SIN_AGENCIA: AgenciaElegida = { nombre: "", id: "" };
 
+export const useAgenciasShalom = () => useQuery({
+  queryKey: ["shalom-agencias"],
+  queryFn: async () => {
+    const lista = await fetchShalomAgencyOptions();
+    if (!lista?.length) throw new Error("Sin agencias");
+    return lista;
+  },
+  retry: 1,
+  staleTime: 60 * 60_000,
+});
+
 /**
  * La agencia de Shalom sale siempre de su lista: nunca se escribe a mano. Se busca por agencia, distrito, provincia o
  * departamento y, al elegirla, la zona se llena sola. Si la lista no carga, se reintenta.
@@ -26,16 +37,7 @@ export function AgenciaShalomCorrecta({ zona, elegida, excluir, onElegir, onZona
   onZona: (zona: QuotationLocation) => void;
 }) {
   const [busca, setBusca] = useState("");
-  const { data, isError, isFetching, refetch } = useQuery({
-    queryKey: ["shalom-agencias"],
-    queryFn: async () => {
-      const lista = await fetchShalomAgencyOptions();
-      if (!lista?.length) throw new Error("Sin agencias");
-      return lista;
-    },
-    retry: 1,
-    staleTime: 60 * 60_000,
-  });
+  const { data, isError, isFetching, refetch } = useAgenciasShalom();
   const opciones = useMemo(() => {
     const lista = (data ?? []).filter((a) => a.id_agencia !== excluir);
     const vistas = buscarAgencias(lista, busca);
