@@ -1,18 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Loader2, X } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { getCompReglas, guardarCompReglas, type ReglasEmpresa } from "@/services/equipoCompService";
+import {
+  getCompReglas,
+  getPedidosPrueba,
+  guardarCompReglas,
+  marcarPedidoPrueba,
+  type ReglasEmpresa,
+} from "@/services/equipoCompService";
 import { errorTexto, Seccion, usePersonasEmpresa, Vacio } from "../EquipoUi";
 import { COMP_KEYS, useCompOpciones } from "./CompColaboradores";
 import { Monto, Nota, NumInput, selectClase } from "./CompUi";
+import { soles } from "./compFormat";
 
 /** Reglas generales de comisiones: aplican a todo el equipo (spec Comisiones v2, sección 9). */
 export function CompReglas({ soloLectura = false }: { soloLectura?: boolean }) {
@@ -54,8 +62,8 @@ export function CompReglas({ soloLectura = false }: { soloLectura?: boolean }) {
       <Nota tono="blue">
         Estas reglas aplican a <b>todos los colaboradores</b> y resuelven los casos que en un Excel
         se discuten a mano cada fin de mes. Cada colaborador puede tener además sus propias
-        condiciones. Las marcadas «Próximamente» se guardan, pero Powip aún no las aplica al
-        cálculo.
+        condiciones. Los cambios valen para el mes abierto y los meses aún no aprobados; lo ya
+        aprobado no cambia.
         {soloLectura && (
           <>
             {" "}
@@ -165,23 +173,30 @@ export function CompReglas({ soloLectura = false }: { soloLectura?: boolean }) {
             >
               {(
                 [
-                  ["prueba", "Pedidos de prueba", true],
-                  ["cancelados", "Cancelados antes de despachar", false],
-                  ["duplicados", "Duplicados (mismo cliente, mismo producto, mismo día)", true],
-                  ["canje", "Canjes con influencers o regalos (100% de descuento)", false],
-                  ["cambio", "Cambios de talla o producto (no son venta nueva)", false],
-                  ["reprog", "Reprogramaciones: una segunda visita no es otra entrega", false],
+                  ["prueba", "Pedidos de prueba", "Los que marques abajo con su código."],
+                  ["cancelados", "Cancelados antes de despachar", undefined],
+                  [
+                    "duplicados",
+                    "Duplicados (mismo cliente, mismo producto, mismo día)",
+                    "También los marcados «duplicado» en Gestión CC. Cuenta solo el primero.",
+                  ],
+                  ["canje", "Canjes con influencers o regalos (100% de descuento)", undefined],
+                  ["cambio", "Cambios de talla o producto (no son venta nueva)", undefined],
+                  ["reprog", "Reprogramaciones: una segunda visita no es otra entrega", undefined],
                 ] as const
-              ).map(([k, l, pronto]) => (
-                <Fila key={k} titulo={l} pronto={pronto}>
-                  {sw(
-                    g.excluir[k],
-                    (x, v) => {
-                      x.excluir[k] = v;
-                    },
-                    l,
-                  )}
-                </Fila>
+              ).map(([k, l, detalle]) => (
+                <Fragment key={k}>
+                  <Fila titulo={l} detalle={detalle}>
+                    {sw(
+                      g.excluir[k],
+                      (x, v) => {
+                        x.excluir[k] = v;
+                      },
+                      l,
+                    )}
+                  </Fila>
+                  {k === "prueba" && <PedidosPrueba soloLectura={soloLectura} />}
+                </Fragment>
               ))}
             </Bloque>
             <Bloque
@@ -191,8 +206,7 @@ export function CompReglas({ soloLectura = false }: { soloLectura?: boolean }) {
             >
               <Fila
                 titulo="La venta"
-                detalle="Hoy: la vendedora del pedido."
-                pronto={g.atrib.venta !== "registro"}
+                detalle="Asignada: quien tiene el pedido en Gestión CC. Cupón: el código de cada vendedora en Config. colaboradores. Si no hay, cuenta la vendedora del pedido."
               >
                 <Sel
                   value={g.atrib.venta}
@@ -238,8 +252,7 @@ export function CompReglas({ soloLectura = false }: { soloLectura?: boolean }) {
               </Fila>
               <Fila
                 titulo="Pedido reasignado (vendedora sale o se pasa el chat)"
-                detalle="Hoy: cuenta para quien tiene el pedido al cierre."
-                pronto={g.atrib.reasig !== "final"}
+                detalle="Si se cambia la vendedora del pedido. Con 50% / 50% cada una suma la mitad de la venta, los pedidos y las unidades."
               >
                 <Sel
                   value={g.atrib.reasig}
@@ -699,28 +712,113 @@ function Bloque({
 function Fila({
   titulo,
   detalle,
-  pronto,
   children,
 }: {
   titulo: string;
   detalle?: string;
-  pronto?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-3 border-t py-2.5 first:border-t-0">
       <div className="min-w-0">
-        <p className="text-sm font-semibold">
-          {titulo}{" "}
-          {pronto && (
-            <Badge variant="secondary" className="ml-1 text-[10px]">
-              Próximamente
-            </Badge>
-          )}
-        </p>
+        <p className="text-sm font-semibold">{titulo}</p>
         {detalle && <p className="text-xs text-muted-foreground">{detalle}</p>}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+/** Pedidos de prueba: se marcan por código y salen del cálculo al momento (sin «Guardar reglas»). */
+function PedidosPrueba({ soloLectura }: { soloLectura: boolean }) {
+  const qc = useQueryClient();
+  const [codigo, setCodigo] = useState("");
+  const q = useQuery({ queryKey: COMP_KEYS.pruebas, queryFn: getPedidosPrueba });
+  const marcar = useMutation({
+    mutationFn: (v: { codigo: string; prueba: boolean }) => marcarPedidoPrueba(v.codigo, v.prueba),
+    onSuccess: (data, v) => {
+      qc.setQueryData(COMP_KEYS.pruebas, data);
+      // Recalcula liquidaciones y metas, sin releer las reglas que se están editando.
+      qc.invalidateQueries({
+        predicate: (x) =>
+          x.queryKey[0] === "equipo" &&
+          x.queryKey[1] === "comp" &&
+          x.queryKey[2] !== "reglas" &&
+          x.queryKey[2] !== "pruebas",
+      });
+      if (v.prueba) setCodigo("");
+      toast.success(
+        v.prueba ? `Pedido ${v.codigo} marcado como prueba` : `Pedido ${v.codigo} vuelve a contar`,
+      );
+    },
+    onError: (e) => toast.error(errorTexto(e, "No se pudo marcar el pedido.")),
+  });
+  const pedidos = q.data?.pedidos ?? [];
+
+  return (
+    <div className="space-y-2 pb-2.5">
+      {!soloLectura && (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const c = codigo.trim();
+            if (c) marcar.mutate({ codigo: c, prueba: true });
+          }}
+        >
+          <Input
+            aria-label="Código del pedido de prueba"
+            placeholder="Código del pedido, ej. ORD-000123"
+            value={codigo}
+            maxLength={100}
+            onChange={(e) => setCodigo(e.target.value)}
+            className="h-8 text-xs"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={!codigo.trim() || marcar.isPending}
+          >
+            {marcar.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Marcar como prueba
+          </Button>
+        </form>
+      )}
+      {q.isLoading ? (
+        <Skeleton className="h-8 w-full" />
+      ) : q.isError ? (
+        <p className="text-xs text-destructive">
+          {errorTexto(q.error, "No se pudieron leer los pedidos de prueba.")}
+        </p>
+      ) : !q.data?.disponible ? (
+        <Nota tono="amber">Falta preparar la base para pedidos de prueba. Avisa a soporte.</Nota>
+      ) : pedidos.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No hay pedidos marcados como prueba.</p>
+      ) : (
+        <ul className="max-h-48 divide-y overflow-y-auto rounded-md border text-xs">
+          {pedidos.map((p) => (
+            <li key={p.orderId} className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="min-w-0 truncate">
+                <b>{p.codigo ?? p.orderId.slice(0, 8)}</b> · {p.cliente ?? "Sin cliente"} ·{" "}
+                {soles(p.total)}
+              </span>
+              {!soloLectura && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-6 w-6 shrink-0"
+                  aria-label={`Quitar ${p.codigo ?? "pedido"} de pruebas`}
+                  disabled={marcar.isPending}
+                  onClick={() => marcar.mutate({ codigo: p.codigo ?? p.orderId, prueba: false })}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
