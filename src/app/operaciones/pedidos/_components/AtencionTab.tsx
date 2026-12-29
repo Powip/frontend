@@ -1,4 +1,5 @@
 "use client";
+import { CambiosPorAtender } from "@/components/guides-v23/CambiosPorAtender";
 import { EtiquetasPedido } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
@@ -217,6 +218,7 @@ export function AtencionTab({
   return (
     <div className="space-y-3">
       <OperationsTabHeading tab="atencion" total={total ?? sales.length} />
+      <CambiosPorAtender />
       {total !== undefined && total > sales.length && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           Se muestran las {sales.length} alertas más recientes de {total}. Resuelve algunas para ver las siguientes.

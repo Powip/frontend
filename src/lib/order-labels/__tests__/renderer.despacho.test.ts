@@ -269,3 +269,11 @@ describe("tracking grande (LivNativa): el tracking con el tamaño del Nº de ped
     expect(el.getAttribute("style")).toContain("overflow-wrap:anywhere");
   });
 });
+it("FEAT-44: el cambio dice qué se entrega y qué se recoge; un faltante, solo de qué pedido es", () => {
+  const cambio = { tipo: "CAMBIO" as const, origen: "ORD-1", entrega: ["1 × Polo <M>"], recoge: ["1 × Polo S"] };
+  const doc = text(render({ ...ORD_158663, cambio }).querySelector('[data-blk="ident"]'));
+  expect(doc).toContain("CAMBIO de ORD-1");
+  expect(doc).toContain("Entrega: 1 × Polo <M>");
+  expect(doc).toContain("Recoge: 1 × Polo S");
+  expect(text(render({ ...ORD_158663, cambio: { ...cambio, tipo: "FALTANTE", recoge: [] } }).body)).not.toContain("Entrega: 1 ×");
+});

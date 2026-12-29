@@ -215,9 +215,13 @@ function identDate(c: Ctx, field: "fecha" | "entrega"): string | null {
   return value === null ? null : `${title(c, `ident.${field}`)}: <b>${value}</b>`;
 }
 
-/** FEAT-44: «CAMBIO de ORD-xxxx» en el pedido vinculado. No depende de la plantilla: quien reparte tiene que verlo. */
+/** FEAT-44: «CAMBIO de ORD-xxxx» en el pedido vinculado y, si hay recojo, qué se entrega y qué se recoge. No depende de la plantilla: quien reparte tiene que verlo. */
 function cambioLine(c: Ctx): string {
-  return c.o.cambio ? `<div class="t2"><b>${esc(c.o.cambio.tipo)}</b> de ${esc(c.o.cambio.origen)}</div>` : "";
+  const x = c.o.cambio;
+  if (!x) return "";
+  const lado = (titulo: string, productos?: string[]) => (productos?.length ? `<div class="t2">${titulo}: <b>${esc(productos.join(", "))}</b></div>` : "");
+  const lados = x.recoge?.length ? lado("Entrega", x.entrega) + lado("Recoge", x.recoge) : "";
+  return `<div class="t2"><b>${esc(x.tipo)}</b> de ${esc(x.origen)}</div>${lados}`;
 }
 
 function ident(c: Ctx): string {

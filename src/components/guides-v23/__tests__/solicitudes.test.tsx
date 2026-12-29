@@ -32,7 +32,12 @@ const api = {
 jest.mock("@/services/solicitudesService", () => new Proxy({ __esModule: true }, {
   get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : (...a: unknown[]) => (api as unknown as Record<string, jest.Mock>)[k](...a)),
 }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1" } } }) }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1" } }, hasPermission: () => false }) }));
+jest.mock("@/services/cambiosService", () => ({
+  ...jest.requireActual("@/services/cambiosService"),
+  getCambios: jest.fn().mockResolvedValue({ items: [] }),
+  getDevoluciones: jest.fn().mockResolvedValue({ items: [], total: 0, limites: { espera: 5, transito: 7, agencia: 3, repartidor: 1 }, atrasadas: { total: 0, provincia: 0, lima: 0 } }),
+}));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["s1"], scopeKey: "k" }) }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
 jest.mock("@/services/shalomService", () => ({ fetchShalomAgencyOptions: (...a: unknown[]) => mockAgencias(...a) }));

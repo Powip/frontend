@@ -1,4 +1,5 @@
 import { isChosicaName } from "@/features/shipping/district-names";
+import { indicacionRecojo, recojoDe } from "@/components/guides-v23/cambios";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 import type {
@@ -88,7 +89,7 @@ export function buildMercourierDraft(order: OrderDetail, catalog: MercourierCata
     serviceType: services.includes("normal") ? "normal" : (services[0] ?? "normal"),
     paymentMode: pending === 0 ? "NO_COBRAR" : "EFECTIVO",
     operationAmount: pending !== null && pending > 0 ? pending.toFixed(2) : "",
-    packageNotes: "",
+    packageNotes: indicacionRecojo(order.cambios, 500),
   };
 }
 
@@ -105,6 +106,7 @@ export function toMercourierInput(order: OrderDetail, draft: MercourierDraft): M
     externalReference: order.orderNumber,
     ...(draft.packageNotes.trim() ? { packageNotes: draft.packageNotes.trim() } : {}),
     ...(draft.scheduledDeliveryDate ? { scheduledDeliveryDate: draft.scheduledDeliveryDate } : {}),
+    ...(recojoDe(order.cambios)?.entrega.length ? { isExchange: true } : {}),
     orderId: order.id,
   };
 }
