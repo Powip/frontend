@@ -513,7 +513,12 @@ function despIdent(c: Ctx): string {
   if (on(c, "ident", "items")) info.push(strong(`${itemCount(c.o.items.length)} · ${esc(unitCount(c.o))} und`));
   if (on(c, "ident", "tracking")) {
     const tracking = shown(c, c.o.tracking);
-    if (tracking !== null) info.push(strong(`${title(c, "ident.tracking")} ${tracking}`));
+    if (tracking !== null) {
+      // «Tracking grande» (apagado por defecto): el tracking como el Nº de pedido, para el courier que lee ese dato.
+      info.push(on(c, "ident", "tracking_grande")
+        ? `<div class="k">${title(c, "ident.tracking")}</div><div class="num" style="overflow-wrap:anywhere">${tracking}</div>`
+        : strong(`${title(c, "ident.tracking")} ${tracking}`));
+    }
   }
   return identBlock(c, qr, bc, info);
 }
