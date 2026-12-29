@@ -36,6 +36,8 @@ export interface ShopifyStockCounters {
   would_zero_deny: number;
   skipped_sku_mismatch: number;
   multi_location_diff: number;
+  /** Fix 5.3: variantes que bajarían a 0 retenidas hasta confirmar en pantalla (opcional: backend viejo). */
+  held_zero?: number;
 }
 
 export interface ShopifyStockRun {
@@ -64,6 +66,14 @@ export interface ShopifyStockShop {
   stockPublishError: string | null;
   stockPublishErrorAt: string | null;
   stockAckOnlineLocations: string[] | null;
+  /** Fix 5.3: confirmación vigente para publicar los ceros retenidos (se borra al usarse). Opcional: backend viejo. */
+  stockZeroAckAt?: string | null;
+  stockZeroAckCount?: number | null;
+  /**
+   * Fix 5.3: ceros retenidos por la última corrida que publicó en powip (un reporte a pedido no la reemplaza).
+   * Es la corrida que se confirma. Opcional: backend viejo.
+   */
+  zeroHoldRun?: { id: string; heldZero: number; finishedAt: string | null } | null;
   /** App que autorizó la tienda. Opcional: un backend viejo no lo manda (se trata como `custom_app`). */
   authSource?: "custom_app" | "public_app";
   /** Última corrida terminada (la del reporte). */
@@ -275,6 +285,28 @@ export async function changeShopifyStockMode(
     `${base()}/shopify/stock/shops/${enc(shopId)}/mode`,
     change,
   );
+  return data;
+}
+
+export interface ShopifyStockZeroHold {
+  shopId: string;
+  shopUrl: string;
+  runId: string | null;
+  heldZero: number;
+  runFinishedAt: string | null;
+  ackAt: string | null;
+  ackCount: number | null;
+  ackBy: string | null;
+}
+
+/**
+ * Fix 5.3 — confirma que los productos retenidos a 0 de la última corrida están bien (solo admin). No escribe
+ * en Shopify: la próxima corrida (cada hora) los publica. 409 si la corrida ya no es la última o tiene más de 24 h.
+ */
+export async function acknowledgeShopifyStockZeros(shopId: string, runId: string): Promise<ShopifyStockZeroHold> {
+  const { data } = await axiosAuth.post<ShopifyStockZeroHold>(`${base()}/shopify/stock/shops/${enc(shopId)}/zero-ack`, {
+    runId,
+  });
   return data;
 }
 
