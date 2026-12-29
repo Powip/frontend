@@ -1,4 +1,6 @@
 ﻿"use client";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { CambiosDeProductos, EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { NuevaSolicitudDialog } from "@/components/guides-v23/NuevaSolicitudDialog";
 import { SolicitudesPedido } from "@/components/guides-v23/SolicitudesPedido";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
@@ -261,6 +263,7 @@ export default function CustomerServiceModal({
   const [loading, setLoading] = useState(false);
   const guiasV23 = useGuiasV23(open);
   const [cambiarDatos, setCambiarDatos] = useState(false);
+  const [cambio, setCambio] = useState<{ cambioId?: string } | null>(null);
   const receiptKey = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}:${orderId}`;
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
@@ -1197,7 +1200,9 @@ export default function CustomerServiceModal({
                       <DialogTitle className="text-lg">
                         Pedido {receipt.orderNumber} · {receipt.customer.fullName}
                       </DialogTitle>
-                      {orderHeader?.id === orderId ? <ExchangeOrderTag order={orderHeader} className="mt-1" /> : null}
+                      {orderHeader?.id !== orderId ? null : orderHeader.cambios
+                        ? <EtiquetasPedido pedido={orderHeader} conProductos onVer={(cambioId) => setCambio({ cambioId })} className="mt-1" />
+                        : <ExchangeOrderTag order={orderHeader} className="mt-1" />}
                       <div className="text-sm text-muted-foreground mt-1">
                         Vendedor: {orderHeader?.sellerName || "—"}
                       </div>
@@ -1260,9 +1265,11 @@ export default function CustomerServiceModal({
               {orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
                 <SolicitudesPedido
                   orderId={orderId}
+                  pedido={orderHeader}
                   cerrado={pedidoCerrado(orderHeader)}
                   sale={yaSalio(orderHeader)}
                   faltaAgencia={faltaElegirAgencia(orderHeader)}
+                  onCambio={(cambioId) => setCambio({ cambioId })}
                   onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }}
                 />
               )}
@@ -1381,11 +1388,14 @@ export default function CustomerServiceModal({
                     </div>
                   </div>
 
+                  {guiasV23 && orderHeader?.id === orderId && !!orderHeader.cambios?.length && <CambiosDeProductos orderId={orderId} />}
+
                   {/* FEAT-24 H12: cambio de producto (despachado o entregado) e historial de cambios */}
                   {orderHeader && orderHeader.id === orderId && !isPendingPurchase ? (
                     <OrderExchangeSection
                       order={orderHeader}
                       canManage={orderStockAccess(hasPermission).customer}
+                      soloHistorial={guiasV23}
                       onChanged={() => {
                         void fetchReceipt();
                         onOrderUpdated?.();
@@ -2454,6 +2464,9 @@ export default function CustomerServiceModal({
                         <DropdownMenuContent align="end">
                           {guiasV23 && orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
                             <DropdownMenuItem onClick={() => setCambiarDatos(true)}>Cambiar destino, contacto o clave</DropdownMenuItem>
+                          )}
+                          {guiasV23 && orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && (
+                            <ItemCambio pedido={orderHeader} onCambio={(_id, cambioId) => setCambio({ cambioId })} />
                           )}
                           <DropdownMenuItem
                             className="text-red-600"
@@ -3632,6 +3645,9 @@ export default function CustomerServiceModal({
         />
       )}
 
+      {open && cambio && (
+        <CambioDialog orderId={orderId} {...cambio} onClose={() => setCambio(null)} onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }} />
+      )}
       {open && cambiarDatos && (
         <NuevaSolicitudDialog
           orderId={orderId}

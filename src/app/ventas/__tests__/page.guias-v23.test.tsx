@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 let mockBusqueda = "";
 jest.mock("@/components/guides-v23/QueResponderPanel", () => ({ QueResponderPanel: ({ orderId }: { orderId: string }) => <p>respuesta {orderId}</p> }));
 jest.mock("@/components/guides-v23/NuevaSolicitudDialog", () => ({ NuevaSolicitudDialog: ({ orderId }: { orderId: string }) => <p>cambio {orderId}</p> }));
+jest.mock("@/components/guides-v23/CambioDialog", () => ({ CambioDialog: ({ orderId, cambioId }: { orderId: string; cambioId?: string }) => <p>caso {orderId} {cambioId ?? "nuevo"}</p> }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
 jest.mock("@/hooks/useGuiasT4", () => ({ useSolicitudesAbiertas: () => ({ data: { items: [{ id: "x", orderId: "o-1", tipo: "destino", estado: "revision" }] } }) }));
 jest.mock("@/hooks/useChatSalesFilter", () => ({
@@ -117,7 +118,37 @@ it("marca la solicitud abierta y abre «Qué responder» y «Pedir un cambio» d
   await userEvent.click(within(fila).getByRole("button", { name: "Ocultar" }));
   expect(screen.queryByText("respuesta o-1")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Pedir un cambio de ORD-002" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Cambiar destino, contacto o clave" }));
   expect(screen.getByText("cambio o-2")).toBeInTheDocument();
+});
+
+it("FEAT-44: etiquetas, «Faltante o cambio» solo si ya salió, «Ver cambio» si hay uno abierto y filtro Tipo", async () => {
+  mockBusqueda = "search=ORD";
+  const caso = { id: "c1", codigo: "ORD-003-C1", tipo: "FALTANTE", abierto: true, esVinculado: false, origen: "ORD-003", situacion: "En ruta", entrega: ["1 × Polo"] };
+  mockPage([
+    pedido({ cambios: [] }), pedido({ id: "o-2", orderNumber: "ORD-002", status: "ENTREGADO", cambios: [] }),
+    pedido({ id: "o-3", orderNumber: "ORD-003", status: "ENTREGADO", cambios: [caso] }),
+  ]);
+  render(<VentasPage />);
+  await screen.findByText("ORD-001");
+  const menu = async (n: string) => {
+    await userEvent.click(screen.getByRole("button", { name: `Pedir un cambio de ${n}` }));
+    return (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+  };
+  expect(await menu("ORD-001")).toEqual(["Cambiar destino, contacto o clave"]);
+  await userEvent.keyboard("{Escape}");
+  expect(await menu("ORD-002")).toContain("Faltante o cambio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Faltante o cambio" }));
+  expect(screen.getByText("caso o-2 nuevo")).toBeInTheDocument();
+  expect(await menu("ORD-003")).toContain("Ver cambio");
+  await userEvent.keyboard("{Escape}");
+  const fila = within(screen.getByText("ORD-003").closest("tr")!);
+  expect(fila.getByText("Venta")).toBeInTheDocument();
+  expect(fila.getByText("En ruta")).toBeInTheDocument();
+  await userEvent.click(fila.getByRole("button", { name: "＋ FALTANTE" }));
+  expect(screen.getByText("caso o-3 c1")).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Tipo" }), "Con cambio o faltante abierto");
+  await waitFor(() => expect(JSON.stringify(consulta())).toContain('"tipo":"abierto"'));
 });
 
 it("el aviso abre «Todas» con el pedido buscado y su respuesta desplegada; la situación filtra en el servidor", async () => {

@@ -233,7 +233,7 @@ export default function PlanificacionTab() {
   const totalPorCobrar = agendados.reduce(
     (sum, it) =>
       sum +
-      Math.max(0, Number(it.order.grandTotal || 0) - paidAmount(it.order)),
+      Math.max(0, Number(it.order.grandTotal || 0) - Number(it.order.saldoVinculado || 0) - paidAmount(it.order)),
     0,
   );
 
@@ -344,7 +344,7 @@ export default function PlanificacionTab() {
       "Por qué está agendado": SOURCE_LABEL[it.source],
       "Por cobrar": Math.max(
         0,
-        Number(it.order.grandTotal || 0) - paidAmount(it.order),
+        Number(it.order.grandTotal || 0) - Number(it.order.saldoVinculado || 0) - paidAmount(it.order),
       ).toFixed(2),
     }));
     const ws = XLSX.utils.json_to_sheet(rows);

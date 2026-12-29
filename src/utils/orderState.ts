@@ -6,7 +6,7 @@ export function operationalStatus(status: OrderStatus): OrderStatus {
 }
 
 interface FinancialPayment { status?: string; amount: string | number }
-interface FinancialOrder { grandTotal: string | number; payments?: readonly FinancialPayment[] }
+interface FinancialOrder { grandTotal: string | number; saldoVinculado?: string | number | null; payments?: readonly FinancialPayment[] }
 const moneyMinor = (value: unknown): number => {
   if (typeof value !== "number" && typeof value !== "string") return Number.NaN;
   const raw = String(value);
@@ -15,6 +15,9 @@ const moneyMinor = (value: unknown): number => {
   const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return Number.isSafeInteger(minor) ? minor : Number.NaN;
 };
+
+/** FEAT-44: lo que le toca cobrar a este pedido; lo demás se cobra en su pedido vinculado. */
+const aCobrarMinor = (total: unknown, vinculado: unknown): number => moneyMinor(total) - (vinculado ? moneyMinor(vinculado) : 0);
 
 function financialStateFromMinor(totalMinor: number, approvedPaidMinor: number) {
   const approvedPaid = approvedPaidMinor / 100;
@@ -32,14 +35,14 @@ export function orderFinancialState(order: FinancialOrder) {
   const approvedPaidMinor = order.payments?.reduce(
     (sum, payment) => payment.status === "PAID" ? sum + moneyMinor(payment.amount) : sum, 0,
   );
-  return financialStateFromMinor(moneyMinor(order.grandTotal), approvedPaidMinor === undefined ? Number.NaN : approvedPaidMinor);
+  return financialStateFromMinor(aCobrarMinor(order.grandTotal, order.saldoVinculado), approvedPaidMinor === undefined ? Number.NaN : approvedPaidMinor);
 }
 
 /** Receipt totals.totalPaid is the server's approved-payment total. */
-export function receiptFinancialState(receipt: { totals: { grandTotal: number; totalPaid?: number }; payments?: readonly FinancialPayment[] }) {
+export function receiptFinancialState(receipt: { totals: { grandTotal: number; totalPaid?: number; saldoVinculado?: number }; payments?: readonly FinancialPayment[] }) {
   return typeof receipt.totals.totalPaid === "number" && Number.isFinite(receipt.totals.totalPaid)
-    ? financialStateFromAmounts(receipt.totals.grandTotal, receipt.totals.totalPaid)
-    : orderFinancialState({ grandTotal: receipt.totals.grandTotal, payments: receipt.payments });
+    ? financialStateFromMinor(aCobrarMinor(receipt.totals.grandTotal, receipt.totals.saldoVinculado), moneyMinor(receipt.totals.totalPaid))
+    : orderFinancialState({ grandTotal: receipt.totals.grandTotal, saldoVinculado: receipt.totals.saldoVinculado, payments: receipt.payments });
 }
 
 /** Delivery does not prove collection or courier settlement. */

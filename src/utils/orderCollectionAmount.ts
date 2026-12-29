@@ -7,6 +7,8 @@ interface CollectionPayment {
 interface CollectionOrder {
   grandTotal: string | number;
   externalSource?: string | null;
+  /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+  saldoVinculado?: string | number | null;
   payments: readonly CollectionPayment[];
 }
 
@@ -30,6 +32,6 @@ export function getOrderCollectionAmount(order: CollectionOrder): number {
   );
   return Math.max(
     0,
-    Math.round((Number(order.grandTotal) - paid - getQuotationPendingAdvance(order)) * 100) / 100,
+    Math.round((Number(order.grandTotal) - (Number(order.saldoVinculado) || 0) - paid - getQuotationPendingAdvance(order)) * 100) / 100,
   );
 }

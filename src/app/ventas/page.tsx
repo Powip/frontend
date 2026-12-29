@@ -1,4 +1,8 @@
 "use client";
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { accionCambio, columnasCambio, FILTRO_TIPO, type FiltroTipo } from "@/components/guides-v23/cambios";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExchangeOrderTag } from "@/components/orders/exchange/ExchangeOrderTag";
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
@@ -218,6 +222,8 @@ export interface Sale extends UnitAssignmentState {
   orderType?: string | null;
   parentOrderId?: string | null;
   parentOrderNumber?: string | null;
+  /** FEAT-44: faltantes y cambios; sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
   clientName: string;
   phoneNumber: string;
   documentType?: string | null;
@@ -369,6 +375,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     orderType: order.orderType ?? null,
     parentOrderId: order.parentOrderId ?? null,
     parentOrderNumber: order.parentOrderNumber ?? null,
+    cambios: order.cambios,
     clientName: order.customer.fullName,
     phoneNumber: order.customer.phoneNumber ?? "999",
     documentType: order.customer.documentType ?? null,
@@ -448,6 +455,8 @@ function VentasContent() {
   // FEAT-43 T4: consulta de Ventas, «Qué responder» y solicitudes de cambio.
   const v23 = useGuiasV23();
   const [situacion, setSituacion] = useState<SituacionVenta | "">("");
+  const [tipo, setTipo] = useState<FiltroTipo>("");
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
   const [respondiendo, setRespondiendo] = useState<Record<string, boolean>>({});
   const [pedirCambio, setPedirCambio] = useState<string | null>(null);
   const { data: solicitudesAbiertas } = useSolicitudesAbiertas();
@@ -632,6 +641,7 @@ function VentasContent() {
     ...(activeTab === "todas" && todasExcludeCancelled ? { excludeCancelled: "yes" as const } : {}),
     ...(chatFilter.active ? { crmOnly: "yes" as const } : {}),
     ...(v23 && activeTab === "todas" && situacion ? { situacion } : {}),
+    ...(v23 && activeTab === "todas" && tipo ? { tipo } : {}),
   };
   const salesScope = JSON.stringify([scopeKey, salesQuery]);
   const pageSessionScope = `${printScope}:${salesScope}`;
@@ -995,6 +1005,7 @@ Estado: ${sale.status}
     const exportData: SaleExportData[] = salesList.map((s) => ({
       commercialStage:s.commercialStage, commercialLeadId:s.commercialLeadId, currency:s.currency,
       orderNumber: s.orderNumber,
+      ...columnasCambio(s),
       externalOrderNumber: s.externalOrderNumber,
       storeId: s.storeId,
       storeName: auth?.company?.stores?.find((store) => store.id === s.storeId)?.name,
@@ -1586,7 +1597,7 @@ Estado: ${sale.status}
                       )}
                       {sale.orderNumber}
                     </div>
-                    <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />
+                    {sale.cambios ? <EtiquetasPedido pedido={sale} onVer={(id) => setCambio({ orderId: sale.id, cambioId: id })} /> : <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />}
                   </TableCell>
                   {showExternalCol && (
                     <ExternalOrderNumberCell
@@ -1804,16 +1815,23 @@ Estado: ${sale.status}
                         <WhatsAppIcon className="h-4 w-4" />
                         <WhatsAppLastNoticeIndicator notice={sale.waLastNotice} orderId={sale.id} />
                       </Button>
-                      {v23 && !sale.cerrado && (
-                        <Button
-                          size="icon"
-                          className="bg-[#3f2aa5] text-white hover:bg-[#34228a]"
-                          title={`Pedir un cambio de ${sale.orderNumber}`}
-                          aria-label={`Pedir un cambio de ${sale.orderNumber}`}
-                          onClick={() => setPedirCambio(sale.id)}
-                        >
-                          <MessageSquareWarning className="h-4 w-4" />
-                        </Button>
+                      {v23 && (!sale.cerrado || accionCambio(sale)) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              size="icon"
+                              className="bg-[#3f2aa5] text-white hover:bg-[#34228a]"
+                              title={`Pedir un cambio de ${sale.orderNumber}`}
+                              aria-label={`Pedir un cambio de ${sale.orderNumber}`}
+                            >
+                              <MessageSquareWarning className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {!sale.cerrado && <DropdownMenuItem onSelect={() => setPedirCambio(sale.id)}>Cambiar destino, contacto o clave</DropdownMenuItem>}
+                            <ItemCambio pedido={sale} onCambio={(orderId, cambioId) => setCambio({ orderId, cambioId })} />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       )}
                       <Button
                         size="icon"
@@ -1983,7 +2001,7 @@ Estado: ${sale.status}
                   </TableCell>
                   <TableCell className="font-medium 2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
                     {sale.orderNumber}
-                    <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />
+                    {sale.cambios ? <EtiquetasPedido pedido={sale} onVer={(id) => setCambio({ orderId: sale.id, cambioId: id })} /> : <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />}
                   </TableCell>
                   {showExternalCol && (
                     <ExternalOrderNumberCell
@@ -2238,9 +2256,10 @@ Estado: ${sale.status}
       <div className="flex h-screen min-w-0 w-full bg-slate-100 dark:bg-background">
         <main className="min-w-0 flex-1 p-3 sm:p-6 space-y-6 overflow-auto">
           <Suspense fallback={null}>
-            <BusquedaDeUrl onBuscar={(search) => { setActiveTab("todas"); setSituacion(""); setPageAll(1); setTodasExcludeCancelled(false); setFiltersAll({ ...emptySalesFilters, search }); }} />
+            <BusquedaDeUrl onBuscar={(search) => { setActiveTab("todas"); setSituacion(""); setTipo(""); setPageAll(1); setTodasExcludeCancelled(false); setFiltersAll({ ...emptySalesFilters, search }); }} />
           </Suspense>
           {pedirCambio && <NuevaSolicitudDialog orderId={pedirCambio} onClose={() => setPedirCambio(null)} />}
+          {cambio && <CambioDialog {...cambio} onClose={() => setCambio(null)} />}
           <HeaderConfig
             title="Ventas"
             description="Gestión de ventas pendientes y anuladas — todo en un solo panel."
@@ -2653,7 +2672,7 @@ Estado: ${sale.status}
                         disabled={!unicoMarcado || unicoMarcado.cerrado}
                         title={
                           selectedTodasIds.size > 1 ? "Para pedir un cambio, marca un solo pedido."
-                          : unicoMarcado?.cerrado ? "Ese pedido ya está cerrado."
+                          : unicoMarcado?.cerrado ? "Ese pedido ya está cerrado. Si faltó algo o hay que cambiarlo, usa «Faltante o cambio» en su fila."
                           : unicoMarcado ? undefined
                           : "Marca un pedido para pedir un cambio de destino, segundo contacto o clave."
                         }
@@ -2760,6 +2779,10 @@ Estado: ${sale.status}
                       {SITUACIONES.map(([clave, texto]) => (
                         <Chip key={clave} activo={situacion === clave} onClick={() => { setSituacion(clave); setPageAll(1); }}>{texto}</Chip>
                       ))}
+                      <select aria-label="Tipo" value={tipo} onChange={(e) => { setTipo(e.target.value as FiltroTipo); setPageAll(1); }}
+                        className="h-9 rounded-md border bg-background px-2.5 text-xs">
+                        {FILTRO_TIPO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+                      </select>
                     </div>
                   )}
                   <SalesTableFilters

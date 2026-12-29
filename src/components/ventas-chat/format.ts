@@ -59,12 +59,13 @@ export function abrirPedidoUrl(orderId: string) {
 /** Saldo pendiente = total del pedido menos pagos aprobados (PAID). */
 export function orderBalance(order: {
   grandTotal: string | number;
+  saldoVinculado?: string | number | null;
   payments?: Array<{ status: string; amount: string | number }>;
 }) {
   const paid = (order.payments ?? [])
     .filter((p) => p.status === "PAID")
     .reduce((sum, p) => sum + Number(p.amount), 0);
-  return Math.max(Math.round((Number(order.grandTotal) - paid) * 100) / 100, 0);
+  return Math.max(Math.round((Number(order.grandTotal) - (Number(order.saldoVinculado) || 0) - paid) * 100) / 100, 0);
 }
 
 export function formatMoney(amount: number | string, currency?: string | null) {

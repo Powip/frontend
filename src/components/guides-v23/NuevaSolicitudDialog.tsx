@@ -255,7 +255,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
       </div>
 
       {ctx.cerrado ? (
-        <div className={nota}>El pedido ya está cerrado: no se cambia su destino, contacto ni clave.</div>
+        <div className={nota}>El pedido ya se entregó o se anuló. Si faltó algo o hay que cambiarlo, usa «Faltante o cambio».</div>
       ) : enCurso ? (
         <div className={nota}><b>Ya hay una solicitud igual en curso.</b> El administrador la está viendo.</div>
       ) : sinClave ? (

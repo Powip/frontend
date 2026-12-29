@@ -215,6 +215,11 @@ function identDate(c: Ctx, field: "fecha" | "entrega"): string | null {
   return value === null ? null : `${title(c, `ident.${field}`)}: <b>${value}</b>`;
 }
 
+/** FEAT-44: «CAMBIO de ORD-xxxx» en el pedido vinculado. No depende de la plantilla: quien reparte tiene que verlo. */
+function cambioLine(c: Ctx): string {
+  return c.o.cambio ? `<div class="t2"><b>${esc(c.o.cambio.tipo)}</b> de ${esc(c.o.cambio.origen)}</div>` : "";
+}
+
 function ident(c: Ctx): string {
   if (!c.first) return "";
   const w = c.size.w_mm;
@@ -222,6 +227,8 @@ function ident(c: Ctx): string {
   const bc = on(c, "ident", "barras") ? barcodeSvg(c.numero, Math.min(60, w * 0.62), Math.min(8, w * 0.08)) : "";
   const info: string[] = [];
   if (on(c, "ident", "numero") && c.numero) info.push(`<div class="num">${esc(c.numero)}</div>`);
+  const cambio = cambioLine(c);
+  if (cambio) info.push(cambio);
   // La entrega programada va junto a «Creado», en la misma línea (como la etiqueta de hoy).
   const fechas = [identDate(c, "fecha"), identDate(c, "entrega")].filter(isString).join(" · ");
   if (fechas) info.push(`<div class="t2">${fechas}</div>`);
@@ -493,6 +500,8 @@ function despIdent(c: Ctx): string {
     const numero = shown(c, c.numero);
     if (numero !== null) info.push(`<div class="k">${title(c, "ident.numero")}</div><div class="num">${numero}</div>`);
   }
+  const cambio = cambioLine(c);
+  if (cambio) info.push(cambio);
   if (on(c, "ident", "guia")) {
     const guia = hasText(c.o.guia) ? esc(c.o.guia.trim()) : c.hideEmpty ? null : "— (aún sin guía)";
     if (guia !== null) info.push(strong(`${title(c, "ident.guia")} ${guia}`));

@@ -5,10 +5,14 @@ import { Button } from "@/components/ui/button";
 import { dateTimeLabel, soles } from "@/components/liquidaciones-courier/liquidationFormat";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useSolicitudes, useSolicitudesResumen } from "@/hooks/useGuiasT4";
+import { useCambios } from "@/hooks/useCambios";
+import type { Cambio } from "@/services/cambiosService";
 import { cn } from "@/lib/utils";
 import type { Solicitud, TipoSolicitud } from "@/services/solicitudesService";
 import { NuevaSolicitudDialog } from "./NuevaSolicitudDialog";
 import { Chip, Indicadores, Pildora } from "./piezas";
+import { CambioDialog } from "./CambioDialog";
+import { cambioAbierto, seEntrega, TIPO_CAMBIO, tonoCambio } from "./cambios";
 import { DestinoVista } from "./DestinoVista";
 import { abrirCaptura, SolicitudDialog } from "./SolicitudDialog";
 import { abierta, ESTADOS, resumenSolicitud, TIPOS, TIPOS_ORDEN } from "./solicitudes";
@@ -18,9 +22,11 @@ const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServ
 export function SolicitudesTab() {
   const { data, isError, refetch } = useSolicitudes();
   const { data: resumen } = useSolicitudesResumen();
-  const [tipo, setTipo] = useState<TipoSolicitud | "">("");
+  const [tipo, setTipo] = useState<TipoSolicitud | "cambio" | "">("");
   const [nueva, setNueva] = useState(false);
   const [ver, setVer] = useState<string | null>(null);
+  const { data: cambios, isError: errorCambios, refetch: releerCambios } = useCambios();
+  const [caso, setCaso] = useState<{ orderId: string; cambioId: string } | null>(null);
   const [hechas, setHechas] = useState(false);
   const [detalle, setDetalle] = useState<Solicitud | null>(null);
 
@@ -36,7 +42,20 @@ export function SolicitudesTab() {
   const cola = data.items.filter(abierta);
   const cerradas = data.items.filter((s) => !abierta(s));
   const lista = hechas ? cerradas : cola;
-  const visibles = lista.filter((s) => !tipo || s.tipo === tipo);
+  const casos = (cambios?.items ?? []).filter((c) => c.estado !== "anulado");
+  const casosDe = (cerrados: boolean) => casos.filter((c) => cambioAbierto(c) !== cerrados);
+  const listaCasos = casosDe(hechas);
+  // Las dos listas juntas, de la más nueva a la más vieja.
+  const visibles = [
+    ...(tipo === "cambio" ? [] : lista.filter((s) => !tipo || s.tipo === tipo).map((s) => ({ fecha: s.createdAt, s, c: undefined }))),
+    ...(tipo && tipo !== "cambio" ? [] : listaCasos.map((c) => ({ fecha: c.creadoEn, s: undefined, c }))),
+  ].sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
+  const inicioMes = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" }).slice(0, 7);
+  const costoCambios = casos
+    .filter((c) => c.pagaEnvio === "negocio" && new Date(c.creadoEn).toLocaleDateString("en-CA", { timeZone: "America/Lima" }).startsWith(inicioMes))
+    .reduce((n, c) => n + c.costoEnvio, 0);
+  // Lo que espera a alguien del negocio; lo demás está en manos del courier.
+  const casosPorRevisar = casosDe(false).filter((c) => c.estadoTexto === "No se hizo el cambio" || c.estadoTexto === "Dinero por devolver").length;
 
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5" aria-label="Solicitudes de cambio">
@@ -50,7 +69,7 @@ export function SolicitudesTab() {
         <Button onClick={() => setNueva(true)}>＋ Nueva solicitud</Button>
       </div>
       <div className="mt-4 flex gap-1 border-b" role="group" aria-label="Qué solicitudes ver">
-        {([[false, "Solicitudes", cola.length], [true, "Hechas", cerradas.length]] as const).map(([valor, titulo, n]) => (
+        {([[false, "Solicitudes", cola.length + casosDe(false).length], [true, "Hechas", cerradas.length + casosDe(true).length]] as const).map(([valor, titulo, n]) => (
           <button key={titulo} type="button" aria-pressed={hechas === valor} onClick={() => setHechas(valor)}
             className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-semibold", hechas === valor ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {titulo} ({n})
@@ -58,28 +77,34 @@ export function SolicitudesTab() {
         ))}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Chip activo={!tipo} cantidad={lista.length} onClick={() => setTipo("")}>Todas</Chip>
+        <Chip activo={!tipo} cantidad={lista.length + listaCasos.length} onClick={() => setTipo("")}>Todas</Chip>
         {TIPOS_ORDEN.map((t) => (
           <Chip key={t} activo={tipo === t} cantidad={lista.filter((s) => s.tipo === t).length} onClick={() => setTipo(t)}>{TIPOS[t].titulo}</Chip>
         ))}
+        <Chip activo={tipo === "cambio"} cantidad={listaCasos.length} onClick={() => setTipo("cambio")}>📦 Faltante o cambio</Chip>
       </div>
       <Indicadores
         items={[
-          { titulo: "Por revisar", valor: resumen?.porRevisar ?? "—", nota: "los pidió Ventas", rojo: !!resumen?.porRevisar },
-          { titulo: "En proceso", valor: resumen?.enProceso ?? "—", nota: "esperando al courier" },
+          { titulo: "Por revisar", valor: resumen ? resumen.porRevisar + casosPorRevisar : "—", nota: "solicitudes y cambios", rojo: !!resumen && resumen.porRevisar + casosPorRevisar > 0 },
+          { titulo: "En proceso", valor: resumen ? resumen.enProceso + casosDe(false).length - casosPorRevisar : "—", nota: "esperando al courier" },
           { titulo: "Destinos por error nuestro", valor: resumen?.destinosNegocioMes ?? "—", nota: "este mes" },
           // El rol Ventas no ve montos del negocio: ms-ventas los manda en null.
-          ...(resumen && resumen.costoExtraMes === null ? [] : [{ titulo: "Costo extra", valor: resumen ? soles(resumen.costoExtraMes ?? 0) : "—", nota: "lo asumió el negocio" }]),
+          ...(resumen && resumen.costoExtraMes === null ? [] : [{ titulo: "Costo extra", valor: resumen ? soles((resumen.costoExtraMes ?? 0) + costoCambios) : "—", nota: "lo asumió el negocio" }]),
         ]}
       />
       <div className="space-y-3.5">
-        {visibles.map((s) => (
-          <Tarjeta key={s.id} s={s} administra={data.puedeResolver} onVer={() => setVer(s.orderId)} onDetalle={() => setDetalle(s)} />
-        ))}
-        {!visibles.length && <p className="rounded-xl border border-dashed py-9 text-center text-sm text-muted-foreground">{hechas ? "Todavía no hay solicitudes hechas." : "No hay solicitudes en la cola."}</p>}
+        {errorCambios && (
+          <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">No se pudieron cargar los faltantes y cambios.
+            <Button variant="outline" size="sm" onClick={() => void releerCambios()}>Reintentar</Button></p>
+        )}
+        {visibles.map(({ s, c }) => s
+          ? <Tarjeta key={s.id} s={s} administra={data.puedeResolver} onVer={() => setVer(s.orderId)} onDetalle={() => setDetalle(s)} />
+          : <TarjetaCambio key={c.id} c={c} onVer={() => setVer(c.orderId)} onDetalle={() => setCaso({ orderId: c.orderId, cambioId: c.id })} />)}
+        {!visibles.length && <p className="rounded-xl border border-dashed py-9 text-center text-sm text-muted-foreground">{hechas ? "Todavía no hay solicitudes hechas." : "No hay solicitudes."}</p>}
       </div>
 
       {detalle && <SolicitudDialog id={detalle.id} orderId={detalle.orderId} onClose={() => setDetalle(null)} />}
+      {caso && <CambioDialog {...caso} onClose={() => setCaso(null)} />}
       {nueva && <NuevaSolicitudDialog onClose={() => setNueva(false)} />}
       {ver && (
         <Suspense fallback={null}>
@@ -87,6 +112,29 @@ export function SolicitudesTab() {
         </Suspense>
       )}
     </section>
+  );
+}
+
+function TarjetaCambio({ c, onVer, onDetalle }: { c: Cambio; onVer: () => void; onDetalle: () => void }) {
+  const entrega = seEntrega(c);
+  return (
+    <article className="rounded-xl border px-4 py-4" data-testid={`caso-${c.codigo}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pildora tono="morado">{TIPO_CAMBIO[c.tipo].icono} {TIPO_CAMBIO[c.tipo].nombre}</Pildora>
+        <b>{c.orderNumber}</b>
+        <span className="text-sm text-muted-foreground">{[c.cliente, c.vinculadoCourier].filter(Boolean).join(" · ")}</span>
+        <span className="flex-1" />
+        <Pildora tono={tonoCambio(c)}>{c.estadoTexto}</Pildora>
+        <Button size="sm" variant="outline" onClick={onVer} aria-label={`Ver ${c.orderNumber}`}>Ver</Button>
+      </div>
+      <p className="my-3 text-sm">{entrega.length ? <>Se entrega <b>{entrega.join(", ")}</b> con {c.vinculado ?? c.codigo}</> : "No hay envío. Solo se ajustó el pedido."}</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p><b>{c.causa === "negocio" ? "Error nuestro" : "Lo pidió el cliente"}: </b>{c.motivo}{" · "}
+          <span className="text-muted-foreground">Registró: {c.creadoNombre ?? "Ventas"}, {dateTimeLabel(c.creadoEn)}</span></p>
+        <span className="flex-1" />
+        <Button size="sm" variant="outline" onClick={onDetalle} aria-label={`Ver cambio ${c.codigo}`}>Ver cambio</Button>
+      </div>
+    </article>
   );
 }
 
