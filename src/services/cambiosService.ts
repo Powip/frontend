@@ -84,7 +84,12 @@ export interface Cambio {
   pagaEnvio: ParteCambio | null;
   costoEnvio: number;
   notaAcuerdo: string | null;
-  acuerdoMedio: "whatsapp" | "llamada" | null;
+  acuerdoMedio: "whatsapp" | "llamada" | "link" | null;
+  /** Se le pidió que acepte en su link y todavía no lo hizo. */
+  faltaAceptar?: boolean;
+  aceptadoEn?: string | null;
+  /** Lo que contó el cliente en su link. */
+  reporte?: { itemId: string; nombre: string; quePaso: QuePaso; comentario: string | null } | null;
   ajuste: number;
   cobrar: number;
   aFavor: number;
@@ -169,7 +174,7 @@ export interface BorradorCambio {
   costoEnvio?: number;
   pagaEnvio?: ParteCambio;
   notaAcuerdo?: string;
-  acuerdoMedio?: "whatsapp" | "llamada";
+  acuerdoMedio?: "whatsapp" | "llamada" | "link";
   aFavor?: "devolver" | "saldo" | "compensar";
   /** Con «compensar»: el producto que se le envía de más. */
   varianteCompensaId?: string;
