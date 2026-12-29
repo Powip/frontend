@@ -63,8 +63,10 @@ function FilaCobro({ cobro, onMarcar, onDeshacer }: { cobro: CobroFlow; onMarcar
           <button type="button" className={BOTON} onClick={onMarcar}>
             No cobrar el próximo mes
           </button>
+        ) : programado ? (
+          <p className="text-[11.5px] text-pc-text-muted">Ya no se puede deshacer: Flow está por cobrar o cobrando.</p>
         ) : (
-          cobro.blockedReason && !programado && <p className="text-[11.5px] text-pc-text-muted">{cobro.blockedReason}</p>
+          cobro.blockedReason && <p className="text-[11.5px] text-pc-text-muted">{cobro.blockedReason}</p>
         )}
       </div>
     </li>

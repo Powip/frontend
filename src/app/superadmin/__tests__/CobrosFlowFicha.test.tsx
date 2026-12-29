@@ -168,6 +168,7 @@ describe("CobrosFlowFicha", () => {
     const bloque = pintar([programado({ skip: { ...programado().skip!, canUndo: false } })]);
     expect(within(bloque).getByText("No se cobrará el 03-01-2027")).toBeInTheDocument();
     expect(within(bloque).queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+    expect(within(bloque).getByText("Ya no se puede deshacer: Flow está por cobrar o cobrando.")).toBeInTheDocument();
   });
 
   it("estadoNoCobrar: aplicado, cobrado igual y sin confirmar se leen distinto; deshecho no pinta nada", () => {
@@ -263,6 +264,18 @@ describe("NoCobrarDialog", () => {
     expect(within(dialogo).queryByRole("button", { name: "No cobrar" })).not.toBeInTheDocument();
   });
 
+  it("si Flow no confirmó el cupón muestra el texto del backend y no ofrece confirmar de nuevo", async () => {
+    mockMarcar.mockRejectedValue(
+      errorHttp(409, { code: "FLOW_SKIP_UNCONFIRMED", error: "Flow no confirmó el cupón. Cerrá este diálogo y revisá la suscripción en Flow." }),
+    );
+    const dialogo = await abrir();
+    await within(dialogo).findByText(/Flow no le cobra/);
+    escribirMotivo();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "No cobrar" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Flow no confirmó el cupón. Cerrá este diálogo");
+    expect(within(dialogo).queryByRole("button", { name: "No cobrar" })).not.toBeInTheDocument();
+  });
+
   it("con otro descuento en Flow avisa y no deja confirmar", async () => {
     mockPrevia.mockResolvedValue(previa({ flowDiscount: true }));
     const dialogo = await abrir();
@@ -302,5 +315,18 @@ describe("DeshacerNoCobrarDialog", () => {
     escribirMotivo();
     fireEvent.click(within(dialogo).getByRole("button", { name: "Deshacer" }));
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Ya llegó el día del cobro (03-01-2027): no se puede deshacer.");
+  });
+
+  it("si Flow ya no tiene el cupón lo dice y no ofrece deshacer de nuevo", async () => {
+    mockDeshacer.mockRejectedValue(
+      errorHttp(409, { code: "SKIP_NOT_IN_FLOW", error: "Flow ya no tiene el cupón de este mes (se usó o lo quitaron)." }),
+    );
+    pintar([programado()]);
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+    const dialogo = await screen.findByRole("dialog");
+    escribirMotivo();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Deshacer" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Flow ya no tiene el cupón de este mes");
+    expect(within(dialogo).queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
   });
 });
