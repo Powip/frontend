@@ -10,13 +10,11 @@ interface PagadorBarProps {
   total: number;
   marcados: number;
   disabled?: boolean;
-  /** Motivo por el que «Cliente» no se puede elegir aquí. */
-  sinCliente?: string;
   onAplicar: (paga: FletePaga) => void;
 }
 
 /** «¿Quién paga el flete?» para varios pedidos: sin marcar se aplica a todos. */
-export function PagadorBar({ total, marcados, disabled, sinCliente, onAplicar }: PagadorBarProps) {
+export function PagadorBar({ total, marcados, disabled, onAplicar }: PagadorBarProps) {
   const cuantos = marcados || total;
   return (
     <div
@@ -39,14 +37,12 @@ export function PagadorBar({ total, marcados, disabled, sinCliente, onAplicar }:
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled || cuantos === 0 || (paga === "cliente" && !!sinCliente)}
-          title={paga === "cliente" ? sinCliente : undefined}
+          disabled={disabled || cuantos === 0}
           onClick={() => onAplicar(paga)}
         >
           {PAGADOR_LABEL[paga]} ({cuantos})
         </Button>
       ))}
-      {sinCliente && <p className="basis-full text-xs text-muted-foreground">{sinCliente}</p>}
     </div>
   );
 }
@@ -81,7 +77,7 @@ export function Segmento<T extends string>({ label, value, options, disabled, on
   );
 }
 
-export function PagadorSelector({ orderNumber, value, disabled, sinCliente, onChange }: { orderNumber: string; value: FletePaga; disabled?: boolean; sinCliente?: string; onChange: (paga: FletePaga) => void }) {
+export function PagadorSelector({ orderNumber, value, disabled, onChange }: { orderNumber: string; value: FletePaga; disabled?: boolean; onChange: (paga: FletePaga) => void }) {
   return (
     <Segmento
       label={`Quién paga el flete de ${orderNumber}`}
@@ -90,7 +86,6 @@ export function PagadorSelector({ orderNumber, value, disabled, sinCliente, onCh
       options={OPCIONES.map((paga) => ({
         value: paga,
         label: PAGADOR_LABEL[paga],
-        ...(paga === "cliente" && sinCliente && { disabled: true, title: sinCliente }),
       }))}
       onChange={onChange}
     />

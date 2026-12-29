@@ -2281,9 +2281,7 @@ export default function SendToShalomModal({
                     </div>
                     {allDestinationsSet && pagadorBloqueado && (
                       <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-                        {pagador.conCliente(orders.map((order) => order.id)).length > 0
-                          ? "Con «Cliente» no se puede enviar por aquí: elige Negocio o usa «Ya lo registré en Shalom»."
-                          : "Completa «¿Quién paga el flete?» para continuar."}
+                        Completa «¿Quién paga el flete?» para continuar.
                       </p>
                     )}
                     {guiasV23 && !allDestinationsSet && (
