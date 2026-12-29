@@ -1,5 +1,7 @@
 "use client";
 
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { indicacionRecojo } from "@/components/guides-v23/cambios";
 import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -124,6 +126,8 @@ export interface EvaGuideOrderItem {
   orderNumber: string;
   delivery?: OrderDeliveryDetails;
   status?: string;
+  /** FEAT-44: si es un cambio con recojo, EVA lo lee en observaciones. */
+  cambios?: EtiquetaCambio[];
   customer: {
     fullName: string;
     phoneNumber: string;
@@ -570,6 +574,7 @@ export default function SendToEvaGuideModal({
             amount: row.prepaid ? 0 : parseFloat(row.amount),
             paymentMethod: row.prepaid ? "SOLO ENTREGAR" : paymentMethod,
             serviceType,
+            ...(indicacionRecojo(order.cambios, 250) && { observations: indicacionRecojo(order.cambios, 250) }),
             ...(row.shippingCost.trim() !== "" && {
               shippingCost: Number(row.shippingCost),
             }),

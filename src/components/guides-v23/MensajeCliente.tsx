@@ -1,13 +1,18 @@
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
-export async function copiarMensaje(texto: string) {
+/** false si el navegador no dejó copiar. */
+export async function copiarTexto(texto: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(texto);
-    toast.success("Mensaje copiado.");
+    return true;
   } catch {
     toast.error("No se pudo copiar. Selecciona el texto y cópialo a mano.");
+    return false;
   }
+}
+export async function copiarMensaje(texto: string) {
+  if (await copiarTexto(texto)) toast.success("Mensaje copiado.");
 }
 
 /** FEAT-44 — lo que se le escribe al cliente sobre su cambio. Solo se copia: no se envía nada. */

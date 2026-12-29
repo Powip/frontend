@@ -239,3 +239,12 @@ it("medios de pago combinados (« / » de ms-ventas): banda pendiente y pagada c
   expect(text(render({ ...ORD_158663, metodo_pago: "MERCADO_PAGO / YAPE" }, v).querySelector('[data-blk="cobro"] .l'))).toBe("COBRAR AL ENTREGAR MERCADO PAGO / YAPE");
   expect(text(render({ ...ORD_155373, adelanto_metodo: "YAPE / PLIN" }, v).querySelector('[data-blk="cobro"] .band.paid .l'))).toBe("PAGADO · NO COBRAR YAPE / PLIN");
 });
+
+it("FEAT-44: el cambio dice qué se entrega y qué se recoge; un faltante, solo de qué pedido es", () => {
+  const cambio = { tipo: "CAMBIO" as const, origen: "ORD-1", entrega: ["1 × Polo <M>"], recoge: ["1 × Polo S"] };
+  const doc = text(render({ ...ORD_158663, cambio }).querySelector('[data-blk="ident"]'));
+  expect(doc).toContain("CAMBIO de ORD-1");
+  expect(doc).toContain("Entrega: 1 × Polo <M>");
+  expect(doc).toContain("Recoge: 1 × Polo S");
+  expect(text(render({ ...ORD_158663, cambio: { ...cambio, tipo: "FALTANTE", recoge: [] } }).body)).not.toContain("Entrega: 1 ×");
+});
