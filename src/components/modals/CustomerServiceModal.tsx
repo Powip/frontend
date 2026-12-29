@@ -1,5 +1,7 @@
 ﻿"use client";
+import { NuevaSolicitudDialog } from "@/components/guides-v23/NuevaSolicitudDialog";
 import { SolicitudesPedido } from "@/components/guides-v23/SolicitudesPedido";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { faltaElegirAgencia, pedidoCerrado, yaSalio } from "@/components/guides-v23/solicitudes";
 import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCcConfirmableCod, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
 import { toWhatsAppDigits } from "@/lib/phone";
@@ -257,6 +259,8 @@ export default function CustomerServiceModal({
   const { auth, hasPermission } = useAuth();
   const routeSaleLifecycle = useSaleLifecycleRouting();
   const [loading, setLoading] = useState(false);
+  const guiasV23 = useGuiasV23(open);
+  const [cambiarDatos, setCambiarDatos] = useState(false);
   const receiptKey = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}:${orderId}`;
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
@@ -2448,6 +2452,9 @@ export default function CustomerServiceModal({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          {guiasV23 && orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
+                            <DropdownMenuItem onClick={() => setCambiarDatos(true)}>Cambiar destino, contacto o clave</DropdownMenuItem>
+                          )}
                           <DropdownMenuItem
                             className="text-red-600"
                             onClick={() => { void handleChangeStatus("ANULADO"); }}
@@ -3625,6 +3632,13 @@ export default function CustomerServiceModal({
         />
       )}
 
+      {open && cambiarDatos && (
+        <NuevaSolicitudDialog
+          orderId={orderId}
+          onClose={() => setCambiarDatos(false)}
+          onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }}
+        />
+      )}
       {greOpen && orderHeader ? (
         <GreIssueDialog source={{ kind: "order", orderId: orderHeader.id }} onClose={() => setGreOpen(false)} />
       ) : null}

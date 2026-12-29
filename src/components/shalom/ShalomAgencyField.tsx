@@ -44,6 +44,8 @@ interface ShalomAgencyFieldProps {
    * `SHALOM_CATALOG_TIMEOUT_MS`). Se avisa una vez por carga, para que la página ofrezca escribir la agencia a mano.
    */
   onCatalogUnavailable?: () => void;
+  /** `id_agencia` que no se ofrece (la agencia errada que se está corrigiendo). */
+  excludeId?: string | null;
 }
 
 /**
@@ -61,6 +63,7 @@ export function ShalomAgencyField({
   disabled,
   required,
   onCatalogUnavailable,
+  excludeId,
 }: ShalomAgencyFieldProps) {
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<ShalomAgencyOption[]>([]);
@@ -76,7 +79,11 @@ export function ShalomAgencyField({
         setLoading((prev) => ({ ...prev, [key]: value }));
         if (key === CATALOG_KEY && !value) setCatalogSettled(true);
       },
-      onResult: (key, result) => (key === CATALOG_KEY ? setCatalog(result) : setFound(result)),
+      onResult: (key, all) => {
+        const result = excludeId ? all.filter((a) => String(a.id_agencia) !== excludeId) : all;
+        if (key === CATALOG_KEY) setCatalog(result);
+        else setFound(result);
+      },
     },
     { catalogWhenEmpty: true },
   );

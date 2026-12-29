@@ -1,8 +1,10 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 // FEAT-43: tiene sus propias pruebas en guides-v23.
 jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/components/guides-v23/NuevaSolicitudDialog", () => ({ NuevaSolicitudDialog: ({ orderId }: { orderId: string }) => <p>Cambiar datos de {orderId}</p> }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -133,6 +135,14 @@ describe('CustomerServiceModal — visibilidad de la clave', () => {
     jest.clearAllMocks();
     mockOwner = true;
     mockRole = undefined;
+  });
+
+  it('«Más acciones» ofrece cambiar destino, contacto o clave (FEAT-44)', async () => {
+    mockApi(0);
+    renderModal(false);
+    await userEvent.click(await screen.findByRole('button', { name: /Más acciones/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cambiar destino, contacto o clave' }));
+    expect(await screen.findByText('Cambiar datos de order-1')).toBeInTheDocument();
   });
 
   it.each([
