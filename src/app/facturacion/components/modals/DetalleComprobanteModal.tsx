@@ -95,8 +95,9 @@ export default function DetalleComprobanteModal({
   const documentType = getDocumentTypeLabel(taxDocument);
 
   const items =
-    taxDocument?.taxDocumentPayload.items.map((item) => ({
-      id: item.sku,
+    taxDocument?.taxDocumentPayload.items.map((item, index) => ({
+      // Dos líneas pueden compartir SKU (p. ej. «S/SKU»): la posición desempata la clave.
+      id: `${item.sku}-${index}`,
       description: item.productName,
       quantity: Number(item.quantity),
       unitPrice: Number(item.unitPrice),
