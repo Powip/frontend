@@ -46,6 +46,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { reportCurrencyLabel } from "./ReportCurrencySelector";
 import { getDashboardOrders } from "@/services/dashboardService";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { Button } from "@/components/ui/button";
 import { DashboardCard } from "./DashboardCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -287,7 +288,7 @@ export const Geography: React.FC<GeographyProps> = ({ fromDate, toDate }) => {
 
       const filteredOrders = allOrders.filter((o: any) => {
         // Filter by state (ENTREGADO for billing)
-        if (o.status !== "ENTREGADO") return false;
+        if (o.status !== "ENTREGADO" || !esVentaPropia(o)) return false;
 
         // Filter by seller if not admin
         if (!isAdmin && o.sellerId !== auth?.user?.id) return false;
