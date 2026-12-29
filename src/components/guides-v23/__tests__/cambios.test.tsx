@@ -6,7 +6,7 @@ import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { getOrderCollectionAmount } from "@/utils/orderCollectionAmount";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 import { CambioDialog } from "../CambioDialog";
-import { accionCambio, columnasCambio, grupoCambio, mensajeAviso, mensajeCliente, indicacionRecojo, siguientePaso } from "../cambios";
+import { accionCambio, columnasCambio, grupoCambio, mensajeAviso, mensajeCliente, indicacionRecojo, movimientosStock, precioAcordado, siguientePaso, textoCompensa } from "../cambios";
 import { buildMercourierDraft, toMercourierInput } from "@/components/mercourier/mercourierGuide";
 import { buildBulkInput, buildBulkRows, type BulkShared } from "@/components/dinsides/dinsidesBulk";
 import { MarcaVinculado } from "../EtiquetasPedido";
@@ -267,6 +267,42 @@ describe("FEAT-44 T3 — cambio con recojo", () => {
     expect(costo).toHaveValue("15");
     expect(await screen.findByText("Saldo para su próxima compra")).toBeInTheDocument();
     expect(screen.queryByText("Devolver el dinero")).not.toBeInTheDocument();
+  });
+
+  it("lo que queda a favor se puede compensar con otro producto del mismo envío (§8)", async () => {
+    api.getTarifaEnvio.mockResolvedValue(9);
+    const base = { ajuste: 0, total: 89, pagado: 89, cubierto: 89, totalNuevo: 79, cobrar: 0, cobrarDelOriginal: 0, envioCliente: 0 };
+    api.calcularCambio.mockImplementation(async (_id: string, b: { aFavor?: string }) => (b.aFavor === "compensar" ? { ...base, totalNuevo: 89, aFavor: 0, compensado: 10 } : { ...base, aFavor: 10, compensado: 0 }));
+    api.getProductosNuevos.mockResolvedValue([
+      { variantId: "v9", productoId: "p9", nombre: "Medias", variante: "Negro", sku: "M", imagen: null, precio: 14, stock: 3, mismoProducto: false },
+      { variantId: "v8", productoId: "p8", nombre: "Correa", variante: "", sku: "C", imagen: null, precio: 9, stock: 0, mismoProducto: false },
+    ]);
+    api.crearCambio.mockResolvedValue(caso());
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    await elegir(/Qué pasó/, "falto");
+    await elegir(/Qué quiere/, "enviar");
+    await elegir(/Dónde está/, "almacen");
+    await userEvent.click(await screen.findByText("Enviar otro producto para compensar"));
+    await elegir(/Error de/, "negocio");
+    await elegir(/Motivo/, "Faltó en el empaque");
+    await elegir(/El cliente aceptó/, "whatsapp");
+    expect(await screen.findByText("Elige el producto para compensar.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Correa/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /Medias/ }));
+    expect(await screen.findByText("Cubre S/ 10.00 de saldo. Los S/ 4.00 restantes los asume el negocio.")).toBeInTheDocument();
+    expect(screen.getByTestId("cambio-resumen")).toHaveTextContent(/1 × Medias · Negro/);
+    const crear = screen.getByRole("button", { name: "Crear" });
+    await waitFor(() => expect(crear).toBeEnabled());
+    await userEvent.click(crear);
+    await waitFor(() => expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({ aFavor: "compensar", varianteCompensaId: "v9" })));
+  });
+
+  it("si el que compensa cuesta menos, el resto queda para la próxima compra", () => {
+    expect(textoCompensa({ aFavor: 4, compensado: 6 }, 6)).toBe("Cubre S/ 6.00 de saldo. Quedan S/ 4.00 para su próxima compra.");
+    expect(textoCompensa({ aFavor: 0, compensado: 10 }, 10)).toBe("Cubre S/ 10.00 de saldo.");
+    const c = caso({ compensa: "Medias · Negro", compensado: 6, codigo: "ORD-1-C1" });
+    expect(precioAcordado(c)).toBe("Compensado con Medias · Negro");
+    expect(movimientosStock(c)).toContain("−1 Medias · Negro: sale con ORD-1-C1");
   });
 
   it("si no se pudo cargar la lista lo dice, en vez de «Sin solicitudes»", async () => {

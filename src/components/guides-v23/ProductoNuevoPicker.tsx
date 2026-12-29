@@ -10,8 +10,8 @@ import { getProductosNuevos, type ItemPedidoCambio, type ProductoNuevo } from "@
 import { nombreNuevo } from "./cambios";
 
 /** FEAT-44 T3 — por qué se cambia: primero las otras tallas y colores del mismo producto; al buscar, cualquiera de la tienda. */
-export function ProductoNuevoPicker({ orderId, item, cantidad, onElegir }: {
-  orderId: string; item: ItemPedidoCambio; cantidad: number; onElegir: (p: ProductoNuevo) => void;
+export function ProductoNuevoPicker({ orderId, item, cantidad, onElegir, titulo = "Producto nuevo", conPrecio = false }: {
+  orderId: string; item: ItemPedidoCambio; cantidad: number; onElegir: (p: ProductoNuevo) => void; titulo?: string; /** Muestra también el precio de las otras tallas. */ conPrecio?: boolean;
 }) {
   const id = useId();
   const [texto, setTexto] = useState("");
@@ -28,7 +28,7 @@ export function ProductoNuevoPicker({ orderId, item, cantidad, onElegir }: {
   });
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>Producto nuevo</Label>
+      <Label htmlFor={id}>{titulo}</Label>
       <Input id={id} value={texto} maxLength={80} onChange={(e) => setTexto(e.target.value)} placeholder="Busca otro producto por nombre o SKU" autoComplete="off" />
       {isError ? (
         <p role="alert" className="text-sm text-destructive">No se pudieron leer los productos. <button type="button" className="underline" onClick={() => void refetch()}>Reintentar</button></p>
@@ -46,7 +46,7 @@ export function ProductoNuevoPicker({ orderId, item, cantidad, onElegir }: {
                   className="flex w-full flex-wrap items-center justify-between gap-x-3 px-3 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
                   <span className="min-w-0 [overflow-wrap:anywhere]">{nombreNuevo(p)}</span>
                   <span className="text-xs text-muted-foreground">
-                    {p.stock === null ? "stock sin confirmar" : p.stock <= 0 ? "sin stock" : `${p.stock} u.`}{!p.mismoProducto && ` · precio ${soles(p.precio)}`}
+                    {p.stock === null ? "stock sin confirmar" : p.stock <= 0 ? "sin stock" : `${p.stock} u.`}{(conPrecio || !p.mismoProducto) && ` · precio ${soles(p.precio)}`}
                   </span>
                 </button>
               </li>
