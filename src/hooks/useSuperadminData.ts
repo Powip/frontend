@@ -6,7 +6,7 @@ import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
 import type { AdminAction, EstadoActivacion, FiltroFacturas } from "@/lib/superadmin/types";
 import { getActivacion, getActivacionDe, getPlatformAdmins } from "@/services/superadminActivacion";
-import { getAdminActions, getOfertas } from "@/services/superadminActions";
+import { getAdminActions, getCobrosFlow, getOfertas } from "@/services/superadminActions";
 import { getAvisosCliente, getAvisosDeHoy, getFacturas, getFacturasCliente } from "@/services/superadminCobranza";
 import { getAuthActions } from "@/services/superadminAlta";
 import {
@@ -309,6 +309,17 @@ export function useAvisosCliente(userId: string | null) {
   return useQuery({
     queryKey: ["superadmin", "client-billing-reminders", userId],
     queryFn: () => getAvisosCliente(userId as string),
+    enabled: habilitado && !!userId,
+    ...comun,
+  });
+}
+
+/** «Cobros de Flow» de la ficha: todas las suscripciones de Flow del dueño (con o sin empresa). null = no pedir. */
+export function useCobrosFlow(userId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "client-flow-charges", userId],
+    queryFn: ({ signal }) => getCobrosFlow(userId as string, signal),
     enabled: habilitado && !!userId,
     ...comun,
   });

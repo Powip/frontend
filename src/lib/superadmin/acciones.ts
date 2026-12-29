@@ -346,9 +346,25 @@ function primerMensajeDeCampo(data: object): string | null {
  * - `"activacion"`: la Activación (T5-3): responsable, capacitación, «no necesita integración», activar y descartar.
  * - `"cobranza"`: anular una factura y «Marcar avisado» (T5-5). Los 409 propios (INVOICE_PAID, SUNAT_ISSUED,
  *   ALREADY_MARKED…) se muestran con el texto del backend.
+ * - `"nocobrar"`: «No cobrar el próximo mes» y deshacerlo (29-dic-2026). Sus 409 (SUBSCRIPTION_CANCELING, NO_END_DATE…)
+ *   dicen otra cosa que en el plan o la baja: se muestra el texto del backend, que nombra la fecha.
  * Sin contexto es el de «Registrar pago» y «Extender» (E1).
  */
-export type ContextoError = "alta" | "plan" | "baja" | "usuario" | "activacion" | "cobranza";
+export type ContextoError = "alta" | "plan" | "baja" | "usuario" | "activacion" | "cobranza" | "nocobrar";
+
+/** Códigos de «No cobrar el próximo mes» que se leen con el texto del backend. */
+const CODIGOS_NO_COBRAR = new Set([
+  "CHARGE_ALREADY_SKIPPED",
+  "SKIP_TOO_LATE",
+  "NOT_ACTIVE",
+  "SUBSCRIPTION_CANCELING",
+  "SUBSCRIPTION_ENDED",
+  "NO_FLOW_SUBSCRIPTION",
+  "NO_END_DATE",
+  "FLOW_DISCOUNT_ACTIVE",
+  "FLOW_SKIP_UNCONFIRMED",
+  "NO_SKIP_SCHEDULED",
+]);
 
 const MENSAJE_NO_ENCONTRADO =
   "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
@@ -472,6 +488,10 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
     if (code && MENSAJES_ACTIVACION[code]) return MENSAJES_ACTIVACION[code];
   }
   if (contexto === "cobranza" && code && MENSAJES_COBRANZA[code]) return MENSAJES_COBRANZA[code];
+  if (contexto === "nocobrar" && code && CODIGOS_NO_COBRAR.has(code)) {
+    const texto = textoDelBackend(data);
+    if (texto) return texto;
+  }
   if (code === "FLOW_CHARGING") {
     if (contexto === "plan") return textoFlowCobraPlan(data.details?.nextChargeDate);
     if (contexto === "baja") return textoFlowCobraBaja(data.details?.nextChargeDate);

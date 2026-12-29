@@ -33,6 +33,7 @@ jest.mock("@/hooks/useSuperadminData", () => {
     // T5-5: «Facturación» y «Avisos de cobro» se prueban en FacturacionFicha.test.tsx; acá se quedan cargando.
     useFacturasCliente: sinDatos,
     useAvisosCliente: sinDatos,
+    useCobrosFlow: sinDatos,
   };
 });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
