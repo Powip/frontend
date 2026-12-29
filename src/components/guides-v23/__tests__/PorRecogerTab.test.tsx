@@ -54,6 +54,17 @@ it("un pedido que figura entregado dice de cuándo es el dato de Shalom", () => 
   expect(avisoEntregado(o(null), ahora)).toContain("Confírmalo con Shalom");
 });
 
+it("sin costos (Operaciones) no dice que hay S/ 0 en riesgo", async () => {
+  mostrar([pedido(1, { aviso: "pide_retorno", costoProducto: null, costoRecuperar: null })]);
+  expect(await screen.findByText("antes de que venza")).toBeInTheDocument();
+  expect(screen.queryByText(/en riesgo/)).not.toBeInTheDocument();
+});
+
+it("con costos dice cuánto producto está en riesgo", async () => {
+  mostrar([pedido(1, { aviso: "pide_retorno" })]);
+  expect(await screen.findByText(/en riesgo: .*40/)).toBeInTheDocument();
+});
+
 it("al abrir pregunta una sola vez a Shalom por los que figuran entregados y recarga", async () => {
   trackShalomMassive.mockResolvedValue([]);
   const porConfirmar = [{ orderNumber: "12345678", orderCode: "ABCD" }];

@@ -22,6 +22,8 @@ export interface EtiquetaCambio {
   entrega: string[];
   /** Lo que entrega el cliente (un ms-ventas viejo no lo manda). */
   recoge?: string[];
+  /** El cliente manda lo suyo por Shalom: el courier que lleva el pedido no recoge nada. */
+  porAgencia?: boolean;
 }
 
 export interface LineaCambio {
@@ -43,8 +45,29 @@ export interface LineaCambio {
   /** Cómo lo recibió almacén. */
   recepcion?: ResultadoRecepcion | null;
 }
+/** A dónde y a nombre de quién manda el cliente su producto. */
+export interface DatosDevolucion { agencia: string; nombre: string; documento: string; telefono: string }
+/** Lo que el cliente manda por Shalom. La clave nunca viene: solo si ya está. */
+export interface DevolucionShalom extends DatosDevolucion {
+  conFoto: boolean;
+  /** Oficina que informa Shalom. */
+  oficina: string | null;
+  consultadoEn: string | null;
+  llegoEn: string | null;
+  retornoPaga: ParteCambio | null;
+  retornoPedidoEn: string | null;
+  guia: string | null;
+  codigo: string | null;
+  conClave: boolean;
+  estadoShalom: string | null;
+  /** «Falta el código del cliente»; null con los tres datos. */
+  falta: string | null;
+  otraOficina: boolean;
+  /** Shalom dice que ya se retiró, pero almacén no la recibió. */
+  recogidaSinRecibir: boolean;
+}
 export type ResultadoRecepcion = "stock" | "merma" | "diferencia" | "perdida";
-export type EtapaDevolucion = "espera" | "transito" | "agencia" | "puerta" | "repartidor" | "diferencia";
+export type EtapaDevolucion = "espera" | "transito" | "agencia" | "puerta" | "repartidor" | "diferencia" | "retorno";
 export interface Cambio {
   id: string;
   orderId: string;
@@ -88,6 +111,8 @@ export interface Cambio {
   cerradoSinCambio?: boolean;
   /** Dónde está lo que tiene que volver; «recibido» y «no» ya no esperan nada. */
   etapa?: EtapaDevolucion | "recibido" | "no" | null;
+  porAgencia?: boolean;
+  devolucion?: DevolucionShalom | null;
   revision?: "bien" | "mal" | "no_tiene" | null;
   revisionNota?: string | null;
   avisos?: number;
@@ -145,6 +170,8 @@ export interface BorradorCambio {
   aFavor?: "devolver" | "saldo";
   reglaPrecio?: ReglaPrecio;
   momentoPago?: MomentoPago;
+  /** Obligatorio si el cliente recoge en agencia y devuelve algo. */
+  devolucion?: DatosDevolucion;
 }
 export type ReglaPrecio = "respeta" | "cobra_diferencia";
 export type MomentoPago = "al_recibir" | "antes";
@@ -211,10 +238,30 @@ export const recibirCambio = async (id: string, cuerpo: { lineas: Array<{ itemId
 export const registrarAviso = async (id: string, aviso: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/avisos`, { aviso })).data;
 export const getDevoluciones = async (signal?: AbortSignal) => (await axiosAuth.get<Devoluciones>(`${PEDIDOS}/cambios/devoluciones`, { signal })).data;
 export const guardarLimites = async (limites: LimitesDevolucion) => (await axiosAuth.put<LimitesDevolucion>(`${PEDIDOS}/cambios/limites`, limites)).data;
-/** Sin `q`, las otras variantes del mismo producto. */
 /** Lo que cobra el courier del pedido por un viaje; null si no hay tarifa. */
 export const getTarifaEnvio = async (orderId: string, signal?: AbortSignal) =>
   (await axiosAuth.get<{ costo: number | null }>(`${delPedido(orderId)}/envio`, { signal })).data.costo;
 
+/* ---------- Lo que el cliente manda por Shalom (T4) ---------- */
+
+export const getDatosDevolucion = async (signal?: AbortSignal) => (await axiosAuth.get<DatosDevolucion | null>(`${PEDIDOS}/cambios/datos-devolucion`, { signal })).data || null;
+export const guardarDatosDevolucion = async (datos: DatosDevolucion) => (await axiosAuth.put<DatosDevolucion>(`${PEDIDOS}/cambios/datos-devolucion`, datos)).data;
+/** Por partes: lo que no se manda no se toca. */
+export const guardarGuiaCliente = async (id: string, datos: { guia?: string; codigo?: string; clave?: string }) => (await axiosAuth.patch<Cambio>(`${uno(id)}/devolucion`, datos)).data;
+export const subirFotoGuia = async (id: string, foto: File) => {
+  const cuerpo = new FormData();
+  cuerpo.append("file", foto);
+  return (await axiosAuth.post(`${uno(id)}/devolucion/foto`, cuerpo)).data;
+};
+export const getFotoGuia = async (id: string) => (await axiosAuth.get<{ url: string }>(`${uno(id)}/devolucion/foto`)).data.url;
+export const verClaveCliente = async (id: string) => (await axiosAuth.post<{ clave: string }>(`${uno(id)}/devolucion/clave`)).data.clave;
+export const claveNoFunciona = async (id: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/devolucion/clave-no-funciona`)).data;
+/** `consultado: false`: Shalom no respondió y queda lo último que se sabía. */
+export const consultarShalom = async (id: string) => (await axiosAuth.post<Cambio & { consultado: boolean }>(`${uno(id)}/devolucion/consultar`)).data;
+export const marcarLlego = async (id: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/devolucion/llego`)).data;
+export const rechazarDevolucion = async (id: string, cuerpo: { paga: ParteCambio; nota?: string }) => (await axiosAuth.post<Cambio>(`${uno(id)}/devolucion/rechazo`, cuerpo)).data;
+export const retornoPedido = async (id: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/devolucion/retorno-pedido`)).data;
+
+/** Sin `q`, las otras variantes del mismo producto. */
 export const getProductosNuevos = async (orderId: string, params: { itemId: string; q?: string }, signal?: AbortSignal) =>
   (await axiosAuth.get<{ items: ProductoNuevo[] }>(`${delPedido(orderId)}/productos`, { params, signal })).data.items;

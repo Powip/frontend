@@ -135,6 +135,80 @@ describe("GuideDetailsModal · historial de guías de Shalom (v2.3)", () => {
     expect(screen.getByText(/Solo lectura/)).toBeInTheDocument();
   });
 
+  /** Registro del pedido «vigente» con los datos que suma el servidor en C2. */
+  const conRegistro = (over: object) => {
+    const previo = jest.mocked(axios.get).getMockImplementation()!;
+    jest.mocked(axios.get).mockImplementation(async (url, config) =>
+      String(url).endsWith("/registros")
+        ? { data: { registros: [historial[0], registro({ id: "r3", origen: "manual", numeroGuia: "22222222", codigo: "AAAA", ingresoEn: null, vencidoEn: null, consultaShalom: "pendiente", ...over })] } }
+        : previo(url, config),
+    );
+  };
+
+  it("el que marcó el servidor también está vencido: cuenta como pendiente y no se corrige ni se elimina", async () => {
+    conRegistro({ vencidoEn: ago(1), venceEn: ago(1) });
+    render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getAllByText("Registro vencido")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Registrar en Shalom (2)" })).toBeInTheDocument();
+    expect(screen.queryByText(/Volver a registrar: disponible/)).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByText("PED-vigente")));
+    expect(screen.getByText("Guías de Shalom (1)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Corregir" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Trayendo de API/)).not.toBeInTheDocument();
+  });
+
+  /** `vigente` lo marcó el servidor; `vencido` solo lo calcula la pantalla. */
+  const registrarLosDos = async (segunShalom: Record<string, string>) => {
+    conRegistro({ vencidoEn: ago(1), venceEn: ago(1) });
+    jest.mocked(axios.post).mockImplementation(async (_url, body) => track(segunShalom[(body as { orderNumber: string }).orderNumber]));
+    render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Registrar en Shalom (2)" }));
+  };
+
+  it("si Shalom ya borró la guía, alcanza con que el servidor la haya dado por vencida", async () => {
+    await registrarLosDos({ "11111111": "", "22222222": "" });
+    await screen.findByTestId("shalom-pro");
+    expect([...shalom.props!.guiasV23!.vencidos!]).toEqual(["vigente"]);
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("PED-vencido"));
+  });
+
+  it("si ya ingresó no se registra otra vez, aunque el servidor la haya dado por vencida", async () => {
+    await registrarLosDos({ "11111111": "origen", "22222222": "transito" });
+    await screen.findByTestId("shalom-pro");
+    expect([...shalom.props!.guiasV23!.vencidos!]).toEqual(["vencido"]);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("PED-vigente"));
+  });
+
+  it("si Shalom ya movió el paquete no se da por vencido", async () => {
+    conRegistro({ vencidoEn: ago(1) });
+    jest.mocked(trackShalomMassive).mockResolvedValue([
+      { orderNumber: "11111111", statusKey: "origen", registeredAt: ago(30), syncedAt: ago(1) },
+      { orderNumber: "22222222", statusKey: "transito", registeredAt: ago(30), syncedAt: ago(1) },
+    ] as never);
+    await setup();
+    expect(screen.getByRole("button", { name: "Registrar en Shalom (1)" })).toBeInTheDocument();
+  });
+
+  it("muestra a qué hora vence, en hora de Lima, y que el costo está por llegar", async () => {
+    const venceEn = new Date(Date.now() + 5 * 3_600_000);
+    conRegistro({ venceEn: venceEn.toISOString() });
+    await setup();
+    const lima = new Date(venceEn.getTime() - 5 * 3_600_000).toISOString();
+    const hora = `${lima.slice(8, 10)}/${lima.slice(5, 7)} ${lima.slice(11, 16)}`;
+    expect(await screen.findByText(`Guía Shalom 22222222. Vence ${hora}, si no ingresa antes`)).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByText("PED-vigente")));
+    expect(screen.getByText(new RegExp(`Envío: Trayendo de API · Vence ${hora}`))).toBeInTheDocument();
+  });
+
+  it("si ya ingresó no muestra vencimiento; si Shalom no la encuentra, lo dice", async () => {
+    conRegistro({ venceEn: ago(-5), ingresoEn: ago(1), consultaShalom: "no_encontrada" });
+    await setup();
+    await act(async () => fireEvent.click(screen.getByText("PED-vigente")));
+    expect(screen.getByText(/Envío — · No encontrada en Shalom/)).toBeInTheDocument();
+    expect(screen.queryByText(/Vence /)).not.toBeInTheDocument();
+  });
+
   it("al desplegar muestra las guías y deja corregir o eliminar la escrita a mano", async () => {
     jest.mocked(axios.patch).mockResolvedValue({ data: {} });
     jest.mocked(axios.delete).mockRejectedValue({ response: { data: { message: "Este pedido ya ingresó a Shalom." } } });
@@ -143,6 +217,8 @@ describe("GuideDetailsModal · historial de guías de Shalom (v2.3)", () => {
     expect(screen.getByText("Guías de Shalom (2)")).toBeInTheDocument();
     expect(screen.getByText("33333333 · BBBB")).toHaveClass("line-through");
     expect(screen.getByText(/A mano · TACNA · Envío S\/ 12\.50/)).toBeInTheDocument();
+    // Un ms-courier anterior no manda los datos de C2: la fila queda como antes.
+    expect(screen.queryByText(/Trayendo de API|Vence /)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Eliminar guía" }));

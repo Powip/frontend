@@ -114,7 +114,8 @@ import { STATUS_LABEL as EVA_STATUS_LABEL } from "@/components/eva/EvaStatusBadg
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
 import { orderFinancialState } from "@/utils/orderState";
-import { guardarGuiaEnFila } from "@/components/guides-v23/registros";
+import { costoSinInformar, guardarGuiaEnFila, REGISTRO_VENCIDO } from "@/components/guides-v23/registros";
+import { REGISTROS_RASTREO_KEY, sinGuiaVencida, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
 import { isValidManualGuideNumber, isValidManualTrackingCode } from "@/components/shalom/ShalomManualRegisterForm";
 import { claveValida } from "@/components/guides-v23/solicitudes";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
@@ -561,15 +562,15 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
   const [trackLoading, setTrackLoading] = useState(false);
   const [selectedGuide, setSelectedGuide] = useState<TrackingGuide | null>(null);
 
-  const applyTrackingPatch = useCallback((orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => {
-    setTrackingPatches((prev) => ({ ...prev, [orderId]: { ...prev[orderId], ...patch } }));
-  }, []);
-
   // Costo de envío cargado a mano: se actualiza el pedido en el caché de la lista
   // (sin volver a pedirla al servidor, que en cuentas grandes es pesado) para que
   // lo vean las dos tablas y también el KPI "Costo de envío" de Guías.
   const queryClient = useQueryClient();
   const companyId = auth?.company?.id;
+  const applyTrackingPatch = useCallback((orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => {
+    setTrackingPatches((prev) => ({ ...prev, [orderId]: { ...prev[orderId], ...patch } }));
+    void queryClient.invalidateQueries({ queryKey: [REGISTROS_RASTREO_KEY] });
+  }, [queryClient]);
   const applyShippingCostSaved = useCallback(
     (orderId: string, patch: { carrierShippingCost: number }) => {
       queryClient.setQueriesData<OrderHeader[]>({ queryKey: ["business-orders", companyId] }, (old) =>
@@ -821,10 +822,13 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
   // vivo de Shalom se dispararía de nuevo con cualquier estado no
   // relacionado (hover, edición de un input, etc.), no solo al cambiar de
   // página o filtro.
-  const pagedOrderRows = useMemo(
+  const pageRows = useMemo(
     () => allOrderRows.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE),
     [allOrderRows, page],
   );
+  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido.
+  const registros = useRegistrosRastreo(pageRows, guides, guiasV23);
+  const pagedOrderRows = useMemo(() => pageRows.map((o) => sinGuiaVencida(o, registros.get(o.id))), [pageRows, registros]);
 
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la lista (ya filtrada) lo trae.
   const showExternalCol = hasExternalOrderNumbers(allOrderRows);
@@ -1384,6 +1388,17 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                               </TableCell>
                               <TableCell className="px-4 py-3 text-center">
                                 {(() => {
+                                  if (registros.get(order.id)?.vencidoEn) {
+                                    return (
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[10px] ${REGISTRO_VENCIDO.clase}`}
+                                        title="Pasaron 24 horas y Shalom eliminó este registro. Registra una guía nueva."
+                                      >
+                                        {REGISTRO_VENCIDO.texto}
+                                      </Badge>
+                                    );
+                                  }
                                   const liveLabel = shalomLiveStatuses[order.id];
                                   const live = liveLabel
                                     ? {
@@ -1401,7 +1416,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                                   return <CourierStatusBadge order={order} live={live} />;
                                 })()}
                               </TableCell>
-                              <ShippingCostCell order={order} onSaved={applyShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} />
+                              <ShippingCostCell order={order} onSaved={applyShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} nota={costoSinInformar(registros.get(order.id))} />
                               <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={applyTrackingPatch} onPaymentUpdated={fetchOrders}>
                                 <Button
                                   size="sm"

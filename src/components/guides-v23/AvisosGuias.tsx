@@ -4,16 +4,23 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useDevoluciones } from "@/hooks/useCambios";
 import { usePorRecoger, useSolicitudesResumen } from "@/hooks/useGuiasT4";
+import { useState } from "react";
+import { agenciaParaCliente } from "./agenciaParaCliente";
+import { CambioDialog } from "./CambioDialog";
+import { DEVOLUCIONES, enTuAgencia, listaRecoge, llegaron } from "./cambios";
 import { Aviso } from "./piezas";
+import { usePermisosCambio } from "./useAccionCambio";
 import { plural } from "./pickupKeys";
-
-export const DEVOLUCIONES = "/operaciones/guias?tab=solicitudes&ver=devoluciones";
 
 /** FEAT-43 T4 — avisos arriba de Guías y de Pedidos: paquetes en riesgo en agencia y solicitudes de Ventas por revisar. */
 export function AvisosGuias() {
   const resumen = usePorRecoger().data?.resumen;
   const solicitudes = useSolicitudesResumen().data;
-  const atrasadas = useDevoluciones().data?.atrasadas;
+  const devoluciones = useDevoluciones().data;
+  const atrasadas = devoluciones?.atrasadas;
+  const llegadas = enTuAgencia(devoluciones?.items);
+  const { recibir } = usePermisosCambio();
+  const [abierta, setAbierta] = useState<{ orderId: string; cambioId: string } | null>(null);
   const partes = resumen
     ? [
         resumen.pasaronLimite > 0 && `${plural(resumen.pasaronLimite, "pedido pasó", "pedidos pasaron")} el límite en agencia`,
@@ -22,9 +29,23 @@ export function AvisosGuias() {
       ].filter(Boolean)
     : [];
   const porRevisar = solicitudes?.puedeResolver ? (solicitudes.porRevisar ?? 0) : 0;
-  if (!partes.length && !porRevisar && !atrasadas?.total) return null;
+  if (!partes.length && !porRevisar && !atrasadas?.total && !llegadas.length && !abierta) return null;
   return (
     <div className="space-y-3">
+      {llegadas.length > 0 && (
+        <Aviso
+          icono="📦"
+          testId="aviso-llegaron"
+          titulo={llegaron(llegadas.length)}
+          accion={llegadas.length === 1 && recibir
+            ? <Button size="sm" onClick={() => setAbierta({ orderId: llegadas[0].orderId, cambioId: llegadas[0].id })}>Recoger y recibir</Button>
+            : <Button asChild size="sm"><Link href={DEVOLUCIONES}>Ver devoluciones</Link></Button>}
+        >
+          {llegadas.length === 1
+            ? `${[agenciaParaCliente(llegadas[0].devolucion?.agencia), llegadas[0].cliente, listaRecoge(llegadas[0]), llegadas[0].devolucion?.guia && `Guía ${llegadas[0].devolucion.guia}`].filter(Boolean).join(" · ")}. Recógela para despachar el cambio.`
+            : "Recógelas y revísalas para despachar sus cambios."}
+        </Aviso>
+      )}
       {!!atrasadas?.total && (
         <Aviso
           rojo
@@ -57,6 +78,7 @@ export function AvisosGuias() {
           Destino equivocado, segundo contacto o clave errada.
         </Aviso>
       )}
+      {abierta && <CambioDialog {...abierta} paso="recibir" onClose={() => setAbierta(null)} />}
     </div>
   );
 }
