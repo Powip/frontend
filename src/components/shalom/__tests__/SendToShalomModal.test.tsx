@@ -2277,6 +2277,25 @@ describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
     await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(1));
   });
 
+  it.each([
+    ['PAQUETE XS', 15, 20, 12],
+    ['PAQUETE M', 24, 30, 20],
+    ['PAQUETE L', 30, 42, 23],
+  ])('el tamaño elegido (%s) viaja en el envío con sus medidas', async (content, height, width, length) => {
+    getCourierCard.mockResolvedValue(shalomCard({}));
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const user = userEvent.setup();
+    await renderWithCard();
+    await fillValidForm(user);
+    await user.selectOptions(packageSelect(), content);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+    await waitFor(() => {
+      const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect(sendCall?.[1].packageDetails[MOCK_ORDER.id]).toMatchObject({ content, height, width, length });
+    });
+  });
+
   it('la declaración de la ficha viaja en el envío', async () => {
     getCourierCard.mockResolvedValue(shalomCard({ declaracionTipo: 'Ropa (Uso personal)' }));
     mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });

@@ -289,8 +289,9 @@ describe("FEAT-39 T6: Shalom Pro y Olva en la ficha", () => {
     ]);
     expect(declaracion.value).toBe("");
     expect(Array.from(content.options).map((o) => o.value)).toEqual(
-      expect.arrayContaining(["", "SOBRE", "PAQUETE XXS", "PAQUETE S", "MERCADERIA"]),
+      expect.arrayContaining(["", "SOBRE", "PAQUETE XXS", "PAQUETE S"]),
     );
+    expect(Array.from(content.options).map((o) => o.value)).not.toContain("MERCADERIA");
 
     fireEvent.change(content, { target: { value: "PAQUETE S" } });
     fireEvent.change(declaracion, { target: { value: "Ropa (Uso personal)" } });
