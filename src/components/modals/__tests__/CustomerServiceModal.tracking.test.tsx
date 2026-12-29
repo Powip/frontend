@@ -12,6 +12,7 @@ const mockCloseLabels = jest.fn();
 // «WhatsApp y canales» va con el CRM (react-query); aquí no hay QueryClientProvider.
 // FEAT-43: tiene sus propias pruebas en guides-v23.
 jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('@/hooks/useCrmPlan', () => ({
   ...jest.requireActual('@/hooks/useCrmPlan'),
   useCrmAccess: () => ({ data: { allowed: false } }),

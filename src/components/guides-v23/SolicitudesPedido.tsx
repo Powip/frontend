@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useSolicitudes } from "@/hooks/useGuiasT4";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { NuevaSolicitudDialog } from "./NuevaSolicitudDialog";
+import { SolicitudDialog } from "./SolicitudDialog";
 import { abierta, ESTADOS, resumenSolicitud, TIPOS } from "./solicitudes";
 
 /** FEAT-43 T4 — «¿Hay un error en estos datos?» en el detalle del pedido, con sus solicitudes. */
@@ -21,6 +21,7 @@ export function SolicitudesPedido({ orderId, cerrado, sale, faltaAgencia, onGuar
   const v23 = useGuiasV23();
   const { data } = useSolicitudes(orderId);
   const [abierto, setAbierto] = useState(false);
+  const [detalle, setDetalle] = useState<string | null>(null);
   if (!v23) return null;
   const caja = "flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm";
   return (
@@ -51,9 +52,10 @@ export function SolicitudesPedido({ orderId, cerrado, sale, faltaAgencia, onGuar
               {!abierta(s) ? (s.respuesta ? `. ${s.respuesta}` : "") : s.tipo !== "contacto" ? ". La clave y los recordatorios están en pausa." : ""}
             </span>
           </p>
-          <Button asChild size="sm" variant="outline"><Link href="/operaciones/guias?tab=solicitudes">Ver solicitud</Link></Button>
+          <Button size="sm" variant="outline" onClick={() => setDetalle(s.id)}>Ver solicitud</Button>
         </div>
       ))}
+      {detalle && <SolicitudDialog id={detalle} orderId={orderId} onClose={() => { setDetalle(null); onGuardada?.(); }} />}
       {abierto && <NuevaSolicitudDialog orderId={orderId} onClose={() => setAbierto(false)} onGuardada={onGuardada} />}
     </div>
   );

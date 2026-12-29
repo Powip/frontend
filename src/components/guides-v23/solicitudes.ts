@@ -1,4 +1,5 @@
-import type { AccionSolicitud, DestinoSolicitud, EstadoSolicitud, Solicitud, TipoSolicitud } from "@/services/solicitudesService";
+import type { AccionSolicitud, DestinoSolicitud, EstadoSolicitud, MetodoDestino, Solicitud, SolicitudContexto, TipoSolicitud } from "@/services/solicitudesService";
+import { agenciaParaCliente } from "./agenciasShalom";
 import type { Tono } from "./piezas";
 
 // FEAT-43 T4 — textos y reglas de las solicitudes de cambio, sin pantalla.
@@ -6,14 +7,14 @@ import type { Tono } from "./piezas";
 export const TIPOS: Record<TipoSolicitud, { titulo: string; nota: string }> = {
   destino: { titulo: "📍 Destino equivocado", nota: "Va a otra ciudad o agencia" },
   contacto: { titulo: "👤 Segundo contacto", nota: "Otra persona lo puede recoger o recibir" },
-  clave: { titulo: "🔑 Clave de Shalom errada", nota: "La clave no funciona o se registró mal" },
+  clave: { titulo: "🔑 Clave errada o bloqueada", nota: "Se cambia en Shalom Pro" },
 };
 export const TIPOS_ORDEN: TipoSolicitud[] = ["destino", "contacto", "clave"];
 export const ESTADOS: Record<EstadoSolicitud, { titulo: string; tono: Tono }> = {
   revision: { titulo: "Por revisar", tono: "rojo" },
-  en_curso: { titulo: "Reenvío pedido al courier", tono: "azul" },
+  en_curso: { titulo: "En proceso", tono: "azul" },
   retorno: { titulo: "Esperando el retorno", tono: "naranja" },
-  resuelta: { titulo: "Corregido", tono: "verde" },
+  resuelta: { titulo: "Hecho", tono: "verde" },
   rechazada: { titulo: "No procede", tono: "gris" },
 };
 export const abierta = (s: Pick<Solicitud, "estado">) => s.estado === "revision" || s.estado === "en_curso" || s.estado === "retorno";
@@ -39,10 +40,63 @@ export function resumenSolicitud(s: Solicitud): string {
     const c = s.datos.contacto;
     return `También lo recoge ${c.nombre}, DNI ${c.dni}${c.telefono ? `, ${c.telefono}` : ""}`;
   }
-  return "Cambiar la clave de recojo";
+  const problema = s.datos.problema ? `Clave ${s.datos.problema}` : "Cambiar la clave de recojo";
+  return s.tracking ? `${problema} · Guía ${s.tracking}` : problema;
 }
 
 export const puede = (s: Solicitud, accion: AccionSolicitud) => s.acciones.includes(accion);
+
+/** Guía y código que da Shalom (la misma regla de ms-ventas). */
+export const trackingValido = (t: string) => /^\d{8,20}$/.test(t);
+export const codigoValido = (c: string) => /^[A-Z0-9]{4}$/.test(c);
+/** «» = sin costo; `null` = mal escrito. */
+export const leerCosto = (texto: string): number | undefined | null => {
+  const t = texto.trim();
+  if (!t) return undefined;
+  return /^\d{1,5}([.,]\d{1,2})?$/.test(t) ? Number(t.replace(",", ".")) : null;
+};
+export const revisarClaveNueva = (clave: string) =>
+  !clave ? "Registra la clave nueva." : claveValida(clave) ? "" : "La clave tiene 4 dígitos, sin secuencias ni repetidos.";
+
+export const METODOS: Record<MetodoDestino, string> = {
+  reenvia: "El courier lo reenvía a la correcta",
+  retorna: "Retorna y sale otra vez",
+  recoge: "El cliente lo recoge ahí",
+};
+/** Qué acción cierra la solicitud al marcar «Ya se hizo». */
+export function accionHecha(s: Solicitud, metodo: MetodoDestino): AccionSolicitud | null {
+  const opciones: AccionSolicitud[] =
+    s.tipo === "contacto" ? ["agregado"]
+    : s.tipo === "clave" ? ["clave_cambiada"]
+    : metodo === "retorna" ? ["recibido", "guardar"]
+    : metodo === "recoge" ? ["dejar"]
+    : ["reenviado", "corregir", "llego"];
+  return opciones.find((a) => puede(s, a)) ?? null;
+}
+/** Por qué no se puede pedir el cambio de clave; vacío si se puede. */
+export const motivoSinClave = (ctx: Pick<SolicitudContexto, "claveVigente" | "alInstante" | "courier">) =>
+  ctx.claveVigente ? ""
+  : ctx.courier && courierDeAgencias(ctx.courier) !== "shalom" ? "La clave de recojo es solo de los envíos por Shalom."
+  : ctx.alInstante ? "Todavía no tiene clave: se crea al registrar el envío en Shalom."
+  : "El pedido no tiene una guía de Shalom vigente con clave.";
+
+/**
+ * Mensaje al cliente después del cambio. La clave va solo si no debe nada (`clave`); si debe, se le dice cuándo le llega.
+ */
+export function mensajeCambio(s: Solicitud, clave: string | null, saldo: string | null): string {
+  const nombre = s.cliente?.trim().split(/\s+/)[0];
+  const hola = nombre ? `Hola ${nombre}` : "Hola";
+  const ahora = s.cambio?.ahora;
+  const donde = agenciaParaCliente(ahora?.agencia);
+  const espera = saldo ? `apenas validemos tu saldo de ${saldo}` : "apenas validemos tu pago";
+  const guia = ahora?.tracking ?? s.tracking;
+  if (s.tipo === "clave")
+    return `${hola}, actualizamos la clave de tu pedido ${s.orderNumber}. ${clave
+      ? `Tu nueva clave de recojo es ${clave}${guia ? `, guía ${guia}` : ""}. La anterior ya no funciona. Recógelo en ${donde} con tu DNI.`
+      : `Te la enviamos ${espera}.`}`;
+  return `${hola}, corregimos el destino de tu pedido ${s.orderNumber}. Ahora va a ${donde}. Tu número de guía es ${guia ?? "—"}, código ${ahora?.codigo ?? "—"}${
+    clave ? `, y tu clave de recojo es ${clave}.` : `. Tu clave te la enviamos ${espera}.`}`;
+}
 
 type PedidoSalida = {
   status: string;
