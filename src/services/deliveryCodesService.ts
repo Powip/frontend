@@ -74,11 +74,23 @@ export async function listDeliveryCodes(tab: DeliveryCodesTab = "active", filter
   return data;
 }
 
-/** Ajuste por empresa: ¿el repartidor pide el código del cliente al entregar? Activado por defecto. */
+/**
+ * Ajustes por empresa de la entrega: ¿el repartidor pide el código del cliente y toma la foto? Ambos activados por
+ * defecto. Son el valor de partida: al generar el link de una guía se puede cambiar solo para esa guía.
+ */
 export interface DeliveryCodeSettings {
   requireDeliveryCode: boolean;
   updatedAt: string | null;
   updatedByEmail: string | null;
+  requireDeliveryPhoto: boolean;
+  photoUpdatedAt: string | null;
+  photoUpdatedByEmail: string | null;
+}
+
+/** Qué ajuste cambiar: uno o los dos. Sin ninguno el servidor responde 400. */
+export interface DeliveryCodeSettingsChange {
+  requireDeliveryCode?: boolean;
+  requireDeliveryPhoto?: boolean;
 }
 
 export async function getDeliveryCodeSettings() {
@@ -87,8 +99,8 @@ export async function getDeliveryCodeSettings() {
 }
 
 /** Solo el dueño del negocio: el servidor responde 403 a cualquier otro usuario. */
-export async function updateDeliveryCodeSettings(requireDeliveryCode: boolean) {
-  const { data } = await axiosAuth.put<DeliveryCodeSettings>(`${base()}/settings`, { requireDeliveryCode });
+export async function updateDeliveryCodeSettings(change: DeliveryCodeSettingsChange) {
+  const { data } = await axiosAuth.put<DeliveryCodeSettings>(`${base()}/settings`, change);
   return data;
 }
 

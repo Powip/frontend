@@ -18,6 +18,7 @@ import {
   DELIVERED_VIA_LABEL,
   DELIVERY_REVIEW_STATUS,
   type DeliveryReviewListItem,
+  isPhotoNotRequired,
   listDeliveryReviews,
 } from "@/services/deliveryReviewService";
 import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
@@ -31,6 +32,9 @@ type View = Scope | "codes";
 
 /** Tope de pedidos por aprobación en bloque (el mismo del servidor). */
 const APPROVE_LIMIT = 50;
+
+/** Se aprueba con un clic si tiene foto o si la tienda no la pedía en esa entrega. */
+const canApprove = (row: DeliveryReviewListItem) => row.photos > 0 || isPhotoNotRequired(row.photo);
 
 const TABS: Array<{ value: View; label: string }> = [
   { value: "pending", label: "Por validar" },
@@ -211,8 +215,8 @@ export function DeliveryReviewView({ initialView = "pending", codes }: DeliveryR
       ) : (
         groups.map((rows) => {
           const { linkId, driverName, courierName, linkLabel } = rows[0];
-          const withPhoto = rows.filter((row) => row.photos > 0).slice(0, APPROVE_LIMIT);
-          const withoutPhoto = rows.filter((row) => row.photos === 0).length;
+          const withPhoto = rows.filter(canApprove).slice(0, APPROVE_LIMIT);
+          const withoutPhoto = rows.filter((row) => !canApprove(row)).length;
           const route = list.data?.routes?.find((item) => item.linkId === linkId);
           const rest =
             others.data?.orders.filter(
@@ -360,7 +364,7 @@ export function DeliveryReviewView({ initialView = "pending", codes }: DeliveryR
                                 <ClipboardCheck />{" "}
                                 {row.reviewStatus === "PENDING" ? "Revisar" : "Ver"}
                               </Button>
-                              {row.reviewStatus === "PENDING" && row.photos > 0 && (
+                              {row.reviewStatus === "PENDING" && canApprove(row) && (
                                 <Button
                                   size="sm"
                                   disabled={approve.isPending}
@@ -417,8 +421,8 @@ export function DeliveryReviewView({ initialView = "pending", codes }: DeliveryR
                     }
                   >
                     {approving && <Loader2 className="animate-spin" />}
-                    Aprobar {withPhoto.length} {withPhoto.length === 1 ? "entrega" : "entregas"} con
-                    foto
+                    Aprobar {withPhoto.length} {withPhoto.length === 1 ? "entrega" : "entregas"}
+                    {withPhoto.every((row) => row.photos > 0) && " con foto"}
                   </Button>
                   <p className="flex-1 basis-64 text-xs text-muted-foreground">
                     {withoutPhoto > 0 && `${withoutPhoto} sin foto: revísalas una por una. `}

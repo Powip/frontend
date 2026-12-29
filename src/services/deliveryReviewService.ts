@@ -16,6 +16,12 @@ export interface DeliveryPhotoStatus {
   reason: string | null;
 }
 
+/** Motivo que anota el servidor cuando la tienda (o el link) no pidió la foto: no es una falla, la entrega se aprueba igual. */
+export const PHOTO_NOT_REQUIRED_REASON = "La tienda no pide foto en esta entrega";
+
+export const isPhotoNotRequired = (photo?: DeliveryPhotoStatus) =>
+  photo?.state === "NONE" && photo.reason === PHOTO_NOT_REQUIRED_REASON;
+
 export interface DeliveryReviewListItem {
   orderId: string;
   orderNumber: string;

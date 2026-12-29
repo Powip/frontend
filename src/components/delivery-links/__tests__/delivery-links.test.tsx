@@ -7,6 +7,7 @@ import { DeliveryLinkGuideCard } from "../DeliveryLinkGuideCard";
 import { DeliveryLinkOrdersDialog } from "../DeliveryLinkOrdersDialog";
 import { NuevoLinkDialog } from "../NuevoLinkDialog";
 import * as service from "@/services/deliveryLinksService";
+import * as codesService from "@/services/deliveryCodesService";
 import type { DeliveryLinkSummary } from "@/services/deliveryLinksService";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -25,6 +26,12 @@ jest.mock("@/services/deliveryLinksService", () => ({
   settleDeliveryLinkGuide: jest.fn(),
 }));
 
+jest.mock("@/services/deliveryCodesService", () => ({
+  ...jest.requireActual("@/services/deliveryCodesService"),
+  getDeliveryCodeSettings: jest.fn(),
+}));
+
+const getStoreSettings = jest.mocked(codesService.getDeliveryCodeSettings);
 const createLink = jest.mocked(service.createDeliveryLink);
 const cancelLink = jest.mocked(service.cancelDeliveryLink);
 const listByGuide = jest.mocked(service.listGuideDeliveryLinks);
@@ -72,6 +79,14 @@ function withQuery(ui: ReactNode) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getStoreSettings.mockResolvedValue({
+    requireDeliveryCode: true,
+    updatedAt: null,
+    updatedByEmail: null,
+    requireDeliveryPhoto: true,
+    photoUpdatedAt: null,
+    photoUpdatedByEmail: null,
+  });
   Object.assign(navigator, { clipboard: { writeText: jest.fn().mockResolvedValue(undefined) } });
 });
 
@@ -79,7 +94,7 @@ describe("NuevoLinkDialog", () => {
   it("desde una guía: marca los pedidos listos, bloquea el entregado y crea con la validez elegida", async () => {
     createLink.mockResolvedValue({ link: link(), url: "http://localhost:3063/rep/abc" });
     const onCreated = jest.fn();
-    render(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={onCreated} />);
+    render(withQuery(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={onCreated} />));
 
     expect(screen.getByLabelText("Pedido ORD-000005")).toBeChecked();
     expect(screen.getByLabelText("Pedido ORD-000006")).toBeChecked();
@@ -98,10 +113,82 @@ describe("NuevoLinkDialog", () => {
       expect.objectContaining({ guideId: "g-1", orderIds: ["o-1"], driverName: "Carlos", courierName: "Olva Courier", validity: "48H" }),
     );
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("http://localhost:3063/rep/abc");
+    // Sin tocar los interruptores no se manda elección propia: vale el ajuste de la tienda.
+    const sentConfig = createLink.mock.calls[0][0].config;
+    expect(sentConfig).not.toHaveProperty("requireCode");
+    expect(sentConfig).not.toHaveProperty("requirePhoto");
+  });
+
+  it("parte del ajuste de la tienda y manda la elección solo si se cambia para esta guía", async () => {
+    getStoreSettings.mockResolvedValue({
+      requireDeliveryCode: true,
+      updatedAt: null,
+      updatedByEmail: null,
+      requireDeliveryPhoto: true,
+      photoUpdatedAt: null,
+      photoUpdatedByEmail: null,
+    });
+    createLink.mockResolvedValue({ link: link(), url: "http://localhost:3063/rep/abc" });
+    const onCreated = jest.fn();
+    render(withQuery(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={onCreated} />));
+
+    const photo = screen.getByLabelText("Pedir la foto de la entrega");
+    const code = screen.getByLabelText("Pedir el código del cliente");
+    await waitFor(() => expect(photo).not.toBeDisabled());
+    expect(photo).toBeChecked();
+    expect(code).toBeChecked();
+    expect(screen.getAllByText("Igual que la tienda: se pide.")).toHaveLength(2);
+
+    fireEvent.click(photo);
+    expect(photo).not.toBeChecked();
+    expect(screen.getByText("Cambiado solo para esta guía: no se pide.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Nombre del repartidor"), { target: { value: "Carlos" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generar y copiar link/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const sentConfig = createLink.mock.calls[0][0].config;
+    expect(sentConfig).toMatchObject({ requirePhoto: false });
+    expect(sentConfig).not.toHaveProperty("requireCode");
+  });
+
+  it("si la tienda no pide código ni foto, los interruptores parten apagados y volver a prender manda la elección", async () => {
+    getStoreSettings.mockResolvedValue({
+      requireDeliveryCode: false,
+      updatedAt: null,
+      updatedByEmail: null,
+      requireDeliveryPhoto: false,
+      photoUpdatedAt: null,
+      photoUpdatedByEmail: null,
+    });
+    createLink.mockResolvedValue({ link: link(), url: "http://localhost:3063/rep/abc" });
+    const onCreated = jest.fn();
+    render(withQuery(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={onCreated} />));
+
+    const code = screen.getByLabelText("Pedir el código del cliente");
+    await waitFor(() => expect(screen.getAllByText("Igual que la tienda: no se pide.")).toHaveLength(2));
+    expect(code).not.toBeChecked();
+    expect(screen.getByLabelText("Pedir la foto de la entrega")).not.toBeChecked();
+
+    fireEvent.click(code);
+    expect(code).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Nombre del repartidor"), { target: { value: "Carlos" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generar y copiar link/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const sentConfig = createLink.mock.calls[0][0].config;
+    expect(sentConfig).toMatchObject({ requireCode: true });
+    expect(sentConfig).not.toHaveProperty("requirePhoto");
+  });
+
+  it("si no se puede leer el ajuste de la tienda, parte pidiendo todo como hoy", async () => {
+    getStoreSettings.mockRejectedValue(new Error("403"));
+    render(withQuery(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={jest.fn()} />));
+    await waitFor(() => expect(screen.getByLabelText("Pedir la foto de la entrega")).not.toBeDisabled());
+    expect(screen.getByLabelText("Pedir la foto de la entrega")).toBeChecked();
+    expect(screen.getByLabelText("Pedir el código del cliente")).toBeChecked();
   });
 
   it("sin guía fija: pide elegir la guía", () => {
-    render(<NuevoLinkDialog open onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />);
+    render(withQuery(<NuevoLinkDialog open onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />));
     expect(screen.getByText("Elige la guía.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Guía"), { target: { value: "g-1" } });
     expect(screen.getByText("Irán todos los pedidos de la guía listos para entregar.")).toBeInTheDocument();
@@ -109,14 +196,14 @@ describe("NuevoLinkDialog", () => {
 
   it("v2.3: solo ofrece guías y couriers de motorizado o courier manual", () => {
     const moto = { ...GUIDE, id: "g-2", guideNumber: "GE-202611-00002", courierName: "Motorizado Propio" };
-    render(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE, moto]} onCreated={jest.fn()} />);
+    render(withQuery(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE, moto]} onCreated={jest.fn()} />));
     const options = (label: string) => [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((option) => option.text);
     expect(options("Guía")).toEqual(["Seleccionar guía…", "GE-202611-00002 · Motorizado Propio"]);
     expect(options("Courier")).toEqual(["Seleccionar courier…", "Motorizado propio", "InDriver", "Otro"]);
   });
 
   it("v2.3: sin guías que lleven link, lo dice", () => {
-    render(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />);
+    render(withQuery(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />));
     expect(screen.getByText("No hay guías de motorizado o courier manual aprobadas, asignadas ni en ruta.")).toBeInTheDocument();
   });
 });

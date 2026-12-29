@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { deliveryLinkError } from "@/services/deliveryLinksService";
 import {
   type DeliveryPhotoStatus,
+  isPhotoNotRequired,
   uploadStoreDeliveryPhoto,
 } from "@/services/deliveryReviewService";
 
@@ -55,6 +56,12 @@ export function DeliveryPhotoState({
   });
 
   if (!photo || photo.state === "OK") return null;
+  if (isPhotoNotRequired(photo))
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="delivery-photo-state">
+        Sin foto: la tienda no la pide en esta entrega.
+      </p>
+    );
   return (
     <div className="space-y-1.5 text-xs" data-testid="delivery-photo-state">
       <p className="text-amber-800 dark:text-amber-300">

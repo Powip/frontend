@@ -13,6 +13,12 @@ export interface DeliveryLinkConfig {
   allowVoucher: boolean;
   allowCash: boolean;
   requireDeliveryPhoto: boolean;
+  /**
+   * Elegido al generar el link: ¿el repartidor pide el código del cliente / toma la foto de la entrega?
+   * Sin valor = vale el ajuste de la empresa (Entregas por validar > Códigos de entrega).
+   */
+  requireCode?: boolean;
+  requirePhoto?: boolean;
 }
 
 export const DEFAULT_DELIVERY_LINK_CONFIG: DeliveryLinkConfig = {
