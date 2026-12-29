@@ -112,7 +112,7 @@ function Tarjeta({ s, administra, onVer, onDetalle }: { s: Solicitud; administra
       )}
       <p className="text-sm">
         {s.causa && <b>{s.causa === "negocio" ? "Error nuestro" : "El cliente cambió de opinión"}: </b>}
-        {s.motivo}{" "}
+        {s.motivo}{" · "}
         <span className="text-muted-foreground">Pidió: {s.creadoNombre ?? "Ventas"}, {dateTimeLabel(s.createdAt)}</span>
       </p>
       {s.tieneCaptura && <Button size="sm" variant="link" className="h-auto px-0" onClick={() => void abrirCaptura(s.id)}>Ver captura</Button>}
@@ -120,7 +120,7 @@ function Tarjeta({ s, administra, onVer, onDetalle }: { s: Solicitud; administra
         <p className="mt-2 text-sm text-muted-foreground">
           {s.estado === "rechazada" ? `Motivo: ${s.respuesta ?? "—"}` : s.respuesta}
           {!!s.costoExtra && ` Costo extra: ${soles(s.costoExtra)}, ${s.causa === "cliente" ? "lo paga el cliente" : "lo asumió el negocio"}.`}
-          {s.resueltoNombre && ` Confirmó ${s.resueltoNombre}, ${dateTimeLabel(s.resueltoEn)}.`}
+          {s.resueltoNombre && ` · Confirmó ${s.resueltoNombre}, ${dateTimeLabel(s.resueltoEn)}`}
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">

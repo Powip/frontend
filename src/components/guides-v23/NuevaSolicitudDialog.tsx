@@ -426,7 +426,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
         </>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {!bloqueada && falta && <span role="status" className="mr-auto text-sm text-amber-700 dark:text-amber-300">{falta}</span>}
+        {!bloqueada && falta && <span role="status" className={`text-sm text-amber-700 dark:text-amber-300 ${ctx.puedeResolver && !alInstante && tipo !== "clave" ? "basis-full" : "mr-auto"}`}>{falta}</span>}
         <Button variant="outline" onClick={onClose}>{bloqueada ? "Cerrar" : "Cancelar"}</Button>
         {enCurso && !ctx.cerrado ? (
           <Button onClick={() => onAbrir({ id: enCurso })}>Abrir esa solicitud</Button>

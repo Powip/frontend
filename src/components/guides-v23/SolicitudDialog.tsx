@@ -241,7 +241,7 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
                 <Label htmlFor="res-metodo">Cómo se corrige{deShalom ? " en Shalom" : ""}</Label>
                 <select id="res-metodo" value={metodo} onChange={(e) => setMetodo(e.target.value as MetodoDestino)}
                   className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
-                  {(Object.keys(METODOS) as MetodoDestino[]).map((m) => <option key={m} value={m}>{METODOS[m]}</option>)}
+                  {(Object.keys(METODOS) as MetodoDestino[]).map((m) => <option key={m} value={m}>{m === "reenvia" && deShalom ? "Shalom lo reenvía a la correcta" : METODOS[m]}</option>)}
                 </select>
               </div>
               {metodo !== "recoge" && campo("res-costo", "Costo extra (S/)", costo, setCosto, { inputMode: "decimal", placeholder: "0.00" })}
