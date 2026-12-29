@@ -25,6 +25,7 @@ import {
 } from "@/services/shopifyStockService";
 import ShopifyStockModeDialog from "./ShopifyStockModeDialog";
 import ShopifyStockReportDialog from "./ShopifyStockReportDialog";
+import ShopifyStockZeroHold from "./ShopifyStockZeroHold";
 import StockCounterGrid from "./StockCounterGrid";
 import { useShopifyStockRun } from "./useShopifyStockRun";
 
@@ -153,6 +154,8 @@ export default function ShopifyStockShopCard({
           )}
         </div>
       ) : null}
+
+      <ShopifyStockZeroHold shop={shop} isAdmin={isAdmin} onOpenReport={() => setReportOpen(true)} onConfirmed={onRefresh} />
 
       {shop.stockPublishError ? (
         <p className="text-sm text-red-700 dark:text-red-400">

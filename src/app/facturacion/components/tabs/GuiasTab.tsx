@@ -2,19 +2,21 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FileCode2, FileDown, FileText, Plus, RefreshCw, Search, Send, Truck } from "lucide-react";
+import { AlertTriangle, Ban, FileCode2, FileDown, FileText, Plus, RefreshCw, Search, Send, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import GreIssueDialog from "@/components/gre/GreIssueDialog";
 import { GreModeBanner } from "@/components/gre/GreModeBanner";
 import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
+  markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
@@ -25,6 +27,7 @@ import type {
   DespatchTransferReason,
 } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
 import {
+  canMarkVoidedInSol,
   GRE_MODE_LABEL,
   GRE_REASON_LABEL,
   GRE_STATUS_CLASS,
@@ -77,6 +80,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<DespatchAdvice | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
   const query = useDespatchAdvices(
@@ -122,6 +126,21 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       refresh();
     },
     onError: (error) => toast.error(greErrorMessage(error, "No se pudo reenviar la guía.")),
+    onSettled: () => setBusyId(null),
+  });
+
+  // Solo anota la baja que la empresa ya hizo en SUNAT SOL: no habla con SUNAT.
+  const markVoided = useMutation({
+    mutationFn: ({ advice, reason }: { advice: DespatchAdvice; reason: string }) => markDespatchAdviceVoidedInSolApi(advice.id, reason.trim() || null),
+    onMutate: ({ advice }) => setBusyId(advice.id),
+    onSuccess: (advice) => {
+      toast.success(
+        `${advice.number} quedó como dada de baja en SUNAT SOL.${advice.externalReference ? ` Ya puedes emitir otra guía para ${advice.externalReference}.` : ""}`,
+      );
+      setVoiding(null);
+      refresh();
+    },
+    onError: (error) => toast.error(greErrorMessage(error, "No se pudo marcar la guía como dada de baja.")),
     onSettled: () => setBusyId(null),
   });
 
@@ -266,8 +285,10 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                 ) : (
                   rows.map((advice) => {
                     const busy = busyId === advice.id;
-                    const detail =
-                      advice.status === "REJECTED"
+                    const voided = Boolean(advice.voidedInSolAt);
+                    const detail = voided
+                      ? `Dada de baja en SUNAT SOL${advice.voidedInSolReason ? `: ${advice.voidedInSolReason}` : "."}`
+                      : advice.status === "REJECTED"
                         ? greRejectionText(advice.sunatCode, advice.sunatDescription)
                         : advice.status === "PENDING"
                           ? greLastErrorText(advice.lastError)
@@ -278,7 +299,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                       <TableRow key={advice.id} data-testid={`gre-${advice.number}`}>
                         <TableCell className="whitespace-nowrap text-xs">{day(advice.issueDate)}</TableCell>
                         <TableCell className="whitespace-nowrap font-mono text-xs font-semibold">{advice.number}</TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="min-w-[8rem] whitespace-normal break-words text-xs">
                           {advice.externalReference ?? "—"}
                           {advice.payload.recipient?.name ? <div className="text-[11px] text-muted-foreground">{advice.payload.recipient.name}</div> : null}
                         </TableCell>
@@ -286,11 +307,20 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                           {advice.transferReason} · {GRE_REASON_LABEL[advice.transferReason]}
                           <div className="text-[11px] text-muted-foreground">{GRE_MODE_LABEL[advice.transportMode]}</div>
                         </TableCell>
-                        <TableCell className="max-w-[16rem] text-xs">{advice.payload.destination?.address ?? "—"}</TableCell>
+                        <TableCell className="min-w-[10rem] max-w-[16rem] whitespace-normal break-words text-xs leading-snug">
+                          {advice.payload.destination?.address ?? "—"}
+                        </TableCell>
                         <TableCell className="min-w-[14rem] max-w-[16rem] whitespace-normal">
-                          <Badge variant="outline" className={`border-transparent font-semibold ${GRE_STATUS_CLASS[advice.status]}`}>
-                            {GRE_STATUS_LABEL[advice.status]}
-                          </Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className={`border-transparent font-semibold ${GRE_STATUS_CLASS[advice.status]}`}>
+                              {GRE_STATUS_LABEL[advice.status]}
+                            </Badge>
+                            {voided ? (
+                              <Badge variant="outline" className="border-transparent bg-zinc-200 font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                                Dada de baja (SOL)
+                              </Badge>
+                            ) : null}
+                          </div>
                           {detail ? <p className="mt-1 whitespace-normal break-words text-[11px] leading-snug text-muted-foreground">{detail}</p> : null}
                         </TableCell>
                         <TableCell>
@@ -303,6 +333,19 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                             {advice.status === "PENDING" ? (
                               <Button type="button" size="sm" variant="outline" className="h-8 gap-1" disabled={busy || Boolean(blockReason)} onClick={() => resend.mutate(advice)}>
                                 <Send className="h-3.5 w-3.5" aria-hidden="true" /> Reenviar
+                              </Button>
+                            ) : null}
+                            {canMarkVoidedInSol(advice) ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 gap-1"
+                                disabled={busy}
+                                title="Si ya la diste de baja en SUNAT SOL, anótalo aquí para poder emitir otra guía"
+                                onClick={() => setVoiding(advice)}
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" /> Dada de baja en SOL
                               </Button>
                             ) : null}
                             {advice.hasSignedXml ? (
@@ -355,9 +398,67 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
         />
       ) : null}
 
+      {voiding ? (
+        <VoidedInSolDialog
+          advice={voiding}
+          busy={markVoided.isPending}
+          onClose={() => (markVoided.isPending ? undefined : setVoiding(null))}
+          onConfirm={(reason) => markVoided.mutate({ advice: voiding, reason })}
+        />
+      ) : null}
+
       {orderId ? <GreIssueDialog source={{ kind: "order", orderId }} onClose={() => setOrderId(null)} /> : null}
       {manual ? <GreIssueDialog source={{ kind: "manual" }} onClose={() => setManual(false)} /> : null}
     </div>
+  );
+}
+
+const VOID_REASON_MAX = 250;
+
+function VoidedInSolDialog({
+  advice,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  advice: DespatchAdvice;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>¿Ya diste de baja la guía {advice.number} en SUNAT SOL?</DialogTitle>
+          <DialogDescription>
+            Powip no puede anular guías en SUNAT: eso se hace en SUNAT SOL. Si ya lo hiciste, márcala aquí para que deje de contar
+            {advice.externalReference ? ` y puedas emitir otra guía para ${advice.externalReference}` : ""}. No se puede deshacer.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1 text-sm">
+          <label htmlFor="gre-voided-in-sol-reason">Motivo (opcional)</label>
+          <Textarea
+            id="gre-voided-in-sol-reason"
+            aria-label="Motivo de la baja"
+            placeholder="Ej.: dirección de llegada equivocada"
+            maxLength={VOID_REASON_MAX}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={2}
+          />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={() => onConfirm(reason)} disabled={busy}>
+            {busy ? "Guardando…" : "Sí, ya la di de baja"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

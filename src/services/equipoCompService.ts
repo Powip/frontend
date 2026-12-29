@@ -106,6 +106,8 @@ export interface CompConfig {
   pct: { pct: number; scope: Alcance; tiendas: string[] };
   rules: Regla[];
   courier?: string | null;
+  /** Código de cupón de la vendedora (minúsculas). Cuenta si Reglas › bloque 4 atribuye la venta por cupón. */
+  cupon?: string | null;
 }
 
 export interface Asistencia {
@@ -637,6 +639,34 @@ export async function getCompReglas(): Promise<ReglasEmpresa> {
 
 export async function guardarCompReglas(reglas: ReglasEmpresa): Promise<ReglasEmpresa> {
   const { data } = await axiosAuth.put(`${base()}/reglas`, { reglas });
+  return data;
+}
+
+export interface PedidoPrueba {
+  orderId: string;
+  codigo: string | null;
+  cliente: string | null;
+  total: number;
+  creado: string | null;
+  marcadoPor: string | null;
+  marcadoEn: string | null;
+}
+
+export interface PedidosPrueba {
+  /** false si la base aún no tiene la tabla de pedidos de prueba. */
+  disponible: boolean;
+  pedidos: PedidoPrueba[];
+}
+
+/** Pedidos marcados como prueba: no cuentan para comisiones ni metas (Reglas › bloque 3). */
+export async function getPedidosPrueba(): Promise<PedidosPrueba> {
+  const { data } = await axiosAuth.get(`${base()}/pruebas`);
+  return data;
+}
+
+/** Marca o desmarca un pedido como prueba por su código (solo el administrador). */
+export async function marcarPedidoPrueba(codigo: string, prueba: boolean): Promise<PedidosPrueba> {
+  const { data } = await axiosAuth.post(`${base()}/pruebas`, { codigo, prueba });
   return data;
 }
 

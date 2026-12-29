@@ -7,7 +7,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { EmisionPipeline } from "@/app/facturacion/components/EmisionPipeline";
 import { GiftChoicePanel } from "@/app/facturacion/components/GiftChoicePanel";
 import { IssuerSelectField } from "@/app/facturacion/components/IssuerSelectField";
-import { ItemsEditTable } from "@/app/facturacion/components/ItemsEditTable";
+import { ItemsEditTable, ItemsErrorsList } from "@/app/facturacion/components/ItemsEditTable";
 import { EmissionResult } from "@/app/facturacion/components/modals/EmissionResult";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
 import { ZeroValueLinesAlert } from "@/app/facturacion/components/ZeroValueLinesAlert";
@@ -867,6 +867,7 @@ export default function EmitirComprobanteModal({
                               </FormControl>
 
                               <FormMessage />
+                              <ItemsErrorsList />
                             </FormItem>
                           )}
                         />

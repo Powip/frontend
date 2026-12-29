@@ -91,6 +91,12 @@ export interface DespatchAdvice {
   hasCdr: boolean;
   sendAttempts: number;
   lastError: string | null;
+  /**
+   * La empresa la dio de baja en SUNAT SOL (la API de SUNAT no anula guías).
+   * `status` sigue siendo el veredicto de SUNAT. Opcional: un ms-sunat viejo no lo manda.
+   */
+  voidedInSolAt?: string | null;
+  voidedInSolReason?: string | null;
   payload: DespatchAdvicePayload;
   createdAt: string;
   updatedAt: string;
