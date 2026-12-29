@@ -353,6 +353,18 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(agencyCalls()).toHaveLength(0);
   }, 20000);
 
+  it("con «Otros» y «SHALOM» escrito a mano ofrece la lista de agencias de Shalom", async () => {
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(method(), "OTROS");
+    await user.click(screen.getByRole("button", { name: "Recojo en agencia" }));
+    expect(screen.queryByText(/¿Va por Shalom\?/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Agencia y sucursal de este pedido"), "SHALOM");
+    expect(screen.getByText(/¿Va por Shalom\?/)).toBeInTheDocument();
+    await waitFor(() => expect(agencyCalls().length).toBeGreaterThan(0));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+  }, 20000);
+
   it("cambiar de Shalom a otro método descarta también el id: la agencia escrita a mano no lo lleva", async () => {
     http.post.mockResolvedValue({ data: { id: "order-created", payments: [], deliverySnapshot: { type: "AGENCY", agency: "Olva — Sucursal Centro" } } });
     mountPage();

@@ -1589,6 +1589,31 @@ describe('precarga de la agencia guardada en el pedido', () => {
     expect(agencySearchTerms().filter((term) => term === 'Agencia Fantasma')).toHaveLength(1);
   });
 
+  it('si por el nombre no aparece, vuelve a las agencias del distrito', async () => {
+    (axios.get as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve({ data: { success: true, data: /Fantasma$/.test(String(url)) ? [] : [MOCK_AGENCY, MOCK_AGENCY_SURCO] } }),
+    );
+
+    await renderModal({ orders: [withSavedAgency('Shalom — Agencia Fantasma')] });
+
+    await waitFor(() => expect(agencySearchTerms()).toContain('Agencia Fantasma'));
+    await waitFor(() => expect(screen.getAllByPlaceholderText('Buscar distrito / provincia').some((i) => (i as HTMLInputElement).value === MOCK_ORDER.customer.district)).toBe(true));
+  });
+
+  it('con «SHALOM» a secas no busca esa palabra y sugiere la agencia escrita en la dirección', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
+    const user = userEvent.setup();
+
+    await renderModal({
+      orders: [withSavedAgency('SHALOM', undefined, { customer: { ...MOCK_ORDER.customer, address: 'SURCO SHALOM' } })],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Usar Agencia Surco en ORD-001' }));
+    expect(selectsWithValue('SURCO')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Usar / })).not.toBeInTheDocument();
+    expect(agencySearchTerms()).not.toContain('SHALOM');
+  });
+
   it('un pedido a domicilio (sin agencia guardada) no preselecciona nada', async () => {
     (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
 
