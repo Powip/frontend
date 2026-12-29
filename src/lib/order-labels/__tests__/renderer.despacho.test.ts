@@ -239,3 +239,33 @@ it("medios de pago combinados (« / » de ms-ventas): banda pendiente y pagada c
   expect(text(render({ ...ORD_158663, metodo_pago: "MERCADO_PAGO / YAPE" }, v).querySelector('[data-blk="cobro"] .l'))).toBe("COBRAR AL ENTREGAR MERCADO PAGO / YAPE");
   expect(text(render({ ...ORD_155373, adelanto_metodo: "YAPE / PLIN" }, v).querySelector('[data-blk="cobro"] .band.paid .l'))).toBe("PAGADO · NO COBRAR YAPE / PLIN");
 });
+
+describe("tracking grande (LivNativa): el tracking con el tamaño del Nº de pedido", () => {
+  const nums = (doc: Document) => Array.from(doc.querySelectorAll('[data-blk="ident"] .num')).map((el) => el.textContent);
+  const conGrande = (fields: Record<string, boolean> = {}) => setBlock(desp, "ident", { fields: { tracking_grande: true, ...fields } });
+
+  it("apagado o ausente: la etiqueta es idéntica a la de siempre", () => {
+    // Un backend viejo manda la plantilla sin el campo.
+    const sinClave = withConfig(desp, {
+      blocks: desp.config.blocks.map((b) => ({ ...b, fields: Object.fromEntries(Object.entries(b.fields).filter(([k]) => k !== "tracking_grande")) })),
+    });
+    const html = (t: typeof desp) => render(ORD_158663, t).body.innerHTML;
+    expect(html(setBlock(desp, "ident", { fields: { tracking_grande: false } }))).toBe(html(sinClave));
+    expect(nums(render(ORD_158663, sinClave))).toEqual(["ORD-158663"]);
+  });
+  it("encendido: título y número grande, una sola vez, sin tocar el Nº de pedido", () => {
+    const doc = render(ORD_158663, conGrande());
+    expect(nums(doc)).toEqual(["ORD-158663", "SH-998877"]);
+    expect(doc.body.textContent?.split("SH-998877")).toHaveLength(2);
+    expect(doc.querySelectorAll('[data-blk="ident"] .k')[1]?.textContent).toBe("Tracking");
+  });
+  it("con el campo Tracking apagado, o sin tracking en el pedido, no imprime nada", () => {
+    expect(nums(render(ORD_158663, conGrande({ tracking: false })))).toEqual(["ORD-158663"]);
+    expect(nums(render({ ...ORD_158663, tracking: null }, conGrande()))).toEqual(["ORD-158663"]);
+  });
+  it("un tracking larguísimo se parte en vez de salirse, y va escapado", () => {
+    const el = render({ ...ORD_158663, tracking: "<b>" + "9".repeat(60) }, conGrande()).querySelectorAll<HTMLElement>('[data-blk="ident"] .num')[1];
+    expect(el.textContent).toBe("<b>" + "9".repeat(60));
+    expect(el.getAttribute("style")).toContain("overflow-wrap:anywhere");
+  });
+});

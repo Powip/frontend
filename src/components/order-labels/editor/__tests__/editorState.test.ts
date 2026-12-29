@@ -29,7 +29,7 @@ describe("catálogo", () => {
     expect(Object.keys(LABEL_BLOCK_CATALOG.despacho)).toEqual(["rem", "cour", "dest", "cobro", "ident", "pie", "custom"]);
     expect(LABEL_BLOCK_CATALOG.picking.envio.fields.map((f) => f.key)).toEqual(["courier", "modalidad", "almacen", "tracking", "oficina", "codigo", "clave"]);
     expect(LABEL_BLOCK_CATALOG.picking.prod.fields.at(-1)).toEqual({ key: "series", name: "IMEI / serie" });
-    expect(LABEL_BLOCK_CATALOG.despacho.ident.fields.map((f) => f.key)).toEqual(["qr", "barras", "numero", "guia", "items", "tracking"]);
+    expect(LABEL_BLOCK_CATALOG.despacho.ident.fields.map((f) => f.key)).toEqual(["qr", "barras", "numero", "guia", "items", "tracking", "tracking_grande"]);
     expect(LABEL_BLOCK_CATALOG.despacho.custom).toEqual({ name: "Campos propios", description: "Textos fijos que agrega el negocio", fields: [] });
     expect(BUILTIN_SIZE_OPTIONS.map((s) => s.key)).toEqual(["10x10", "10x15", "t80", "a4"]);
   });
