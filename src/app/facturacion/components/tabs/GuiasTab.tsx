@@ -16,11 +16,12 @@ import { GreModeBanner } from "@/components/gre/GreModeBanner";
 import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
+  getUbigeoApi,
   markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
-import { greKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
+import { greKeys, ubigeoKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
 import type {
   DespatchAdvice,
   DespatchAdviceStatus,
@@ -40,7 +41,7 @@ import {
 } from "@/features/sunat/despatch-advice/utils/gre-form";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
-import { type DespatchAdviceIssuer, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
+import { type DespatchAdviceIssuer, type DespatchAdvicePlaceNames, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
 import { downloadFile } from "@/utils/http/download-file";
 
 // FEAT-24 H12 — Facturación › Guías de remisión, real (reemplaza el mock en
@@ -153,6 +154,23 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
     }
   };
 
+  // La guía guarda solo el código de ubigeo: los nombres (distrito, provincia,
+  // departamento) se leen del catálogo INEI al imprimir, así también salen al
+  // reimprimir guías ya emitidas. Si el catálogo no responde, se imprime sin ellos.
+  const placeNames = async (ubigeo: string | undefined): Promise<DespatchAdvicePlaceNames | null> => {
+    if (!ubigeo || !/^\d{6}$/.test(ubigeo)) return null;
+    try {
+      return await queryClient.fetchQuery({
+        queryKey: ubigeoKeys.code(ubigeo),
+        queryFn: ({ signal }) => getUbigeoApi(ubigeo, signal),
+        retry: false,
+        staleTime: Infinity,
+      });
+    } catch {
+      return null;
+    }
+  };
+
   const downloadGrePdf = async (advice: DespatchAdvice) => {
     // Sin ningún RUC activo no se imprime (#310, #314): el PDF no adivina el RUC.
     if (!issuer) {
@@ -170,7 +188,11 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
         const QRCode = await import("qrcode");
         qrDataUrl = await QRCode.toDataURL(advice.qrUrl, { margin: 1, width: 256 });
       }
-      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl }));
+      const [origin, destination] = await Promise.all([
+        placeNames(advice.payload?.origin?.ubigeo),
+        placeNames(advice.payload?.destination?.ubigeo),
+      ]);
+      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl, places: { origin, destination } }));
     } catch {
       toast.error("No se pudo generar el PDF de la guía.");
     }

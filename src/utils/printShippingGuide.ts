@@ -21,6 +21,15 @@ function renderMapsUrl(value?: string | null): string {
   return `<span class="maps">Google Maps: <a href="${safe}">${safe}</a></span>`;
 }
 
+/**
+ * Distrito · provincia · departamento del cliente (en el pedido, `city` es el departamento).
+ * Las agencias de provincia necesitan la provincia en el papel, no solo el distrito.
+ */
+export function placeLine(customer: Pick<OrderDetail["customer"], "district" | "province" | "city">): string {
+  const parts = [customer.district, customer.province, customer.city].map((part) => part?.trim()).filter(Boolean);
+  return parts.length ? parts.join(" · ") : "-";
+}
+
 /** FEAT-44: qué es el pedido vinculado, para que quien reparte no lo confunda con una venta. */
 function vinculadoImpreso(cambios: OrderDetail["cambios"]): string {
   const c = cambios?.find((x) => x.esVinculado);
@@ -118,7 +127,7 @@ export function printShippingGuide(
         <span>DNI ${escapePrintHtml(r.order.customer.dni || "—")}</span>
       </td>
       <td class="addr">
-        <span class="dist">${escapePrintHtml(r.order.customer.district || "-")}</span><br/>
+        <span class="dist">${escapePrintHtml(placeLine(r.order.customer))}</span><br/>
         ${escapePrintHtml(r.order.customer.address || "-")}
         ${r.order.delivery?.type === "AGENCY" && r.order.delivery.agency ? `<br/>Agencia: ${escapePrintHtml(r.order.delivery.agency)}` : ""}
         ${renderMapsUrl(r.order.customer.googleMapsUrl)}

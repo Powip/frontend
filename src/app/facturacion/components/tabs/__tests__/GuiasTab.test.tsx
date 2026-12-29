@@ -17,6 +17,7 @@ import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
   getGreSettingsApi,
+  getUbigeoApi,
   listDespatchAdvicesApi,
   markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
@@ -45,6 +46,7 @@ jest.mock("@/features/sunat/despatch-advice/api/despatch-advice.api", () => ({
   downloadDespatchAdviceCdrApi: jest.fn(),
   downloadDespatchAdviceXmlApi: jest.fn(),
   getGreSettingsApi: jest.fn(),
+  getUbigeoApi: jest.fn(),
   listAllDespatchAdvicesApi: jest.fn(),
   listDespatchAdvicesApi: jest.fn(),
   markDespatchAdviceVoidedInSolApi: jest.fn(),
@@ -147,6 +149,16 @@ beforeEach(() => {
   jest.mocked(getGreSettingsApi).mockResolvedValue(SETTINGS);
   jest.mocked(listDespatchAdvicesApi).mockResolvedValue({ items: [ACCEPTED, REJECTED, PENDING, SENT], total: 4, page: 1, pageSize: 20 });
   mockToDataURL.mockResolvedValue("data:image/png;base64,QR");
+  // Catálogo INEI de ms-sunat: nombres por código de ubigeo.
+  jest.mocked(getUbigeoApi).mockImplementation(async (ubigeo: string) => {
+    const names: Record<string, [string, string, string]> = {
+      "150101": ["LIMA", "LIMA", "LIMA"],
+      "150122": ["LIMA", "LIMA", "MIRAFLORES"],
+    };
+    const found = names[ubigeo];
+    if (!found) throw new Error("404");
+    return { ubigeo, department: found[0], province: found[1], district: found[2] };
+  });
 });
 
 describe("GuiasTab", () => {
@@ -287,6 +299,30 @@ describe("GuiasTab", () => {
     expect(spec.meta).toEqual(expect.arrayContaining([["Emisor", "ACME S.A.C. · RUC 20111111111"]]));
     // El encabezado va a nombre del emisor elegido: RUC, razón social y dirección.
     expect(spec.issuer).toEqual({ name: "ACME S.A.C.", ruc: "20111111111", address: "Av. Arequipa 100, Lima" });
+  });
+
+  it("el PDF lleva distrito, provincia y departamento de la partida y la llegada (también al reimprimir)", async () => {
+    const user = setup();
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1));
+    expect(getUbigeoApi).toHaveBeenCalledWith("150101", expect.anything());
+    expect(getUbigeoApi).toHaveBeenCalledWith("150122", expect.anything());
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.head).toEqual(["Punto", "Dirección", "Distrito", "Provincia", "Departamento", "Ubigeo", "Establec."]);
+    expect(places.rows).toEqual([
+      ["Partida", "Jr. Puno 890", "LIMA", "LIMA", "LIMA", "150101", "0001"],
+      ["Llegada", "Av. Larco 123", "MIRAFLORES", "LIMA", "LIMA", "150122", "—"],
+    ]);
+  });
+
+  it("si el catálogo de ubigeo no responde, igual imprime la guía (sin los nombres)", async () => {
+    jest.mocked(getUbigeoApi).mockRejectedValue(new Error("Network Error"));
+    const user = setup();
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1));
+    expect(toast.error).not.toHaveBeenCalled();
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.rows[1]).toEqual(["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"]);
   });
 
   it("sin ningún RUC activo no imprime la guía y lo avisa", async () => {

@@ -82,3 +82,37 @@ describe("despatchAdvicePdfSpec — dada de baja en SUNAT SOL", () => {
     expect(spec.image).toBeDefined();
   });
 });
+
+describe("despatchAdvicePdfSpec — partida y llegada", () => {
+  const placesTable = (spec: ReturnType<typeof despatchAdvicePdfSpec>) => spec.tables?.find((table) => table.title === "Partida y llegada");
+
+  it("pone distrito, provincia y departamento junto a cada dirección (las agencias leen el papel, no el QR)", () => {
+    const spec = despatchAdvicePdfSpec(
+      { ...ADVICE, payload: { ...ADVICE.payload, destination: { ubigeo: "230103", address: "Ernesto 250" } } } as DespatchAdvice,
+      {
+        places: {
+          origin: { department: "LIMA", province: "LIMA", district: "LIMA" },
+          destination: { department: "TACNA", province: "TACNA", district: "CALANA" },
+        },
+      },
+    );
+    expect(placesTable(spec)?.head).toEqual(["Punto", "Dirección", "Distrito", "Provincia", "Departamento", "Ubigeo", "Establec."]);
+    expect(placesTable(spec)?.rows).toEqual([
+      ["Partida", "Jr. Puno 890", "LIMA", "LIMA", "LIMA", "150101", "—"],
+      ["Llegada", "Ernesto 250", "CALANA", "TACNA", "TACNA", "230103", "—"],
+    ]);
+  });
+
+  it("sin los nombres del ubigeo deja guiones y conserva dirección y código", () => {
+    const spec = despatchAdvicePdfSpec(ADVICE, { places: { origin: null } });
+    expect(placesTable(spec)?.rows).toEqual([
+      ["Partida", "Jr. Puno 890", "—", "—", "—", "150101", "—"],
+      ["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"],
+    ]);
+  });
+
+  it("el motivo lleva la descripción escrita cuando la hay", () => {
+    const spec = despatchAdvicePdfSpec({ ...ADVICE, payload: { ...ADVICE.payload, transferReasonDescription: "Retorno de mercadería" } } as DespatchAdvice);
+    expect(spec.meta).toEqual(expect.arrayContaining([["Motivo", "01 · Venta (Retorno de mercadería)"]]));
+  });
+});
