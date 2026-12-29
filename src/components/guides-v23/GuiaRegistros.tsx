@@ -19,9 +19,11 @@ import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterFo
 import {
   confirmarNoCreada,
   corregirGuiaManual,
+  costoSinInformar,
   eliminarGuiaManual,
   ESTADO_REGISTRO,
   guardarGuiaManual,
+  REGISTRO_VENCIDO,
   type DatosGuiaManual,
   type RegistroGuia,
 } from "./registros";
@@ -30,6 +32,10 @@ interface GuiaRegistrosProps {
   guideId: string;
   order: { id: string; orderNumber: string; shalomStatus?: string | null; shippingOffice?: string | null; customer: { fullName: string } };
   registros: readonly RegistroGuia[];
+  /** La guía vigente venció: no se corrige ni se elimina, solo se registra otra. */
+  vencido?: boolean;
+  /** Hora de Lima en que vence la vigente, si todavía no ingresó. */
+  vence?: string | null;
   onChanged: () => void;
 }
 
@@ -59,7 +65,7 @@ function useAccion(onChanged: () => void) {
 }
 
 /** Shalom no confirmó el registro: una persona guarda el número o indica que no se creó. */
-export function RegistroPorVerificar({ guideId, order, onChanged }: Omit<GuiaRegistrosProps, "registros">) {
+export function RegistroPorVerificar({ guideId, order, onChanged }: Omit<GuiaRegistrosProps, "registros" | "vencido" | "vence">) {
   const { saving, run } = useAccion(onChanged);
   const [confirming, setConfirming] = useState(false);
   return (
@@ -106,23 +112,31 @@ export function RegistroPorVerificar({ guideId, order, onChanged }: Omit<GuiaReg
   );
 }
 
+function textoCosto(registro: RegistroGuia): string | null {
+  if (registro.costoEnvio) return `Envío S/ ${Number(registro.costoEnvio).toFixed(2)}`;
+  const falta = costoSinInformar(registro);
+  if (!falta) return null;
+  return falta === "Trayendo de API" ? `Envío: ${falta}` : `Envío — · ${falta}`;
+}
+
 /** Guías de Shalom del pedido, la más nueva primero. Una escrita a mano que no ingresó se puede corregir o eliminar. */
-export function GuiaRegistros({ guideId, order, registros, onChanged }: GuiaRegistrosProps) {
+export function GuiaRegistros({ guideId, order, registros, vencido = false, vence, onChanged }: GuiaRegistrosProps) {
   const { saving, run } = useAccion(onChanged);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   if (registros.length === 0) return null;
 
   const vigente = registros.find((r) => r.estado === "vigente");
+  const yaVencio = vencido || !!vigente?.vencidoEn;
   const editable =
-    vigente?.origen === "manual" && (!order.shalomStatus || ["PENDIENTE", "EXITOSO"].includes(order.shalomStatus)) ? vigente : null;
+    !yaVencio && vigente?.origen === "manual" && (!order.shalomStatus || ["PENDIENTE", "EXITOSO"].includes(order.shalomStatus)) ? vigente : null;
 
   return (
     <div className="border-t pt-2" onClick={(e) => e.stopPropagation()}>
       <p className="mb-1.5 text-xs font-medium text-muted-foreground">Guías de Shalom ({registros.length})</p>
       <ul className="divide-y rounded-[10px] border bg-background">
         {registros.map((r) => {
-          const estado = ESTADO_REGISTRO[r.estado];
+          const estado = r === vigente && yaVencio ? REGISTRO_VENCIDO : ESTADO_REGISTRO[r.estado];
           const vieja = r.estado === "anulado" || r.estado === "eliminado";
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
@@ -135,7 +149,8 @@ export function GuiaRegistros({ guideId, order, registros, onChanged }: GuiaRegi
                   format(new Date(r.creadoEn), "dd/MM HH:mm"),
                   r.origen === "manual" ? "A mano" : null,
                   r.oficina,
-                  r.costoEnvio ? `Envío S/ ${Number(r.costoEnvio).toFixed(2)}` : null,
+                  r === vigente && yaVencio && !r.costoEnvio ? null : textoCosto(r),
+                  r === vigente && vence ? `Vence ${vence}` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
