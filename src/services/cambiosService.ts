@@ -34,7 +34,17 @@ export interface LineaCambio {
   ubicacion: "almacen" | "perdido" | null;
   nombre: string;
   llego: string | null;
+  /** «Cambiarlo por otro»: el producto que se lleva. */
+  nuevo?: string | null;
+  varianteLlegoId?: string | null;
+  varianteNuevaId?: string | null;
+  /** Lo que cuesta de más (o de menos, en negativo) el nuevo. */
+  diferencia?: number;
+  /** Cómo lo recibió almacén. */
+  recepcion?: ResultadoRecepcion | null;
 }
+export type ResultadoRecepcion = "stock" | "merma" | "diferencia" | "perdida";
+export type EtapaDevolucion = "espera" | "transito" | "agencia" | "puerta" | "repartidor" | "diferencia";
 export interface Cambio {
   id: string;
   orderId: string;
@@ -45,8 +55,9 @@ export interface Cambio {
   vinculadoCourier: string | null;
   numero: number;
   codigo: string;
-  causa: ParteCambio;
-  motivo: string;
+  /** Null mientras está «Por definir». */
+  causa: ParteCambio | null;
+  motivo: string | null;
   pagaEnvio: ParteCambio | null;
   costoEnvio: number;
   notaAcuerdo: string | null;
@@ -57,10 +68,35 @@ export interface Cambio {
   destinoAFavor: "devolver" | "saldo" | null;
   dineroDevueltoEn: string | null;
   dineroDevueltoMedio: string | null;
-  estado: "procesando" | "abierto" | "cerrado" | "anulado";
+  estado: "por_definir" | "procesando" | "abierto" | "cerrado" | "anulado";
   estadoTexto: string;
   tipo: TipoCambio;
   puedeAnular: boolean;
+  puedeRecibir?: boolean;
+  puedeCerrarSinCambio?: boolean;
+  /** El repartidor no lo pudo hacer, o el courier devolvió el envío. */
+  noSeHizo?: boolean;
+  origen?: string;
+  /** Productos que el repartidor marcó como faltantes: hay que definir qué se hace. */
+  faltan?: Array<{ itemId: string; nombre: string; cantidad: number }>;
+  entrega?: string[];
+  recoge?: string[];
+  reglaPrecio?: ReglaPrecio | null;
+  momentoPago?: MomentoPago | null;
+  pagoPendiente?: boolean | null;
+  porValidar?: boolean | null;
+  cerradoSinCambio?: boolean;
+  /** Dónde está lo que tiene que volver; «recibido» y «no» ya no esperan nada. */
+  etapa?: EtapaDevolucion | "recibido" | "no" | null;
+  revision?: "bien" | "mal" | "no_tiene" | null;
+  revisionNota?: string | null;
+  avisos?: number;
+  /** Qué pasó en la recepción con diferencia. */
+  devNota?: string | null;
+  recibiendo?: boolean;
+  recibidoEn?: string | null;
+  recibidoNombre?: string | null;
+  stockPendiente?: boolean;
   /** Lo que alguien tiene que revisar: el courier anuló el original, o falta un ajuste de stock. */
   aviso?: string | null;
   creadoNombre: string | null;
@@ -98,7 +134,7 @@ export interface CambiosPedido {
 }
 export interface BorradorCambio {
   lineas: Array<{
-    itemId: string; quePaso: QuePaso; solucion: Solucion; cantidad?: number; varianteLlegoId?: string; ubicacion?: "almacen" | "perdido";
+    itemId: string; quePaso: QuePaso; solucion: Solucion; cantidad?: number; varianteLlegoId?: string; varianteNuevaId?: string; ubicacion?: "almacen" | "perdido";
   }>;
   causa?: ParteCambio;
   motivo?: string;
@@ -107,6 +143,37 @@ export interface BorradorCambio {
   notaAcuerdo?: string;
   acuerdoMedio?: "whatsapp" | "llamada";
   aFavor?: "devolver" | "saldo";
+  reglaPrecio?: ReglaPrecio;
+  momentoPago?: MomentoPago;
+}
+export type ReglaPrecio = "respeta" | "cobra_diferencia";
+export type MomentoPago = "al_recibir" | "antes";
+/** Un producto por el que se puede cambiar. `stock` null: inventario no lo informó. */
+export interface ProductoNuevo {
+  variantId: string;
+  productoId: string | null;
+  nombre: string;
+  variante: string;
+  sku: string;
+  imagen: string | null;
+  precio: number;
+  stock: number | null;
+  mismoProducto: boolean;
+}
+export type LimitesDevolucion = Record<"espera" | "transito" | "agencia" | "repartidor", number>;
+/** Un producto que tiene que volver a almacén. */
+export interface Devolucion extends Cambio {
+  etapa: EtapaDevolucion;
+  dias: number;
+  limite: number;
+  atrasada: boolean;
+  zona: "lima" | "provincia";
+}
+export interface Devoluciones {
+  items: Devolucion[];
+  total: number;
+  limites: LimitesDevolucion;
+  atrasadas: { total: number; provincia: number; lima: number };
 }
 export interface CalculoCambio {
   ajuste: number;
@@ -138,3 +205,12 @@ export const anularCambio = async (id: string) => (await axiosAuth.delete<Cambio
 export const devolverDineroCambio = async (id: string, cuerpo: { medio: string; operacion?: string }) =>
   (await axiosAuth.post<Cambio>(`${uno(id)}/devolver-dinero`, cuerpo)).data;
 export const reprogramarCambio = async (id: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/reprogramar`)).data;
+export const cerrarSinCambio = async (id: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/cerrar-sin-cambio`)).data;
+export const recibirCambio = async (id: string, cuerpo: { lineas: Array<{ itemId: string; resultado: ResultadoRecepcion }>; almacenId?: string; nota?: string }) =>
+  (await axiosAuth.post<Cambio>(`${uno(id)}/recepcion`, cuerpo)).data;
+export const registrarAviso = async (id: string, aviso: string) => (await axiosAuth.post<Cambio>(`${uno(id)}/avisos`, { aviso })).data;
+export const getDevoluciones = async (signal?: AbortSignal) => (await axiosAuth.get<Devoluciones>(`${PEDIDOS}/cambios/devoluciones`, { signal })).data;
+export const guardarLimites = async (limites: LimitesDevolucion) => (await axiosAuth.put<LimitesDevolucion>(`${PEDIDOS}/cambios/limites`, limites)).data;
+/** Sin `q`, las otras variantes del mismo producto. */
+export const getProductosNuevos = async (orderId: string, params: { itemId: string; q?: string }, signal?: AbortSignal) =>
+  (await axiosAuth.get<{ items: ProductoNuevo[] }>(`${delPedido(orderId)}/productos`, { params, signal })).data.items;

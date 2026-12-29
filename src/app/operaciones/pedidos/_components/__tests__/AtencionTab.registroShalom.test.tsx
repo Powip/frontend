@@ -5,6 +5,7 @@ import type { OrderStatus } from "@/interfaces/IOrder";
 import { AtencionTab } from "../AtencionTab";
 import type { PedidosActions, Sale } from "../types";
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 
 function makeSale(overrides: Partial<Sale> = {}): Sale {

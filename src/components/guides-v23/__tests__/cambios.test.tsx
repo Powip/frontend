@@ -10,11 +10,14 @@ import { accionCambio, columnasCambio, mensajeCliente, indicacionRecojo } from "
 import { buildMercourierDraft, toMercourierInput } from "@/components/mercourier/mercourierGuide";
 import { buildBulkInput, buildBulkRows, type BulkShared } from "@/components/dinsides/dinsidesBulk";
 import { MarcaVinculado } from "../EtiquetasPedido";
+import { AvisosGuias } from "../AvisosGuias";
+import { CambiosPorAtender } from "../CambiosPorAtender";
 import { NuevaSolicitudDialog } from "../NuevaSolicitudDialog";
 import { SolicitudesTab } from "../SolicitudesTab";
 
 global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
-const api = { getCambios: jest.fn(), getCambiosPedido: jest.fn(), calcularCambio: jest.fn(), crearCambio: jest.fn(), anularCambio: jest.fn(), devolverDineroCambio: jest.fn(), reprogramarCambio: jest.fn() };
+const api = { getCambios: jest.fn(), getCambiosPedido: jest.fn(), calcularCambio: jest.fn(), crearCambio: jest.fn(), anularCambio: jest.fn(), devolverDineroCambio: jest.fn(), reprogramarCambio: jest.fn(),
+  cerrarSinCambio: jest.fn(), recibirCambio: jest.fn(), registrarAviso: jest.fn(), getDevoluciones: jest.fn(), guardarLimites: jest.fn(), getProductosNuevos: jest.fn() };
 jest.mock("@/services/cambiosService", () => new Proxy({ __esModule: true }, {
   get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : (...a: unknown[]) => (api as unknown as Record<string, jest.Mock>)[k](...a)),
 }));
@@ -49,11 +52,20 @@ const pedido = (c = {}) => ({
     { id: "i2", variantId: "v2", nombre: "Gorra", cantidad: 1, libres: 1, esPack: false, pagado: 39, sku: "GO", imagen: null, atributos: null },
   ], ...c,
 });
+const bandeja = (items: unknown[] = []) => ({
+  items, total: items.length, limites: { espera: 5, transito: 7, agencia: 3, repartidor: 1 }, atrasadas: { total: items.length, provincia: 0, lima: items.length },
+});
+const conRecojo = (c = {}) => caso({
+  tipo: "CAMBIO", estadoTexto: "Por recibir en almacén", vinculadoEstado: "ENTREGADO", vinculadoCourier: "Motorizado", etapa: "repartidor", recoge: ["1 × Polo azul"], puedeRecibir: true, puedeAnular: false,
+  lineas: [{ itemId: "i1", variantId: "v1", cantidad: 1, precioNeto: 50, quePaso: "llego_otro", solucion: "cambiar", ubicacion: null, nombre: "Polo negro", llego: "Polo azul" }], ...c,
+});
+const devolucion = (c = {}) => ({ ...conRecojo(), dias: 4, zona: "lima", limite: 1, atrasada: true, avisos: 1, ...c });
 const mostrar = (ui: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retryDelay: 1 } } })}>{ui}</QueryClientProvider>);
 beforeEach(() => {
   jest.clearAllMocks();
   mockRol = "ADMIN";
   api.getCambios.mockResolvedValue({ items: [] });
+  api.getDevoluciones.mockResolvedValue(bandeja());
   api.getCambiosPedido.mockResolvedValue(pedido());
   api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 20, cubierto: 20, totalNuevo: 89, cobrar: 50, cobrarDelOriginal: 50, envioCliente: 0, aFavor: 0 });
 });
@@ -85,7 +97,7 @@ it("§8: total 89, pagó 20 y faltó uno de 50 → el original cobra 19 en todas
 });
 
 it("mensaje al cliente", () => {
-  const base = { cliente: "Ana Pérez", orderNumber: "ORD-1", entrega: ["1 × Polo negro"], pagaEnvio: "negocio" as const, costoEnvio: 8, enAgencia: false, cobrar: 50, aFavor: 0, destinoAFavor: null };
+  const base = { cliente: "Ana Pérez", orderNumber: "ORD-1", entrega: ["1 × Polo negro"], recoge: [] as string[], pagaEnvio: "negocio" as const, costoEnvio: 8, enAgencia: false, cobrar: 50, aFavor: 0, destinoAFavor: null };
   expect(mensajeCliente(base)).toBe("Hola Ana, sobre tu pedido ORD-1: Te enviaremos 1 × Polo negro. El envío lo asumimos nosotros. Total a pagar: S/ 50.00.");
   expect(mensajeCliente({ ...base, entrega: [], cobrar: 0, aFavor: 66.33, destinoAFavor: "saldo" })).toContain("Te quedan S/ 66.33 de saldo");
 });
@@ -200,6 +212,143 @@ it("el aviso de un caso se ve en la lista", async () => {
   api.getCambios.mockResolvedValue({ items: [caso({ aviso: "Falta aprobar el ajuste AJ-7 en Inventario." })] });
   mostrar(<SolicitudesTab />);
   expect(within(await screen.findByTestId("caso-ORD-1-C1")).getByText(/AJ-7/)).toBeInTheDocument();
+});
+
+describe("FEAT-44 T3 — cambio con recojo", () => {
+  beforeAll(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: jest.fn().mockResolvedValue(undefined) } }));
+  const elegir = async (nombre: RegExp, opcion: string) => userEvent.selectOptions((await screen.findAllByRole("combobox", { name: nombre }))[0], opcion);
+
+  it("cambia por otro producto más caro: cobra la diferencia y paga antes de enviar", async () => {
+    api.getProductosNuevos.mockResolvedValue([
+      { variantId: "v7", productoId: "p7", nombre: "Polo negro", variante: "L", sku: "PL", imagen: null, precio: 70, stock: 0, mismoProducto: true },
+      { variantId: "v8", productoId: "p8", nombre: "Casaca", variante: null, sku: "CA", imagen: null, precio: 70, stock: 3, mismoProducto: false },
+    ]);
+    api.crearCambio.mockResolvedValue(conRecojo());
+    api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 89, cubierto: 89, totalNuevo: 109, cobrar: 32, cobrarDelOriginal: 0, envioCliente: 12, aFavor: 0 });
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    await elegir(/Qué pasó/, "quiere_cambiar");
+    await elegir(/Qué quiere/, "cambiar");
+    expect(await screen.findByRole("button", { name: /Polo negro.*sin stock/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /Casaca.*3 u\..*S\/ 70\.00/ }));
+    await elegir(/Error de/, "cliente");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Motivo/ }), screen.getAllByRole("option").filter((o) => o.closest("select")?.id === screen.getByRole("combobox", { name: /Motivo/ }).id)[1]);
+    await userEvent.type(screen.getByLabelText("Costo del envío, ida y vuelta (S/)"), "12");
+    await elegir(/El nuevo cuesta más/, "cobra_diferencia");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /aceptó/ }), "whatsapp");
+    await elegir(/Cuándo paga S\/ 32\.00/, "antes");
+    expect(screen.getByTestId("cambio-resumen")).toHaveTextContent(/Se recoge en su casa.*Polo negro/);
+    const crear = screen.getByRole("button", { name: "Crear" });
+    await waitFor(() => expect(crear).toBeEnabled());
+    await userEvent.click(crear);
+    await waitFor(() => expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({
+      reglaPrecio: "cobra_diferencia", momentoPago: "antes", lineas: [expect.objectContaining({ itemId: "i1", quePaso: "quiere_cambiar", solucion: "cambiar" })],
+    })));
+  });
+
+  it("en agencia el recojo todavía no se puede elegir", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ enAgencia: true }));
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    expect((await screen.findAllByRole("option", { name: /Quiere cambiarlo.*pronto/ }))[0]).toBeDisabled();
+  });
+
+  it("lo que marcó el repartidor abre el formulario ya con el faltante, que no se puede quitar", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [caso({ estado: "por_definir", estadoTexto: "Por definir", origen: "repartidor", causa: null, motivo: null, lineas: [], vinculado: null, vinculadoId: null, faltan: [{ itemId: "i2", nombre: "Gorra", cantidad: 1 }] })] }));
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" onClose={jest.fn()} />);
+    expect(await screen.findByText(/Lo reportó el repartidor/)).toBeInTheDocument();
+    const que = screen.getAllByRole("combobox", { name: /Qué pasó/ });
+    expect(que[1]).toHaveValue("falto");
+    expect(que[1]).toBeDisabled();
+    expect(que[0]).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Anular" })).toBeInTheDocument();
+  });
+
+  it("recibir en almacén: el correcto vuelve al stock; si llegó otro queda con diferencia y no ofrece pérdida todavía", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [conRecojo()] }));
+    api.recibirCambio.mockResolvedValue(conRecojo());
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" paso="recibir" onClose={jest.fn()} />);
+    const panel = await screen.findByRole("region", { name: "Recibir en almacén" });
+    expect(within(panel).getByRole("button", { name: "Confirmar recepción" })).toBeDisabled();
+    await userEvent.click(within(panel).getByRole("button", { name: /Llegó otro producto/ }));
+    expect(within(panel).getByText(/sigue a cargo del repartidor/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /pérdida/ })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: /Es el correcto/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: /Vuelve al stock/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Confirmar recepción" }));
+    await waitFor(() => expect(api.recibirCambio).toHaveBeenCalledWith("c1", { lineas: [{ itemId: "i1", resultado: "stock" }] }));
+  });
+
+  it("con diferencia, solo el administrador la cierra como pérdida y confirma antes", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [conRecojo({ etapa: "diferencia", estadoTexto: "Recepción con diferencia", devNota: "No llegó Polo azul" })] }));
+    api.recibirCambio.mockResolvedValue(conRecojo());
+    const { unmount } = mostrar(<CambioDialog orderId="o1" cambioId="c1" paso="recibir" onClose={jest.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^No llegó/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Cerrar como pérdida/ }));
+    expect(api.recibirCambio).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cerrar como pérdida" }));
+    await waitFor(() => expect(api.recibirCambio).toHaveBeenCalledWith("c1", expect.objectContaining({ lineas: [{ itemId: "i1", resultado: "perdida" }] })));
+    unmount();
+    mockRol = "OPERACIONES";
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" paso="recibir" onClose={jest.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^No llegó/ }));
+    expect(screen.queryByRole("button", { name: /Cerrar como pérdida/ })).not.toBeInTheDocument();
+  });
+
+  it("no pasó la revisión: se cierra sin cambio o se reprograma", async () => {
+    api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [conRecojo({ estadoTexto: "No se hizo el cambio", noSeHizo: true, revision: "mal", revisionNota: "Está manchado", puedeCerrarSinCambio: true, etapa: "no" })] }));
+    api.cerrarSinCambio.mockResolvedValue(conRecojo());
+    mostrar(<CambioDialog orderId="o1" cambioId="c1" onClose={jest.fn()} />);
+    expect(await screen.findByText(/no pasó la revisión: Está manchado/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reprogramar" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sin cambio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, cerrar" }));
+    await waitFor(() => expect(api.cerrarSinCambio).toHaveBeenCalledWith("c1"));
+  });
+
+  it("«Devoluciones por llegar»: atrasada en rojo, avisa con su número y Ventas no recibe ni cambia los días", async () => {
+    api.getDevoluciones.mockResolvedValue(bandeja([devolucion()]));
+    api.registrarAviso.mockResolvedValue({ avisos: 2 });
+    const { unmount } = mostrar(<SolicitudesTab vistaInicial="devoluciones" />);
+    const fila = await screen.findByTestId("devolucion-ORD-1-C1");
+    expect(within(fila).getByText("4 de 1")).toBeInTheDocument();
+    await userEvent.click(within(fila).getByRole("button", { name: /Avisar al repartidor/ }));
+    await waitFor(() => expect(api.registrarAviso).toHaveBeenCalledWith("c1", expect.any(String)));
+    expect((jest.requireMock("sonner").toast.success as jest.Mock)).toHaveBeenCalledWith("Mensaje copiado. Aviso 2 registrado.");
+    expect(within(fila).getByRole("button", { name: /Recibir en almacén/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Días para avisar"));
+    const dias = screen.getByLabelText("El cliente no lo envía");
+    await userEvent.clear(dias);
+    await userEvent.type(dias, "0");
+    expect(screen.getByRole("button", { name: "Guardar días" })).toBeDisabled();
+    await userEvent.clear(dias);
+    await userEvent.type(dias, "6");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar días" }));
+    await waitFor(() => expect(api.guardarLimites).toHaveBeenCalledWith({ espera: 6, transito: 7, agencia: 3, repartidor: 1 }));
+    unmount();
+    mockRol = "VENTAS";
+    mostrar(<SolicitudesTab vistaInicial="devoluciones" />);
+    expect(within(await screen.findByTestId("devolucion-ORD-1-C1")).queryByRole("button", { name: /Recibir en almacén/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("El cliente no lo envía")).toBeDisabled();
+  });
+
+  it("aviso rojo solo si hay atrasadas", async () => {
+    api.getDevoluciones.mockResolvedValue(bandeja([devolucion()]));
+    mostrar(<AvisosGuias />);
+    const aviso = await screen.findByTestId("aviso-devoluciones");
+    expect(aviso).toHaveTextContent("1 devolución atrasada");
+    expect(aviso).toHaveTextContent("Provincia: 0 · Lima: 1");
+    expect(within(aviso).getByRole("link", { name: "Resolver ahora" })).toHaveAttribute("href", "/operaciones/guias?tab=solicitudes&ver=devoluciones");
+  });
+
+  it("Necesita atención: primero lo atrasado, después lo listo para despachar, sin repetir", async () => {
+    api.getDevoluciones.mockResolvedValue(bandeja([devolucion()]));
+    api.getCambios.mockResolvedValue({ items: [caso({ id: "c2", codigo: "ORD-2-C1", vinculado: "ORD-2-C1", vinculadoCourier: "Motorizado" }), conRecojo()] });
+    mostrar(<CambiosPorAtender />);
+    const filas = await screen.findAllByTestId(/^atender-/);
+    expect(filas.map((f) => f.dataset.testid)).toEqual(["atender-ORD-1-C1", "atender-ORD-2-C1"]);
+    expect(filas[0]).toHaveTextContent("4 días");
+    expect(filas[1]).toHaveTextContent("Listo para despacharSale 1 × Polo negro con Motorizado");
+    expect(within(filas[1]).getByRole("link", { name: /Asignar guía/ })).toHaveAttribute("href", "/operaciones/pedidos?tab=preparados&q=ORD-2-C1");
+  });
 });
 
 describe("FEAT-44 T3 — recojo hacia el courier (§5)", () => {

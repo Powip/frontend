@@ -18,6 +18,9 @@ jest.mock("@/features/whatsapp/api/settings-ops.api", () => ({
   markWhatsAppNotificationRead: jest.fn(),
 }));
 
+let mockAtrasadas = 0;
+jest.mock("@/hooks/useCambios", () => ({ useDevoluciones: () => ({ data: { atrasadas: { total: mockAtrasadas } } }) }));
+
 const listMock = listWhatsAppNotifications as jest.MockedFunction<typeof listWhatsAppNotifications>;
 const markAllMock = markAllWhatsAppNotificationsRead as jest.MockedFunction<
   typeof markAllWhatsAppNotificationsRead
@@ -64,6 +67,16 @@ function renderBell() {
 
 describe("campanita de alertas de WhatsApp (X5, C-31)", () => {
   beforeEach(() => jest.clearAllMocks());
+
+  it("las devoluciones atrasadas suman y siguen ahí aunque se marque todo como leído (FEAT-44)", async () => {
+    mockAtrasadas = 2;
+    listMock.mockResolvedValue({ ...apiFeed, items: [], unreadCount: 0 } as never);
+    renderBell();
+    await userEvent.click(await screen.findByRole("button", { name: "Notificaciones, 1 sin leer" }));
+    expect(screen.getByText(/2 devoluciones atrasadas/, { selector: "li" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Resolver/ })).toHaveAttribute("href", "/operaciones/guias?tab=solicitudes&ver=devoluciones");
+    mockAtrasadas = 0;
+  });
 
   it("lee la pestaña del enlace de la alerta", () => {
     expect(relatedTabFromLink("/configuracion/whatsapp?tab=conexion")).toBe("conexion");
