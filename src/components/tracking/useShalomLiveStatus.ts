@@ -107,16 +107,15 @@ function getShalomStateLabel(rawState: unknown): string | null {
     .replace(/^_+|_+$/g, "");
 
   if (!state) return null;
-  // «No entregado» no es la entrega (igual que ms-integrations).
-  if (state.includes("ENTREGAD") && !/(^|_)NO_ENTREGAD/.test(state)) return "Entregado";
+  // «No entregado», «No fue entregado» no son la entrega (igual que ms-integrations).
+  if (state.includes("ENTREGAD") && !/(^|_)NO_(FUE_)?ENTREGAD/.test(state)) return "Entregado";
   if (state.includes("REPART")) return "En reparto";
   if (state.includes("DESTIN")) return "En destino";
   if (state.includes("CAMINO") || state.includes("TRANSIT")) {
     return "En tránsito";
   }
   if (state.includes("ORIGEN")) return "En origen";
-  // «En agencia», «Llegó a agencia»: agencia de destino (la de origen ya cayó en ORIGEN).
-  if (state.includes("AGENCIA")) return "En destino";
+  // Antes que AGENCIA: «Registrado en agencia» o «Pendiente en agencia» siguen registrados (igual que ms-integrations).
   if (
     state.includes("REGISTR") ||
     state.includes("PENDIENT") ||
@@ -126,6 +125,8 @@ function getShalomStateLabel(rawState: unknown): string | null {
   ) {
     return "Registrado";
   }
+  // «En agencia», «Llegó a agencia»: agencia de destino (la de origen ya cayó en ORIGEN).
+  if (state.includes("AGENCIA")) return "En destino";
   return null;
 }
 

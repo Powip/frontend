@@ -172,6 +172,9 @@ describe('useShalomLiveStatuses', () => {
   it.each([
     ['En agencia', 'En destino'],
     ['No entregado', undefined],
+    ['No fue entregado', undefined],
+    ['Registrado en agencia', 'Registrado'],
+    ['Pendiente en agencia', 'Registrado'],
   ])('estado resumido «%s» → %s (sin inventar entregas)', async (estado, label) => {
     const orders = eligibleOrders(1);
     mockTrack.mockResolvedValue([{ orderNumber: '10000000', orderCode: 'C0', statuses: { estado } }]);
