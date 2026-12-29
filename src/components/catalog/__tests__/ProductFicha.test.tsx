@@ -108,6 +108,25 @@ describe("Ficha del producto en pestañas (FEAT-24 H4-D)", () => {
     expect(screen.getByRole("link", { name: "Editar opciones y precios" })).toHaveAttribute("href", "/productos?edit=v1");
   });
 
+  it.each([
+    ["ADMINISTRADOR", true, true],
+    ["ALMACEN", true, false],
+    ["ADMINISTRADOR", false, false],
+  ])("«Agregar al almacén» en Stock por almacén: rol %s, activo %s → %s", async (as, status, visible) => {
+    role = as;
+    jest.mocked(getCatalogProduct).mockResolvedValue({ ...POLO, status });
+    const user = userEvent.setup();
+    renderFicha();
+    await user.click(await screen.findByRole("tab", { name: "Stock por almacén" }));
+    expect(await screen.findByText("Total")).toBeInTheDocument();
+    const button = screen.queryByRole("button", { name: "Agregar al almacén" });
+    if (!visible) return void expect(button).not.toBeInTheDocument();
+    await user.click(button!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Almacén")).toHaveValue("inv-1");
+    expect(within(dialog).getByRole("option", { name: "Talla: S · POL0001-S" })).toBeInTheDocument();
+  });
+
   it("FEAT-32 M1: General ya no edita foto ni descripción y lleva a la pestaña Contenido (que queda montada)", async () => {
     const user = userEvent.setup();
     renderFicha();

@@ -25,6 +25,7 @@ import {
   liveMoney,
   updateLiveProducts,
 } from "./liveService";
+import LiveWarehousePicker from "./LiveWarehousePicker";
 import {
   LiveEmpty,
   LiveErrorBanner,
@@ -51,7 +52,11 @@ function groupSummary(group: LiveProductGroup) {
       ? plural(matrix.cols.length, "talla", "tallas")
       : plural(group.variants.length, "variante", "variantes"),
   );
-  return `${parts.join(" · ")} · ${liveMoney(group.regularPrice)} · ${group.totalStock} disp.`;
+  const pack = group.variants[0]?.packComponents;
+  const kind = pack?.length
+    ? `Pack de ${plural(pack.reduce((total, part) => total + part.quantity, 0), "producto", "productos")} · `
+    : "";
+  return `${kind}${parts.join(" · ")} · ${liveMoney(group.regularPrice)} · ${group.totalStock} disp.`;
 }
 
 /**
@@ -79,6 +84,7 @@ export default function LiveAddProductsDialog({
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [changingWarehouse, setChangingWarehouse] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -133,10 +139,11 @@ export default function LiveAddProductsDialog({
         {error ? (
           error.warehouse ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <p>{error.message}</p>
-              <Button asChild size="sm" variant="outline" className="mt-3">
-                <a href="/inventario">Ir a Inventario</a>
-              </Button>
+              <LiveWarehousePicker
+                storeId={storeId}
+                fallbackMessage={error.message}
+                onChanged={() => setAttempt((n) => n + 1)}
+              />
             </div>
           ) : (
             <LiveErrorBanner
@@ -152,9 +159,33 @@ export default function LiveAddProductsDialog({
         ) : (
           <div className="space-y-4">
             {inventoryName ? (
-              <p className="rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-900">
-                El stock es del almacén <b>{inventoryName}</b> de esta tienda.
-              </p>
+              <div className="rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-900">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span>
+                    El stock y los pedidos salen del almacén{" "}
+                    <b>{inventoryName}</b>.
+                  </span>
+                  <button
+                    type="button"
+                    className="font-semibold underline"
+                    aria-expanded={changingWarehouse}
+                    onClick={() => setChangingWarehouse((value) => !value)}
+                  >
+                    {changingWarehouse ? "Cerrar" : "Cambiar almacén"}
+                  </button>
+                </p>
+                {changingWarehouse ? (
+                  <div className="mt-2 rounded-lg bg-background p-3 text-foreground">
+                    <LiveWarehousePicker
+                      storeId={storeId}
+                      onChanged={() => {
+                        setChangingWarehouse(false);
+                        setAttempt((n) => n + 1);
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             <Input
               aria-label="Buscar producto"

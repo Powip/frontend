@@ -158,7 +158,7 @@ function field(label: RegExp) {
 }
 async function fillRequired(channelChoice = "WHATSAPP") {
   const user = userEvent.setup();
-  await user.type(screen.getByPlaceholderText("Número de teléfono"), `${client.phoneNumber}{Enter}`);
+  await user.type(screen.getByLabelText("Número de teléfono, nombre o DNI"), `${client.phoneNumber}{Enter}`);
   await screen.findByText(/cliente encontrado/i);
   await user.click(await screen.findByRole("button", { name: /producto ficticio FIXTURE-1/i }));
   await user.click(screen.getByRole("button", { name: /color: Dorado FIXTURE-1/i }));

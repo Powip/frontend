@@ -75,6 +75,7 @@ export default function LiveAgreementEditor({
   compact = false,
   showError = true,
   disabled = false,
+  bearer = "SELLER",
 }: {
   value: AgreementDraft;
   onChange: (draft: AgreementDraft) => void;
@@ -85,11 +86,13 @@ export default function LiveAgreementEditor({
   compact?: boolean;
   showError?: boolean;
   disabled?: boolean;
+  /** Punto 14: quién asume el descuento (cambia el ejemplo). */
+  bearer?: "SELLER" | "BUSINESS";
 }) {
   const id = useId();
   const agreement = draftAgreement(value);
   const error = agreementError(agreement);
-  const example = !error && !compact ? agreementExample(agreement, product) : "";
+  const example = !error && !compact ? agreementExample(agreement, product, bearer) : "";
   const setTier = (index: number, key: "from" | "percent", text: string) =>
     onChange({ ...value, tiers: value.tiers.map((t, i) => (i === index ? { ...t, [key]: text } : t)) });
   const label =

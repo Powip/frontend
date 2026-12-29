@@ -30,6 +30,11 @@ export interface LineaCarrito {
   stock?: number;
   /** Regalo: el pack que lo dio. */
   packId?: string;
+  /** Producto con serie o IMEI: se vende eligiendo la unidad exacta (una por unidad). */
+  trackingMode?: "SERIAL" | "IMEI";
+  unitIds?: string[];
+  /** Códigos de las unidades elegidas, solo para mostrarlos. */
+  unitCodes?: string[];
 }
 
 /** Ahorro de un pack aplicado (línea «✓ Pack aplicado» del mockup). */
@@ -166,7 +171,24 @@ export const lineaAItem = (l: LineaCarrito): PosVentaItem => ({
   ...(l.imageUrl ? { imageUrl: l.imageUrl } : {}),
   ...(l.surtidorId ? { surtidorId: l.surtidorId } : {}),
   ...(l.placa ? { placa: l.placa } : {}),
+  ...(l.trackingMode && l.unitIds?.length ? { unitIds: l.unitIds } : {}),
 });
+
+/** «IMEI» o «serie», para los textos del carrito. */
+export const nombreSerie = (l: Pick<LineaCarrito, "trackingMode">) =>
+  l.trackingMode === "IMEI" ? "IMEI" : "serie";
+
+/** Cuántas series le faltan a una línea con serie o IMEI (0 si está completa o no lleva). */
+export const seriesFaltantes = (l: LineaCarrito) =>
+  l.trackingMode ? Math.max(0, l.qty - (l.unitIds?.length ?? 0)) : 0;
+
+/** Texto que bloquea el cobro si a alguna línea le faltan series; vacío si todo está completo. */
+export function faltaSerie(lineas: LineaCarrito[]): string {
+  const l = lineas.find((x) => seriesFaltantes(x) > 0);
+  if (!l) return "";
+  const n = seriesFaltantes(l);
+  return `Elige ${n === 1 ? (l.trackingMode === "IMEI" ? "el IMEI" : "la serie") : `${n} ${l.trackingMode === "IMEI" ? "IMEI" : "series"}`} de ${l.nombre}: una por unidad.`;
+}
 
 /* ---------- Sugerencias para cerrar (packs, bundles y regalos de Powip en el canal Tienda física) ---------- */
 

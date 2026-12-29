@@ -54,13 +54,13 @@ import {
   applyFilters,
 } from "@/components/ventas/SalesTableFilters";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
-import { Copy, Printer, MessageSquare, DollarSign } from "lucide-react";
+import { Copy, Printer, MessageSquare, DollarSign, CheckCheck } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import CancellationModal, {
   CancellationReason,
 } from "@/components/modals/CancellationModal";
 import { getAvailableStatuses, getStatusLabel } from "@/utils/domain/orders-status-flow";
-import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import CommentsTimelineModal from "@/components/modals/CommentsTimelineModal";
 import { ReviewDialog } from "@/features/live/LiveYapeReviews";
 import { canReviewLivePayments, getLiveYapeReviews } from "@/features/live/liveService";
@@ -69,9 +69,16 @@ import LeadPaymentsTab from "@/components/finanzas/LeadPaymentsTab";
 import { CrmPauActions, CrmPauDetail, useCrmPauReceipts } from "@/components/finanzas/CrmPauReceipts";
 import type { PaymentReceipt } from "@/types/crmOrderPanel";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
+import {
+  BulkApproveDialog,
+  bulkApprovalBlockReason,
+  bulkApprovalTotals,
+  canApproveInBulk,
+} from "@/components/finanzas/BulkPaymentApproval";
 import { exportSalesToExcel, SaleExportData } from "@/utils/exportSalesExcel";
-import { saleReceiptUrl, type UnitAssignmentState } from "@/services/saleTrackingService";
+import { type UnitAssignmentState } from "@/services/saleTrackingService";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 /* -----------------------------------------
    Types
@@ -139,6 +146,8 @@ export interface Sale extends UnitAssignmentState {
   hasPendingPayments: boolean;
   pendingPaymentsCount: number;
   pendingPaymentsAmount: number;
+  /** IDs de los pagos PENDING de la venta (aprobación en bloque). */
+  pendingPaymentIds: string[];
   // Campos de guía de envío (ms-courier)
   shippingDeliveryType?: string;
   shippingCourierName?: string;
@@ -201,7 +210,7 @@ function mapOrderToSale(order: OrderHeader): Sale {
   const advancePayment = payments
     .filter((p) => p.status === "PAID")
     .reduce((acc, p) => acc + Number(p.amount || 0), 0);
-  const pendingPayment = Math.max(total - advancePayment, 0);
+  const pendingPayment = guideOrderBalance(order).pending;
 
   // Calcular pagos pendientes de aprobación
   const pendingPayments = payments.filter((p) => p.status === "PENDING");
@@ -244,6 +253,7 @@ function mapOrderToSale(order: OrderHeader): Sale {
     hasPendingPayments: pendingPayments.length > 0,
     pendingPaymentsCount: pendingPayments.length,
     pendingPaymentsAmount,
+    pendingPaymentIds: pendingPayments.map((p) => p.id),
     city: customer?.city ?? customer?.district ?? "",
     province: customer?.province ?? "",
     zone: customer?.zone ?? "",
@@ -285,6 +295,7 @@ function receiptToSale(receipt: PaymentReceipt): Sale {
     hasPendingPayments: true,
     pendingPaymentsCount: 1,
     pendingPaymentsAmount: Number(receipt.amount),
+    pendingPaymentIds: [],
     city: receipt.pauSale?.district ?? "",
     paymentCreatedAt: receipt.createdAt ?? null,
     sellerName: "Pau",
@@ -308,7 +319,6 @@ function FinanzasContent() {
     useState<SalesFilters>(emptySalesFilters);
   const [filtersEntregado, setFiltersEntregado] =
     useState<SalesFilters>(emptySalesFilters);
-  const [isPrinting, setIsPrinting] = useState(false);
 
   const [selectedSaleIds, setSelectedSaleIds] = useState<Set<string>>(
     new Set(),
@@ -335,18 +345,20 @@ function FinanzasContent() {
     auth?.user?.permissions?.includes("APPROVE_PAYMENTS") &&
       !auth.user.permissions.includes("VIEW_FINANCES"),
   );
+  // «Aprobar pagos en bloque»: casillas y «Aprobar seleccionados» solo con ese permiso.
+  const canBulkApprove = canApproveInBulk(auth?.user?.permissions);
+  // Filas fijadas al abrir la confirmación: lo que se confirma es lo que se envía.
+  const [bulkRows, setBulkRows] = useState<Sale[] | null>(null);
   const printScope = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}`;
   const activePrintScope = useRef(printScope);
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
-  const printWindows = useRef(new Set<Window>());
+  // FEAT-40 F5: modal de etiquetas.
+  const labels = useOrderLabelPrint();
   useEffect(() => {
-    setIsPrinting(false);
     setSelectedSaleIds(new Set());
     return () => {
       printEpoch.current += 1;
-      for (const win of printWindows.current) win.close();
-      printWindows.current.clear();
     };
   }, [printScope]);
   const router = useRouter();
@@ -677,7 +689,7 @@ Estado: ${sale.status}
   };
 
   // Impresión masiva genérica
-  const handleBulkPrintForStatus = async (salesList: Sale[]) => {
+  const handleBulkPrintForStatus = (salesList: Sale[]) => {
     const selectedSales = salesList.filter((s) => selectedSaleIds.has(s.id));
     if (selectedSales.some((sale) => sale.commercialStage === "LEAD")) { toast.error("Los Leads no emiten comprobantes de venta. Consulta sus pagos desde la bandeja."); return; }
 
@@ -686,47 +698,15 @@ Estado: ${sale.status}
       return;
     }
 
-    // Abrir la ventana ANTES de cualquier await: si se abre después de
-    // esperar las requests de abajo, el navegador la bloquea en silencio.
-    const printWindow = openPrintWindow();
-    if (!printWindow) {
-      toast.error("No se pudo abrir la ventana de impresión. Verifica que los popups no estén bloqueados.");
-      return;
-    }
-    printWindows.current.add(printWindow);
     const epoch = printEpoch.current;
     const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
 
-    setIsPrinting(true);
-    toast.info(`Preparando ${selectedSales.length} recibo(s) para imprimir...`);
-
-    try {
-      const receipts = await Promise.all(
-        selectedSales.map(async (sale) => {
-          const res = await axiosAuth.get<ReceiptData>(
-            saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, sale),
-          );
-          if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return res.data;
-        }),
-      );
-
-      // Imprimir usando la utilidad compartida (formato compacto con QR)
-      if (!isCurrent()) return;
-      await printReceipts(receipts, auth?.company, printWindow, isCurrent);
-      if (!isCurrent()) return;
-
-      toast.success(`${selectedSales.length} recibo(s) enviados a imprimir`);
-      setSelectedSaleIds(new Set());
-    } catch (error) {
-      printWindow.close();
-      if (!isCurrent()) return;
-      console.error("Error en impresión masiva", error);
-      toast.error("Error al preparar los recibos para imprimir");
-    } finally {
-      printWindows.current.delete(printWindow);
-      if (isCurrent()) setIsPrinting(false);
-    }
+    // FEAT-40 F5: Entregados solo imprime; el modal no cambia estados (sin ganchos).
+    labels.open({
+      orders: selectedSales.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
+      initialTab: "picking",
+      isCurrent,
+    });
   };
 
   // Tabla para Despachados (con select de estado)
@@ -1137,6 +1117,20 @@ Estado: ${sale.status}
       ),
     [pagosPendientes, paymentOrigin],
   );
+  // Solo lo que el filtro muestra: una venta oculta nunca entra en la aprobación en bloque.
+  const bulkEligible = useMemo(
+    () => pagosPorValidar.filter((sale) => bulkApprovalBlockReason(sale) === null),
+    [pagosPorValidar],
+  );
+  const bulkSelected = bulkEligible.filter((sale) => selectedSaleIds.has(sale.id));
+  const bulkSelectedPayments = bulkSelected.reduce((n, sale) => n + sale.pendingPaymentIds.length, 0);
+  const allBulkSelected = bulkEligible.length > 0 && bulkSelected.length === bulkEligible.length;
+  const toggleAllBulk = (checked: boolean) =>
+    setSelectedSaleIds((prev) => {
+      const next = new Set(prev);
+      bulkEligible.forEach((sale) => (checked ? next.add(sale.id) : next.delete(sale.id)));
+      return next;
+    });
 
   const entregados = useMemo(() => {
     const statusFiltered = sales.filter(
@@ -1252,10 +1246,51 @@ Estado: ${sale.status}
                     filters={filtersPagosPendientes}
                     onFiltersChange={setFiltersPagosPendientes}
                   />
+                  {canBulkApprove && (
+                    <div className="mb-3 flex flex-col gap-2 rounded-lg border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-primary"
+                          checked={allBulkSelected}
+                          disabled={bulkEligible.length === 0}
+                          onChange={(e) => toggleAllBulk(e.target.checked)}
+                        />
+                        Seleccionar todo ({bulkEligible.length})
+                      </label>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <span className="text-sm text-muted-foreground" aria-live="polite">
+                          {bulkSelected.length === 0
+                            ? "Marca los pagos que ya revisaste"
+                            : `${bulkSelected.length} pedido(s) · ${bulkSelectedPayments} pago(s) · ${bulkApprovalTotals(bulkSelected)}`}
+                        </span>
+                        <Button
+                          className="h-auto min-h-9 w-full whitespace-normal sm:w-auto"
+                          disabled={bulkSelected.length === 0}
+                          onClick={() => setBulkRows(bulkSelected)}
+                        >
+                          <CheckCheck className="h-4 w-4 mr-2" />
+                          Aprobar seleccionados ({bulkSelectedPayments})
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   <StickyColumnsFrame>
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        {canBulkApprove && (
+                          <TableHead className="w-[40px] min-w-[40px]">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-primary"
+                              aria-label="Seleccionar todos los pagos que muestra el filtro"
+                              checked={allBulkSelected}
+                              disabled={bulkEligible.length === 0}
+                              onChange={(e) => toggleAllBulk(e.target.checked)}
+                            />
+                          </TableHead>
+                        )}
                         <TableHead className="w-[100px] min-w-[100px]">
                           N° Orden
                         </TableHead>
@@ -1311,8 +1346,22 @@ Estado: ${sale.status}
                         const live = sale.isLive ? liveReviewByOrder.get(sale.id) : undefined;
                         const manual = live?.review.manualPayment;
                         const receipts = receiptsBySaleId.get(sale.id);
+                        const blockReason = canBulkApprove ? bulkApprovalBlockReason(sale) : null;
                         return (
-                        <TableRow key={sale.id}>
+                        <TableRow key={sale.id} data-state={canBulkApprove && selectedSaleIds.has(sale.id) && !blockReason ? "selected" : undefined}>
+                          {canBulkApprove && (
+                            <TableCell className="w-[40px] min-w-[40px]">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-primary disabled:opacity-40"
+                                aria-label={blockReason ? `${sale.orderNumber}: ${blockReason}` : `Seleccionar ${sale.orderNumber}`}
+                                title={blockReason ?? undefined}
+                                disabled={!!blockReason}
+                                checked={!blockReason && selectedSaleIds.has(sale.id)}
+                                onChange={() => toggleSale(sale.id)}
+                              />
+                            </TableCell>
+                          )}
                           <TableCell className="font-medium w-[100px] min-w-[100px]">
                             {sale.orderNumber}
               {sale.commercialStage === "LEAD" && <Link className="block text-xs underline" href={sale.commercialLeadId ? commercialLeadHref(sale.commercialLeadId) : "/leads-comerciales"}>Lead pendiente de compra</Link>}
@@ -1474,7 +1523,7 @@ Estado: ${sale.status}
                       {pagosPorValidar.length === 0 && (
                         <TableRow>
                           <TableCell
-                            colSpan={16}
+                            colSpan={canBulkApprove ? 17 : 16}
                             className="text-center text-muted-foreground py-6"
                           >
                             {paymentOrigin === "pau" ? "No hay ventas de Pau por validar" : "No hay pagos pendientes de aprobación"}
@@ -1506,7 +1555,7 @@ Estado: ${sale.status}
                       variant="outline"
                       disabled={
                         entregados.filter((s) => selectedSaleIds.has(s.id))
-                          .length === 0 || isPrinting
+                          .length === 0
                       }
                       onClick={() => handleBulkPrintForStatus(entregados)}
                     >
@@ -1578,6 +1627,8 @@ Estado: ${sale.status}
           )}
         </main>
 
+        {labels.dialog}
+
         <CancellationModal
           open={cancellationModalOpen}
           onClose={() => {
@@ -1585,6 +1636,7 @@ Estado: ${sale.status}
             setSaleToCancel(null);
           }}
           orderNumber={saleToCancel?.orderNumber || ""}
+          orderStatus={saleToCancel?.status}
           onConfirm={handleConfirmCancellation}
           isLoading={isCancelling}
         />
@@ -1612,6 +1664,19 @@ Estado: ${sale.status}
             void refetchLiveReviews();
           }}
           canApprove={true}
+        />
+        <BulkApproveDialog
+          open={bulkRows !== null}
+          rows={bulkRows ?? []}
+          onClose={() => setBulkRows(null)}
+          onApproved={() => {
+            setSelectedSaleIds((prev) => {
+              const next = new Set(prev);
+              (bulkRows ?? []).forEach((sale) => next.delete(sale.id));
+              return next;
+            });
+            fetchOrders();
+          }}
         />
         {liveDecision ? (
           <ReviewDialog

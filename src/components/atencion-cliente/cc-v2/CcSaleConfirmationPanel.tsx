@@ -15,6 +15,7 @@ import {
 import type { ConfirmCommercialOrderPurchaseInput } from "@/types/leads";
 import { commercialLeadHref, notifyCommercialChange } from "@/utils/commercialOrders";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import {
   confirmarVentaCc,
 } from "@/services/atencionClienteService";
@@ -36,6 +37,13 @@ interface Props {
   hideLeadLink?: boolean;
   /** Si se informa, la tarjeta ofrece elegir (opcional) la agencia Shalom de la ciudad del pedido. */
   shalomAgency?: CcShalomAgencyOptions;
+  /**
+   * Gestión CC confirma la venta y el despacho en un solo paso con su propio botón: la tarjeta deja
+   * los avisos, la agencia Shalom y el enlace al Lead, sin «Confirmar venta» ni sus avisos de datos.
+   */
+  hideConfirmAction?: boolean;
+  /** Hay una confirmación en curso fuera de la tarjeta: bloquea el cambio de agencia mientras tanto. */
+  busy?: boolean;
   onUpdated: () => void;
 }
 
@@ -49,12 +57,14 @@ export function CcSaleConfirmationPanel({
   embedded = false,
   hideLeadLink = false,
   shalomAgency,
+  hideConfirmAction = false,
+  busy = false,
   onUpdated,
 }: Props) {
   const { auth } = useAuth();
   const companyId = auth?.company?.id;
   const userId = auth?.user?.id;
-  const isShopifyCod = canalOrigen === "shopify_cod";
+  const isCcCod = isCcConfirmableCod(canalOrigen);
   const canAcceptSale = deliveryDataComplete ?? datosCompletos;
   const queryClient = useQueryClient();
   const { capabilities, canRequestConfirmation, canConfirm } = useCcPurchaseConfirmationAccess(orderId, canalOrigen);
@@ -64,7 +74,7 @@ export function CcSaleConfirmationPanel({
     orderId,
     commercialLeadId,
     orderUpdatedAt,
-    isShopifyCod,
+    isCcCod,
   ]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -125,7 +135,7 @@ export function CcSaleConfirmationPanel({
     setPending(true);
     setFailure(null);
     try {
-      const result = await (isShopifyCod ? confirmarVentaCc : confirmCommercialOrderPurchase)(
+      const result = await (isCcCod ? confirmarVentaCc : confirmCommercialOrderPurchase)(
         orderId,
         command.current.input,
       );
@@ -158,9 +168,9 @@ export function CcSaleConfirmationPanel({
   return (
     <section
       className={embedded ? "space-y-3 text-sm" : "space-y-3 rounded-lg border p-4 text-sm"}
-      aria-label="Confirmación de venta en Gestión CC"
+      aria-label="Confirmación de venta en Gestión COD"
     >
-      {!embedded && <h3 className="font-semibold">Gestión CC</h3>}
+      {!embedded && <h3 className="font-semibold">Gestión COD</h3>}
       <p>La compra sigue pendiente de confirmación del vendedor.</p>
       {!canRequestConfirmation || (capabilities.data?.enabled && !capabilities.data.canConfirm) ? (
         <p className="text-muted-foreground">Necesitas el permiso Confirmar compras para confirmar esta venta.</p>
@@ -182,12 +192,12 @@ export function CcSaleConfirmationPanel({
           {failure.message}
         </p>
       ) : null}
-      {canConfirm && !canAcceptSale ? (
+      {canConfirm && !hideConfirmAction && !canAcceptSale ? (
         <p className="text-amber-700 dark:text-amber-400">
           Completa y guarda los datos del cliente antes de confirmar la venta.
         </p>
       ) : null}
-      {canConfirm && canAcceptSale && !datosCompletos ? (
+      {canConfirm && !hideConfirmAction && canAcceptSale && !datosCompletos ? (
         <p className="text-muted-foreground">
           Falta el DNI del cliente: no hace falta para confirmar la venta, pero sí para confirmar el despacho.
         </p>
@@ -202,12 +212,12 @@ export function CcSaleConfirmationPanel({
         <CcShalomAgencyPicker
           orderId={orderId}
           {...shalomAgency}
-          disabled={pending || reviewing}
+          disabled={pending || reviewing || busy}
           onSaved={onUpdated}
         />
       ) : null}
 
-      {canConfirm && reviewing ? (
+      {hideConfirmAction ? null : canConfirm && reviewing ? (
         <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
           <p className="font-medium">Confirmará: {actor} (tú)</p>
           <p>
@@ -248,7 +258,7 @@ export function CcSaleConfirmationPanel({
         </Button>
       ) : null}
 
-      {!isShopifyCod && !hideLeadLink ? (
+      {!isCcCod && !hideLeadLink ? (
         <div>
           <Button asChild variant="outline" size="sm">
             <Link

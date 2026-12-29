@@ -10,6 +10,7 @@ import {
   getPauProviderAlerts,
   getPauSettings,
   getPauUsage,
+  getSoloPauStores,
   listPauProviders,
   pauSandbox,
   suggestPauReply,
@@ -72,8 +73,23 @@ export function useUpdatePauSettings() {
     onSuccess: (settings) => {
       qc.setQueryData(crmKeys.pauSettings, settings);
       qc.invalidateQueries({ queryKey: crmKeys.pauUsage });
+      qc.invalidateQueries({ queryKey: SOLO_PAU_KEY });
     },
     onError,
+  });
+}
+
+const SOLO_PAU_KEY = ["crm", "pau", "solo-stores"] as const;
+
+/** Tiendas que venden solo con Pau (17.5). Si falla, no se muestra el aviso. */
+export function useSoloPauStores(storeIds: string[]) {
+  const ids = [...storeIds].sort();
+  return useQuery({
+    queryKey: [...SOLO_PAU_KEY, ids.join(",")],
+    queryFn: () => getSoloPauStores(ids),
+    enabled: ids.length > 0,
+    retry: false,
+    staleTime: 60_000,
   });
 }
 

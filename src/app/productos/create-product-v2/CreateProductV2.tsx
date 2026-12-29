@@ -77,6 +77,7 @@ import {
   normalizeText,
   parseMoney,
   planForm,
+  splitJoinedValue,
   suggestedValues,
   tidy,
   usableOptions,
@@ -288,6 +289,27 @@ function CreateProductV2Form({ onBack, onExcel, onShopify }: CreateProductV2Prop
     if (error) toast.error(error);
     if (next.values.length !== option.values.length) updateOption(option.id, { values: next.values });
     setOptionDrafts((prev) => ({ ...prev, [option.id]: "" }));
+    // Item 235: «XS-S-M-L-XL» en un solo valor da una sola variante; ofrecer separarlo.
+    const added = next.values.slice(option.values.length);
+    const joined = added.map((value) => ({ value, parts: splitJoinedValue(value) })).find((item) => item.parts);
+    if (joined?.parts) {
+      const parts = joined.parts;
+      toast.info(`«${joined.value}» quedó como un solo valor y dará una sola variante.`, {
+        description: `Si son ${parts.length} valores distintos, sepáralos.`,
+        duration: 12000,
+        action: {
+          label: "Separar",
+          onClick: () =>
+            setOptions((options) =>
+              options.map((current) => {
+                if (current.id !== option.id) return current;
+                const rest = current.values.filter((value) => value !== joined.value);
+                return addOptionValue({ ...current, values: rest }, parts.join(",")).option;
+              }),
+            ),
+        },
+      });
+    }
   };
   const onValueKey = (event: KeyboardEvent<HTMLInputElement>, option: OptionDraft) => {
     const draft = optionDrafts[option.id] ?? "";

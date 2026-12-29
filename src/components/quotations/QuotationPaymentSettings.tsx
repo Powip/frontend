@@ -17,6 +17,8 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  // Plazo de los apartados por abonos (días); texto para permitir editarlo libremente.
+  const [layawayDays, setLayawayDays] = useState("90");
   const generation = useRef(0);
   useEffect(() => {
     const current = ++generation.current;
@@ -27,7 +29,10 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
     setBusy(false);
     getQuotationSettings(storeId, controller.signal)
       .then((value) => {
-        if (current === generation.current) setSettings(value);
+        if (current === generation.current) {
+          setSettings(value);
+          setLayawayDays(String(value.layawayDays ?? 90));
+        }
       })
       .catch((cause) => {
         if (!controller.signal.aborted && current === generation.current)
@@ -70,6 +75,11 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!settings || busy) return;
+    const days = Number(layawayDays);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      setError("El plazo de los apartados debe ser de 1 a 365 días.");
+      return;
+    }
     const current = generation.current;
     setBusy(true);
     setError("");
@@ -82,9 +92,11 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
           ...destination,
           enabled: destination.enabled !== false,
         })),
+        days,
       );
       if (current === generation.current) {
         setSettings(updated);
+        setLayawayDays(String(updated.layawayDays ?? days));
         setNotice(
           "Datos de pago guardados. Los enlaces de esta tienda mostrarán los destinos habilitados.",
         );
@@ -282,6 +294,27 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
                 </label>
               </section>
             ))}
+            <section className="space-y-2 rounded-xl border border-slate-200 p-4">
+              <label className="block text-sm font-medium" htmlFor="quotation-layaway-days">
+                Plazo de los apartados (días)
+              </label>
+              <input
+                id="quotation-layaway-days"
+                data-testid="quotation-layaway-days"
+                className={`${field} max-w-[10rem]`}
+                type="number"
+                inputMode="numeric"
+                value={layawayDays}
+                onChange={(event) => {
+                  setNotice("");
+                  setLayawayDays(event.target.value);
+                }}
+              />
+              <p className="text-xs text-slate-500">
+                Tiempo que tiene el cliente para completar un pedido pagado por abonos. Si no
+                termina de pagar, el apartado queda «Vencido» y lo abonado queda a su favor.
+              </p>
+            </section>
             {settings.canManage && (
               <div className="flex flex-wrap gap-2">
                 <button

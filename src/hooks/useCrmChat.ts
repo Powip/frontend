@@ -36,6 +36,7 @@ import {
   sendNote,
   updateConversation,
 } from "@/services/crmService";
+import { windowClosedNotice } from "@/components/ventas-chat/format";
 import type {
   Conversation,
   ConversationListParams,
@@ -155,11 +156,12 @@ export function useSendMessage(
     },
     onError: (err, { tempId }) => {
       const e = crmError(err);
-      const channel = qc.getQueryData<Conversation>(crmKeys.conversation(conversationId))?.channel;
+      const current = qc.getQueryData<Conversation>(crmKeys.conversation(conversationId));
+      const channel = current?.channel;
       const reason =
         e.code === "WINDOW_CLOSED"
           ? channel && channel !== "whatsapp"
-            ? "Pasaron 7 días desde el último mensaje del cliente."
+            ? windowClosedNotice(current)
             : "Pasaron 24 h desde el último mensaje del cliente."
           : e.message;
       patchMessage(qc, conversationId, (items) =>
@@ -208,10 +210,10 @@ export function useSendTemplate(conversationId: string) {
 }
 
 /** Conteos de los indicadores. Se refresca con el SSE y cada 60 s. */
-export function useInboxSummary(storeId?: string) {
+export function useInboxSummary(storeId?: string, queue?: string) {
   return useQuery({
-    queryKey: [...crmKeys.summary, storeId ?? "all"],
-    queryFn: () => getInboxSummary(storeId),
+    queryKey: queue ? [...crmKeys.summary, storeId ?? "all", queue] : [...crmKeys.summary, storeId ?? "all"],
+    queryFn: () => getInboxSummary(storeId, queue),
     retry: false,
     refetchInterval: 60_000,
   });

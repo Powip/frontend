@@ -81,6 +81,7 @@ export function OlvaBulkBody({
     guideId: undefined,
     guide: undefined,
     orders,
+    courierIdByOrder,
   });
   const shareWhatsApp = useOlvaWhatsappShare();
   const olvaLabels = usePrintOlvaLabels();
@@ -152,6 +153,8 @@ export function OlvaBulkBody({
           </OlvaCardMarksContext.Provider>
         </Form>
       )}
+      {/* FEAT-40 F5: outside the results/form swap, so the labels modal survives a retry */}
+      {printing.labelsDialog}
     </div>
   );
 }

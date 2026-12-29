@@ -20,31 +20,16 @@ on:
       - 'jest.setup.ts'
       - 'tsconfig.json'
       - '.github/workflows/advertising-verification.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'src/app/publicidad/**'
-      - 'src/components/advertising/**'
-      - 'src/components/layout/Sidebar.tsx'
-      - 'src/components/layout/__tests__/Sidebar.*.test.tsx'
-      - 'src/hooks/useAdvertising*.ts'
-      - 'src/services/advertising*.ts'
-      - 'src/types/advertising*.ts'
-      - 'src/contexts/AuthContext.tsx'
-      - 'src/contexts/AdminPeriodContext.tsx'
-      - 'src/contexts/Providers.tsx'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'jest.advertising-v22.config.cjs'
-      - 'jest.setup.ts'
-      - 'tsconfig.json'
-      - '.github/workflows/advertising-verification.yml'
+      - '!**.md'
+      - '!docs/**'
+      - '!evidencias/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: advertising-verification-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

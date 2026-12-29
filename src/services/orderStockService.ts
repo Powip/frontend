@@ -96,6 +96,14 @@ export interface PickingLine {
   pending: number;
   /** false = la línea no está vinculada al catálogo (no se puede escanear). */
   linked: boolean;
+  /** «IMEI»/«SERIAL»: cada unidad se toma escaneando su IMEI o serie; no se confirma sin escanear. */
+  trackingMode?: "IMEI" | "SERIAL" | null;
+  /** IMEI/serie reservados para la línea (los que deben salir). */
+  unitCodes?: string[];
+  /** De `unitCodes`, los ya escaneados. */
+  pickedCodes?: string[];
+  /** Unidades sin IMEI/serie elegido todavía: la línea no se puede tomar. */
+  unitsMissing?: number;
 }
 
 export interface PickingView {

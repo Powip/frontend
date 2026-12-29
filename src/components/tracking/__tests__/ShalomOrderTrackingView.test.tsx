@@ -52,6 +52,9 @@ jest.mock('sonner', () => ({
   },
 }));
 
+// FEAT-43 C1: con la versión 2.3 el Excel es solo del administrador.
+jest.mock('@/components/guides-v23/useCanExportGuides', () => ({ useCanExportGuides: jest.fn(() => true) }));
+
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
@@ -587,3 +590,48 @@ function render(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   return renderRTL(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
+
+describe('Excel (FEAT-43 C1)', () => {
+  const { useCanExportGuides } = jest.requireMock('@/components/guides-v23/useCanExportGuides') as { useCanExportGuides: jest.Mock };
+  afterEach(() => useCanExportGuides.mockReturnValue(true));
+
+  it('quien no puede exportar no ve «Exportar Excel»', async () => {
+    const view = render(<ShalomOrderTrackingView />);
+    expect(await screen.findByRole('button', { name: /Exportar Excel/ })).toBeInTheDocument();
+    view.unmount();
+    useCanExportGuides.mockReturnValue(false);
+    render(<ShalomOrderTrackingView />);
+    expect(await screen.findByRole('button', { name: /^Actualizar/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Exportar Excel/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('registro vencido (FEAT-43 C2)', () => {
+  it.each([true, false])('con la versión 2.3 (%s) el número vencido no se muestra como tracking', async (v23) => {
+    mockUseAuth.mockReturnValue({
+      ...MOCK_AUTH,
+      auth: { ...MOCK_AUTH.auth, company: { ...MOCK_AUTH.auth.company, stores: [{ id: 'store-1', name: 'Tienda' }] } },
+    } as unknown as ReturnType<typeof useAuth>);
+    mockAxiosGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith('/contexto/v23')
+          ? { habilitado: v23 }
+          : url.includes('order-header')
+            ? [makeOrder({ id: 'o1', externalTrackingNumber: '96110000', shippingCode: 'HC9W' })]
+            : url.endsWith('/registros')
+              ? { registros: [{ id: 'r', orderId: 'o1', estado: 'vigente', numeroGuia: '96110000', vencidoEn: '2026-12-28T10:00:00Z' }] }
+              : [{ id: 'g-1', guideNumber: 'GE-1', storeId: 'store-1', orderIds: ['o1'], created_at: '2026-12-27T10:00:00Z' }],
+      }),
+    );
+    render(<ShalomOrderTrackingView />);
+    expect(await screen.findByText('ORD-001')).toBeInTheDocument();
+    if (v23) {
+      expect(await screen.findByText('Registro vencido')).toBeInTheDocument();
+      expect(screen.queryByText('96110000')).not.toBeInTheDocument();
+      expect(screen.queryByText('HC9W')).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText('96110000')).toBeInTheDocument();
+      expect(mockAxiosGet).not.toHaveBeenCalledWith(expect.stringContaining('/registros'), expect.anything());
+    }
+  });
+});

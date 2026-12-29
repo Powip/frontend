@@ -7,6 +7,7 @@ import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import { useCcPedidos } from "@/hooks/useCcPedidos";
 import { useCcKpis } from "@/hooks/useCcKpis";
 import { useAgentes } from "@/hooks/useAgentes";
+import { readCcCodVista, useCcMesaAcceso } from "@/hooks/useCcMesa";
 import CustomerServiceModal from "@/components/modals/CustomerServiceModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -44,6 +45,9 @@ jest.mock("@/components/atencion-cliente/cc-v2/CcKpiBar", () => ({ CcKpiBar: () 
 jest.mock("@/components/atencion-cliente/cc-v2/CcToolbar", () => ({ CcToolbar: () => null, AGENTE_UNASSIGNED: "UNASSIGNED" }));
 jest.mock("@/components/atencion-cliente/IncompleteOrdersTab", () => ({ IncompleteOrdersTab: () => null }));
 jest.mock("@/components/eva/SendToEvaButton", () => ({ __esModule: true, default: () => null }));
+// La Mesa (fase 5) se prueba aparte; estos flujos usan la Lista.
+jest.mock("@/components/atencion-cliente/cc-v2/mesa/CcMesaView", () => ({ CcMesaView: () => <div data-testid="cc-mesa-view" /> }));
+jest.mock("@/hooks/useCcMesa", () => ({ readCcCodVista: jest.fn(() => "lista"), saveCcCodVista: jest.fn(), useCcMesaAcceso: jest.fn(() => true) }));
 jest.mock("@/components/modals/ReassignSellerModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({
   __esModule: true,
@@ -102,6 +106,8 @@ beforeEach(() => {
   jest.mocked(useBusinessOrders).mockReturnValue({ orders: [], loading: false, error: false, refetch: jest.fn() } as unknown as ReturnType<typeof useBusinessOrders>);
   jest.mocked(useCcKpis).mockReturnValue({ data: {}, isLoading: false } as unknown as ReturnType<typeof useCcKpis>);
   jest.mocked(useAgentes).mockReturnValue({ data: [], isLoading: false } as unknown as ReturnType<typeof useAgentes>);
+  jest.mocked(readCcCodVista).mockReturnValue("lista");
+  jest.mocked(useCcMesaAcceso).mockReturnValue(true);
 });
 
 it("lets a CC-only operator open the Shopify COD detail locally without querying sales by store", async () => {
@@ -148,4 +154,23 @@ it("opens payments for that same pending COD order in CC without approval or a L
   await user.click(screen.getByRole("button", { name: "Cerrar pagos" }));
   expect(screen.queryByTestId("cc-order-payments")).not.toBeInTheDocument();
   expect(screen.getByText("SHOP-501")).toBeInTheDocument();
+});
+
+it("hides the Mesa de trabajo and its selector when the account has no Mesa access, even if Mesa was the saved view", () => {
+  jest.mocked(readCcCodVista).mockReturnValue("mesa");
+  jest.mocked(useCcMesaAcceso).mockReturnValue(false);
+  renderPage();
+
+  expect(screen.queryByRole("group", { name: "Vista de Gestión COD" })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("cc-mesa-view")).not.toBeInTheDocument();
+  expect(screen.getByText("SHOP-501")).toBeInTheDocument();
+});
+
+it("shows the Mesa de trabajo with its selector only when the account has Mesa access", () => {
+  jest.mocked(readCcCodVista).mockReturnValue("mesa");
+  jest.mocked(useCcMesaAcceso).mockReturnValue(true);
+  renderPage();
+
+  expect(screen.getByRole("group", { name: "Vista de Gestión COD" })).toBeInTheDocument();
+  expect(screen.getByTestId("cc-mesa-view")).toBeInTheDocument();
 });

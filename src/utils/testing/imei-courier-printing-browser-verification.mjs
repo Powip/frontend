@@ -42,62 +42,56 @@ async function main() {
   let browser;
   try {
     const bundle = path.join(temporary, 'printing.js');
-    await build({ stdin: { contents: "export {printShippingGuide} from './printShippingGuide'; export {printCustomerShippingLabel} from './printCustomerShippingLabel'; export {printOrderLabel} from './printOrderLabel';", resolveDir: path.join(root, 'src/utils'), loader: 'ts' }, bundle: true, format: 'iife', globalName: 'CourierPrintQA', outfile: bundle, platform: 'browser', define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'process.env.NEXT_PUBLIC_LANDING_URL': JSON.stringify('https://example.invalid') }, tsconfig: path.join(root, 'tsconfig.json') });
+    await build({ stdin: { contents: "export {printShippingGuide} from './printShippingGuide';", resolveDir: path.join(root, 'src/utils'), loader: 'ts' }, bundle: true, format: 'iife', globalName: 'CourierPrintQA', outfile: bundle, platform: 'browser', define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'process.env.NEXT_PUBLIC_LANDING_URL': JSON.stringify('https://example.invalid') }, tsconfig: path.join(root, 'tsconfig.json') });
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addScriptTag({ path: bundle });
     const reports = [];
-    for (const [kind, method] of [['shipping-guide', 'printShippingGuide'], ['customer-shipping-label', 'printCustomerShippingLabel'], ['order-label-popup', 'printOrderLabel']]) {
-      for (const [name, data] of cases) {
-        const captured = await page.evaluate(async ({ method, data, guide, company }) => {
-          const nativeOpen = window.open;
-          let html = '', calls = 0;
-          window.open = (...args) => {
-            const popup = nativeOpen.apply(window, args);
-            if (!popup) throw new Error('Real popup was blocked');
-            popup.print = () => { html = popup.document.documentElement.outerHTML; calls++; };
-            return popup;
-          };
-          try {
-            await Promise.race([
-              method === 'printShippingGuide' ? window.CourierPrintQA[method](guide, [data], company)
-                : window.CourierPrintQA[method](data, method === 'printOrderLabel' ? { status: 'PREPARADO' } : guide, company),
-              new Promise((_, reject) => setTimeout(() => reject(new Error(`${method} did not finish its real popup`)), 10000)),
-            ]);
-            return { html, calls };
-          } finally { window.open = nativeOpen; }
-        }, { method, data, guide, company });
-        assert.equal(captured.calls, 1, `${kind}/${name} must actually call print`);
-        if (kind === 'order-label-popup') {
-          reports.push({ name: `${kind}-${name}`, actualPopupPrintCalls: captured.calls });
-          continue;
-        }
-        const title = `${kind}-${name}`;
-        await fs.writeFile(path.join(output, `${title}.html`), captured.html);
-        const render = await browser.newPage({ viewport: { width: kind === 'shipping-guide' ? 794 : 420, height: 1400 } });
-        await render.setContent(captured.html);
-        await render.evaluate(() => document.fonts.ready);
-        const expected = data.items.flatMap(item => (item.units ?? []).map(unit => unit.code));
-        const codes = await render.locator('.unit-code').allTextContents();
-        assert.equal(codes.length, expected.length);
-        assert.equal(await render.locator('.unit-code').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).length), 0);
-        const pdf = await render.pdf(kind === 'shipping-guide' ? { format: 'A4', printBackground: true } : { width: '100mm', height: '297mm', printBackground: true });
-        // Keep six deliverable QA PDFs from the main verifier; these extra print
-        // jobs are validated in memory and retained as HTML plus rendered PNGs.
-        const expectedPath = path.join(temporary, 'expected.json');
-        await fs.writeFile(expectedPath, JSON.stringify(expected));
-        const verified = spawnSync(python, ['-c', "import io,json,re,sys\nfrom pypdf import PdfReader\nr=PdfReader(io.BytesIO(sys.stdin.buffer.read()))\npages=[re.sub(r'\\s+','',p.extract_text()) for p in r.pages]\nexpected=json.load(open(sys.argv[1]))\nfor code in expected:\n count=sum(page.count(code) for page in pages)\n assert count==1, (code,count,'must be complete on one page')\nprint(json.dumps({'pages':len(r.pages),'codesVerifiedExactlyOnceOnSinglePage':len(expected)}))", expectedPath], { input: pdf, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
-        assert.equal(verified.status, 0, verified.stderr);
-        for (const previous of await fs.readdir(output)) {
-          if (previous.startsWith(`${title}-render-`) && previous.endsWith('.png')) await fs.rm(path.join(output, previous));
-        }
-        const rendered = spawnSync(poppler, ['-r', '90', '-png', '-', path.join(output, `${title}-render`)], { input: pdf, maxBuffer: 10 * 1024 * 1024 });
-        assert.equal(rendered.status, 0, rendered.stderr?.toString());
-        reports.push({ name: title, actualPopupPrintCalls: captured.calls, ...JSON.parse(verified.stdout) });
-        await render.close();
+    const kind = 'shipping-guide';
+    for (const [name, data] of cases) {
+      const captured = await page.evaluate(async ({ data, guide, company }) => {
+        const nativeOpen = window.open;
+        let html = '', calls = 0;
+        window.open = (...args) => {
+          const popup = nativeOpen.apply(window, args);
+          if (!popup) throw new Error('Real popup was blocked');
+          popup.print = () => { html = popup.document.documentElement.outerHTML; calls++; };
+          return popup;
+        };
+        try {
+          await Promise.race([
+            window.CourierPrintQA.printShippingGuide(guide, [data], company),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('printShippingGuide did not finish its real popup')), 10000)),
+          ]);
+          return { html, calls };
+        } finally { window.open = nativeOpen; }
+      }, { data, guide, company });
+      assert.equal(captured.calls, 1, `${kind}/${name} must actually call print`);
+      const title = `${kind}-${name}`;
+      await fs.writeFile(path.join(output, `${title}.html`), captured.html);
+      const render = await browser.newPage({ viewport: { width: 794, height: 1400 } });
+      await render.setContent(captured.html);
+      await render.evaluate(() => document.fonts.ready);
+      const expected = data.items.flatMap(item => (item.units ?? []).map(unit => unit.code));
+      const codes = await render.locator('.unit-code').allTextContents();
+      assert.equal(codes.length, expected.length);
+      assert.equal(await render.locator('.unit-code').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).length), 0);
+      const pdf = await render.pdf({ format: 'A4', printBackground: true });
+      // Keep six deliverable QA PDFs from the main verifier; these extra print
+      // jobs are validated in memory and retained as HTML plus rendered PNGs.
+      const expectedPath = path.join(temporary, 'expected.json');
+      await fs.writeFile(expectedPath, JSON.stringify(expected));
+      const verified = spawnSync(python, ['-c', "import io,json,re,sys\nfrom pypdf import PdfReader\nr=PdfReader(io.BytesIO(sys.stdin.buffer.read()))\npages=[re.sub(r'\\s+','',p.extract_text()) for p in r.pages]\nexpected=json.load(open(sys.argv[1]))\nfor code in expected:\n count=sum(page.count(code) for page in pages)\n assert count==1, (code,count,'must be complete on one page')\nprint(json.dumps({'pages':len(r.pages),'codesVerifiedExactlyOnceOnSinglePage':len(expected)}))", expectedPath], { input: pdf, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+      assert.equal(verified.status, 0, verified.stderr);
+      for (const previous of await fs.readdir(output)) {
+        if (previous.startsWith(`${title}-render-`) && previous.endsWith('.png')) await fs.rm(path.join(output, previous));
       }
+      const rendered = spawnSync(poppler, ['-r', '90', '-png', '-', path.join(output, `${title}-render`)], { input: pdf, maxBuffer: 10 * 1024 * 1024 });
+      assert.equal(rendered.status, 0, rendered.stderr?.toString());
+      reports.push({ name: title, actualPopupPrintCalls: captured.calls, ...JSON.parse(verified.stdout) });
+      await render.close();
     }
     assert.deepEqual(errors, []);
     const report = { browser: 'Chromium real popups', syntheticData: true, reports, errors };

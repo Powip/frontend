@@ -3,7 +3,9 @@ type Money = number | string | null | undefined;
 /** Forma mínima de un pedido para calcular su saldo en una guía de despacho. */
 export interface GuideBalanceOrder {
   grandTotal?: Money;
-  totals?: { grandTotal?: Money } | null;
+  totals?: { grandTotal?: Money; saldoVinculado?: Money } | null;
+  /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+  saldoVinculado?: Money;
   payments?: ReadonlyArray<{ amount: Money; status: string }> | null;
 }
 
@@ -13,7 +15,7 @@ export interface GuideOrderBalance {
   paid: number;
   /** Adelantos registrados pero aún sin aprobar (PENDING), acotado al saldo. */
   awaitingApproval: number;
-  /** Lo que el courier cobra hoy: total − aprobado. Un adelanto sin aprobar no resta. */
+  /** Lo que el courier cobra hoy: total − lo que cobra su pedido vinculado − aprobado. Un adelanto sin aprobar no resta. */
   pending: number;
   /** Lo que quedaría por cobrar si se aprobaran los adelantos pendientes. */
   pendingAfterApproval: number;
@@ -40,7 +42,7 @@ const sumByStatusMinor = (order: GuideBalanceOrder, status: string) =>
 export function guideOrderBalance(order: GuideBalanceOrder): GuideOrderBalance {
   const total = minorOf(order.totals?.grandTotal ?? order.grandTotal);
   const paid = sumByStatusMinor(order, "PAID");
-  const pending = Math.max(total - paid, 0);
+  const pending = Math.max(total - minorOf(order.totals?.saldoVinculado ?? order.saldoVinculado) - paid, 0);
   const awaitingApproval = Math.min(sumByStatusMinor(order, "PENDING"), pending);
   return {
     total: total / 100,
@@ -92,4 +94,17 @@ export function advanceRowsFromSales(
         }]
       : [],
   );
+}
+
+/**
+ * Por cobrar de una guía con los pagos de hoy, igual que su detalle. `amountToCollect` queda fijo al crear la guía:
+ * solo se usa si falta cargar algún pedido o sus pagos.
+ */
+export function guideAmountToCollect(
+  guide: { amountToCollect?: number | string | null; orderIds?: string[] },
+  ordersById: ReadonlyMap<string, GuideBalanceOrder>,
+): number | string | null | undefined {
+  const orders = (guide.orderIds ?? []).map((id) => ordersById.get(id));
+  if (!orders.length || orders.some((order) => !Array.isArray(order?.payments))) return guide.amountToCollect;
+  return orders.reduce((sum, order) => sum + Math.round(guideOrderBalance(order!).pending * 100), 0) / 100;
 }

@@ -1,6 +1,5 @@
 "use client";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Bell, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,7 +9,7 @@ import { CrmPaywall, PauPaywall } from "@/components/ventas-chat/CrmPaywall";
 import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
 import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
 import { VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
-import { PAU_TAB_HREF, VENTAS_CHAT_TABS } from "./tabs";
+import { PAU_TAB_HREF, isCrmTabActive, visibleCrmTabs } from "./tabs";
 
 const INBOX_HREF = "/comercial/ventas-chat/bandeja";
 
@@ -49,12 +48,13 @@ function ViewModeControl() {
 
 function VentasChatShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { isAdmin } = useCrmMe();
   const { focused } = useVista();
   const access = useCrmAccess();
-  // Sin Pau pagado la pestaña de Pau no se muestra (y su ruta enseña cómo agregarlo).
+  // Sin Pau pagado la pantalla de Pau no se muestra (y su ruta enseña cómo agregarlo).
   const pauPaid = access.data?.pau === true;
-  const tabs = VENTAS_CHAT_TABS.filter((t) => (!t.adminOnly || isAdmin) && (t.href !== PAU_TAB_HREF || pauPaid));
+  const tabs = visibleCrmTabs({ isAdmin, pauPaid });
   const onPau = pathname === PAU_TAB_HREF || pathname.startsWith(`${PAU_TAB_HREF}/`);
   // La bandeja se fija al alto de la ventana: la página no scrollea, solo lista, hilo y panel.
   const onInbox = pathname === INBOX_HREF || pathname.startsWith(`${INBOX_HREF}/`);
@@ -62,38 +62,28 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   if (access.isLoading || access.data?.allowed !== true) {
     return <CrmPaywall access={access.data} loading={access.isLoading} />;
   }
-  const nav = (
-    // Control segmentado (mockup 152): pastillas con ícono dentro de una franja suave.
-    // En escritorio las pestañas bajan a otra fila (sin scroll horizontal), como el mockup v8.
-    <nav
-      aria-label="Secciones de Ventas por chat"
-      className={cn(
-        "flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border bg-muted p-1 md:flex-wrap md:gap-y-1 md:overflow-visible",
-        // Vista completa: tope de 72rem para que en pantallas anchas (1920) también queden
-        // 2 filas parejas, como el mockup, y no una franja larga de punta a punta.
-        focused ? "min-w-0 flex-1 md:justify-start" : "mx-auto md:max-w-[min(100%,72rem)] md:justify-center",
-      )}
-      data-testid="crm-nav"
-    >
-      {tabs.map((t) => {
-        const active = pathname === t.href || pathname.startsWith(`${t.href}/`);
-        const Icon = t.icon;
-        return (
-          <Link
-            key={t.href}
-            href={t.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-              active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
-            )}
-          >
-            <Icon className="h-4 w-4" aria-hidden />
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
+  const current = tabs.find((t) => isCrmTabActive(pathname, t.href));
+  // Las pantallas del CRM están en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5).
+  // En celular (≤900 px) el menú lateral queda en íconos: aquí va el selector «Pantalla».
+  const screenPicker = (
+    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm min-[901px]:hidden" data-testid="crm-screen-picker">
+      <span className="shrink-0 font-medium text-muted-foreground">Pantalla</span>
+      <select
+        aria-label="Pantalla de Ventas por chat"
+        value={current?.href ?? ""}
+        onChange={(e) => {
+          if (e.target.value) router.push(e.target.value);
+        }}
+        className="h-9 min-w-0 flex-1 rounded-lg border bg-card px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+      >
+        {!current && <option value="">Elige una pantalla</option>}
+        {tabs.map((t) => (
+          <option key={t.href} value={t.href}>
+            {t.group} · {t.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
   return (
     <div
@@ -105,9 +95,9 @@ function VentasChatShell({ children }: { children: ReactNode }) {
       data-crm-view={focused ? "focus" : "full"}
     >
       {focused ? (
-        // Vista enfocada: sin título ni subtítulo; pestañas y control en una sola franja.
-        <div className="flex items-start gap-2">
-          {nav}
+        // Vista enfocada: sin título ni subtítulo; selector (celular) y control en una sola franja.
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {screenPicker}
           <ViewModeControl />
         </div>
       ) : (
@@ -119,7 +109,7 @@ function VentasChatShell({ children }: { children: ReactNode }) {
           <div className="mt-1">
             <ViewModeControl />
           </div>
-          <div className="mt-2 flex w-full justify-center">{nav}</div>
+          <div className="mt-2 flex w-full max-w-md justify-center min-[901px]:hidden">{screenPicker}</div>
         </div>
       )}
       {onPau && !pauPaid ? <PauPaywall /> : onInbox ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}

@@ -51,6 +51,8 @@ import InventoryUnitsModal from "@/components/inventory/InventoryUnitsModal";
 import AdjustStockModal from "@/components/modals/AdjustStockModal";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import EditProductImageModal from "@/components/modals/EditProductImageModal";
+import { descargarXlsx } from "@/features/reportes-stock/descargar";
+import { filasStock, libroStockBuffer } from "@/features/reportes-stock/stockExcel";
 import ImportExcelModal from "@/components/modals/ImportExcelModal";
 import { Pagination } from "@/components/ui/pagination";
 import LazyFallback from "@/components/shared/LazyFallback";
@@ -152,6 +154,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>("all");
   const [stockMode, setStockMode] = useState<StockMode>("producto");
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingFiltrable, setIsExportingFiltrable] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [mode, setMode] = useState<"table" | "shopify">("table");
@@ -276,6 +279,24 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
           : { kind: "variant", variantId: target.item.variantId, name: [target.item.productName, formatVariantLabel(target.item.attributes)].filter(Boolean).join(" · "), sku: target.item.companySku || target.item.sku },
       })
       : undefined,
+  };
+
+  // Excel para las vendedoras: nombre separado en columnas (raíz, modelo, largo, color, talla), filtros y matriz de tallas.
+  const handleExportExcelFiltrable = async () => {
+    if (loadError || isLoading) { toast.error("Espera a que el inventario termine de cargar correctamente."); return; }
+    setIsExportingFiltrable(true);
+    try {
+      const fresh = await fetchBusinessInventoryItems({ inventories: storeInventories, companyId, accessToken: auth.accessToken, includeInactive, excludeRemoved: true });
+      const filas = filasStock(filterStockVariants(fresh, stockFilters));
+      if (filas.length === 0) { toast.warning("No hay productos para exportar"); return; }
+      descargarXlsx(await libroStockBuffer(filas), `Stock_filtrable_${scope === "business" ? "Negocio" : "Tienda"}.xlsx`);
+      toast.success(`Excel filtrable listo: ${filas.length} variante(s)`);
+    } catch (err) {
+      console.error("Error al exportar el Excel filtrable de stock:", err);
+      toast.error("No se pudo generar el Excel filtrable");
+    } finally {
+      setIsExportingFiltrable(false);
+    }
   };
 
   const handleExportExcel = async () => {
@@ -629,6 +650,25 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
                         <>
                           <Download className="mr-2 h-4 w-4" />
                           Exportar en Excel
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportExcelFiltrable}
+                      disabled={isExportingFiltrable || isLoading || Boolean(loadError)}
+                      title="Excel con raíz, modelo, largo, color y talla en columnas separadas, con filtros"
+                    >
+                      {isExportingFiltrable ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Exportando...
+                        </>
+                      ) : (
+                        <>
+                          <Download className="mr-2 h-4 w-4" />
+                          Excel filtrable
                         </>
                       )}
                     </Button>

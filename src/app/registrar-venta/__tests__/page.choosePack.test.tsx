@@ -173,7 +173,7 @@ function field(label: RegExp) {
 async function fillRequired() {
   const user = userEvent.setup();
   await screen.findByDisplayValue("Almacén A");
-  await user.type(screen.getByPlaceholderText("Número de teléfono"), `${client.phoneNumber}{Enter}`);
+  await user.type(screen.getByLabelText("Número de teléfono, nombre o DNI"), `${client.phoneNumber}{Enter}`);
   await screen.findByText(/cliente encontrado/i);
   await user.selectOptions(field(/método de pago/i).getByRole("combobox"), "EFECTIVO");
   await user.selectOptions(field(/canal de venta/i).getByRole("combobox"), "WHATSAPP");

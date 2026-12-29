@@ -1,5 +1,8 @@
 "use client";
 
+import { DEVOLUCIONES, enTuAgencia, llegaron } from "@/components/guides-v23/cambios";
+import { plural } from "@/components/guides-v23/pickupKeys";
+import { useDevoluciones } from "@/hooks/useCambios";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -55,6 +58,14 @@ function errorMessage(caught: unknown): string {
 
 /** Campanita de POWIP con las alertas de WhatsApp (X5, C-31). Solo se monta para administradores. */
 export function WhatsAppNotificationsBell() {
+  // FEAT-44: no se marca como leído; desaparece cuando se resuelve.
+  const devoluciones = useDevoluciones().data;
+  const atrasadas = devoluciones?.atrasadas?.total ?? 0;
+  const llegadas = enTuAgencia(devoluciones?.items).length;
+  const fijas = [
+    ...(llegadas ? [{ id: "llegaron", message: `📦 ${llegaron(llegadas)}`, href: DEVOLUCIONES }] : []),
+    ...(atrasadas ? [{ id: "devoluciones", message: `⏰ ${plural(atrasadas, "devolución atrasada", "devoluciones atrasadas")}`, href: DEVOLUCIONES }] : []),
+  ];
   const [now, setNow] = useState(() => new Date());
   const query = useQuery({
     queryKey: WHATSAPP_NOTIFICATIONS_QUERY_KEY,
@@ -78,6 +89,7 @@ export function WhatsAppNotificationsBell() {
   return (
     <WhatsAppNotificationsButton
       feed={feed}
+      fixed={fijas.length ? fijas : undefined}
       now={now}
       onRetry={() => void query.refetch()}
       onMarkAllRead={async () => {

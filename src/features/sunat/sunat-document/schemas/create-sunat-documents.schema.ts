@@ -20,18 +20,20 @@ const sunatDocumentCustomerSchema = z
   .nullable();
 
 const sunatDocumentLineItemSchema = z.object({
-  sku: z.string().trim().min(1, "SKU is required"),
-  productName: z.string().trim().min(1, "Product name is required"),
+  sku: z.string().trim().min(1, "Falta el código (SKU)"),
+  productName: z.string().trim().min(1, "Falta la descripción del producto"),
   quantity: z
-    .number({ error: "Quantity is required" })
-    .positive("Quantity must be greater than zero"),
+    .number({ error: "Falta la cantidad" })
+    .positive("La cantidad debe ser mayor que cero"),
   unitPrice: z
-    .number({ error: "Unit price is required" })
-    .nonnegative("Unit price cannot be negative"),
-  subtotal: z.number({ error: "Subtotal is required" }).nonnegative("Subtotal cannot be negative"),
+    .number({ error: "Falta el precio unitario" })
+    .nonnegative("El precio unitario no puede ser negativo"),
+  subtotal: z
+    .number({ error: "Falta el subtotal" })
+    .nonnegative("El subtotal no puede ser negativo"),
   discountAmount: z
-    .number({ error: "Discount amount is required" })
-    .nonnegative("Discount amount cannot be negative"),
+    .number({ error: "Falta el descuento" })
+    .nonnegative("El descuento no puede ser negativo"),
   unitCode: z.enum(UNIT_CODES),
   taxType: z.enum(SUNAT_TAX_AFFECTATION_TYPES),
   /**
@@ -92,7 +94,7 @@ const sunatDocumentSchema = z
     sunatProfileId: z.string().trim().min(1).optional(),
     customer: sunatDocumentCustomerSchema,
     totals: sunatDocumentTotalsSchema,
-    items: z.array(sunatDocumentLineItemSchema).min(1, "At least one invoice item is required"),
+    items: z.array(sunatDocumentLineItemSchema).min(1, "Agrega al menos un ítem"),
     /** Anticipo (advance payment) of the order. */
     isPrepayment: z.boolean().optional(),
     /** Final document: anticipos of the order it deducts. */

@@ -5,10 +5,14 @@ import type { DeliveryCodeRow } from "@/services/deliveryCodesService";
 import { DeliveryCodesView } from "../DeliveryCodesView";
 
 const listDeliveryCodes = vi.hoisted(() => vi.fn());
+const getDeliveryCodeSettings = vi.hoisted(() => vi.fn());
+const updateDeliveryCodeSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("@/services/deliveryCodesService", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/deliveryCodesService")>()),
   listDeliveryCodes,
+  getDeliveryCodeSettings,
+  updateDeliveryCodeSettings,
 }));
 vi.mock("@/components/orders/OrderDetailModal", () => ({ OrderDetailButton: () => null }));
 
@@ -54,6 +58,9 @@ const renderView = () =>
 
 describe("DeliveryCodesView", () => {
   beforeEach(() => {
+    getDeliveryCodeSettings.mockReset();
+    updateDeliveryCodeSettings.mockReset();
+    getDeliveryCodeSettings.mockResolvedValue({ requireDeliveryCode: true, updatedAt: null, updatedByEmail: null });
     listDeliveryCodes.mockReset();
     listDeliveryCodes.mockResolvedValue({
       tab: "active",
@@ -74,6 +81,41 @@ describe("DeliveryCodesView", () => {
     }
     expect(first.textContent).toContain("99.90");
     expect(first.textContent).toContain("69.90");
+  });
+
+  it("el ajuste del código viene activado por defecto", async () => {
+    renderView();
+    const card = await screen.findByTestId("delivery-code-settings");
+    const toggle = await within(card).findByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    expect(card.textContent).toContain("Activado: pide el código");
+  });
+
+  it("al apagarlo guarda false en el servidor y avisa que entrega sin código", async () => {
+    updateDeliveryCodeSettings.mockResolvedValue({
+      requireDeliveryCode: false,
+      updatedAt: "2026-12-15T12:00:00Z",
+      updatedByEmail: "dueno@test",
+    });
+    renderView();
+    const card = await screen.findByTestId("delivery-code-settings");
+    const toggle = await within(card).findByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(card.textContent).toContain("Desactivado: entrega sin código"));
+    expect(card.textContent).toContain("El cobro sigue siendo obligatorio");
+  });
+
+  it("si el servidor rechaza el cambio (403), muestra el motivo y deja el ajuste como estaba", async () => {
+    updateDeliveryCodeSettings.mockRejectedValue({ response: { data: { message: "Solo el dueño del negocio puede hacer esto." } } });
+    renderView();
+    const card = await screen.findByTestId("delivery-code-settings");
+    const toggle = await within(card).findByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
   it("un pedido Shalom no ofrece Regenerar", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, ArrowRight, Loader2, Search } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -82,6 +82,15 @@ function StepTitle({ n, children }: { n: number; children: ReactNode }) {
 function VariantSearchList({ title, onPick }: { title: string; onPick: (pick: UnificationPick) => void }) {
   const [query, setQuery] = useState("");
   const search = useReconciliationVariantSearch(query);
+  // Escribir el SKU completo de la única variante encontrada la elige sola. Con un texto parcial hay que tocarla.
+  const typed = query.trim().toLowerCase();
+  const only = search.results.length === 1 ? search.results[0] : null;
+  const exact = only && typed.length >= 2 && [only.company_sku, only.sku].some((sku) => sku?.trim().toLowerCase() === typed) ? only : null;
+  useEffect(() => {
+    if (exact) onPick(pickFromSearch(exact));
+    // `onPick` cambia en cada render del diálogo: solo importa la variante encontrada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exact?.variant_id]);
   const message = search.isError
     ? getReconciliationTaskErrorMessage(search.error, "No se pudieron buscar variantes")
     : !search.isSearchable
@@ -105,6 +114,7 @@ function VariantSearchList({ title, onPick }: { title: string; onPick: (pick: Un
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
+      {message ? null : <p className="text-xs font-medium text-primary">Toca la variante en la lista para elegirla.</p>}
       <div className="max-h-60 overflow-auto rounded-md border">
         {message ? (
           <p className="px-3 py-6 text-center text-xs italic text-muted-foreground">{message}</p>
@@ -357,7 +367,7 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
               <p className="rounded-md bg-primary/5 px-3 py-2 text-xs text-foreground">
                 {target && origin
                   ? `«${origin.product_name}» (${skuOf(origin)}) se unirá a «${target.product_name}» (${skuOf(target)}). En el siguiente paso eliges qué pasa con el stock.`
-                  : "Elige las dos variantes. Pueden tener nombre y SKU distintos, pero la talla, el color y las demás opciones tienen que coincidir."}
+                  : "Elige las dos variantes tocándolas en la lista para poder continuar. Pueden tener nombre y SKU distintos, pero la talla, el color y las demás opciones tienen que coincidir."}
               </p>
               {warningList}
             </>

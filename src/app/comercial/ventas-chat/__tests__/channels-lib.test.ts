@@ -71,9 +71,16 @@ describe("contactLabel y avisos de ventana", () => {
   it("el aviso depende del canal", () => {
     expect(windowClosedNotice({ channel: "whatsapp" })).toBe(WINDOW_CLOSED_NOTICE);
     expect(windowClosedNotice({ channel: "messenger" })).toBe(META_WINDOW_CLOSED_NOTICE);
-    expect(META_WINDOW_CLOSED_NOTICE).toMatch(/7 días/);
+    expect(META_WINDOW_CLOSED_NOTICE).toMatch(/24 h/);
+    expect(META_WINDOW_CLOSED_NOTICE).toMatch(/Meta no deja responder hasta que el cliente vuelva a escribir/);
     expect(windowClosedNotice({ channel: "tiktok" })).toBe(TIKTOK_WINDOW_CLOSED_NOTICE);
     expect(TIKTOK_WINDOW_CLOSED_NOTICE).toMatch(/48 h/);
+  });
+
+  it("si ms-crm manda el aviso, se muestra ese", () => {
+    const notice = "Pasaron 7 días desde el último mensaje del cliente.";
+    expect(windowClosedNotice({ channel: "instagram", windowClosedNotice: notice })).toBe(notice);
+    expect(windowClosedNotice({ channel: "messenger", windowClosedNotice: " " })).toBe(META_WINDOW_CLOSED_NOTICE);
   });
 });
 

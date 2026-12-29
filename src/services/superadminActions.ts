@@ -8,6 +8,8 @@ import type {
   AdminPayment,
   AdminSubscription,
   BajaDeshecha,
+  CobroFlow,
+  CobrosFlow,
   LimaDay,
   ManualPaymentMethod,
   OfferChannel,
@@ -17,9 +19,11 @@ import type {
   TipoPago,
   VistaPreviaAddOn,
   VistaPreviaBaja,
+  VistaPreviaNoCobrar,
   VistaPreviaPago,
   VistaPreviaQuitarAddOn,
 } from "@/lib/superadmin/types";
+import type { BackendAddOn } from "@/types/onboarding";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
 // requestId: repetirlo devuelve el resultado sin aplicar el cambio de nuevo.
@@ -100,6 +104,15 @@ export async function levantarSuspension(
 ): Promise<AccessOverride[]> {
   const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/suspension`, { data: body, ...configDePaso() });
   return data;
+}
+
+/**
+ * Catálogo de add-ons del panel: trae también los que no están a la venta (`active: false`, como el CRM mientras
+ * CRM_ADDONS_ACTIVE=false), que el superadmin solo puede dar de cortesía. El catálogo público (`fetchAddOns`) no cambia.
+ */
+export async function getCatalogoAddOnsAdmin(signal?: AbortSignal): Promise<BackendAddOn[]> {
+  const { data } = await axiosAuth.get<BackendAddOn[]>(`${base()}/add-ons`, { signal });
+  return Array.isArray(data) ? data : [];
 }
 
 export async function getAdminActions(filtro: { userId?: string; companyId?: string; limit?: number } = {}): Promise<AdminAction[]> {
@@ -242,6 +255,39 @@ export async function previsualizarBaja(subscriptionId: string, signal?: AbortSi
   const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-preview`, undefined, {
     timeout: TIMEOUT_VISTA_PREVIA_MS,
     signal,
+  });
+  return data;
+}
+
+// «No cobrar el próximo mes» (29-dic-2026): solo suscripciones de Flow. Pone en Flow un cupón 100 % de un uso; el
+// próximo cobro sale en 0, sin comprobante, y el período avanza como pagado.
+
+/** Las suscripciones de Flow del dueño (todas, con o sin empresa) con su próximo cobro y si se puede marcar. */
+export async function getCobrosFlow(userId: string, signal?: AbortSignal): Promise<CobrosFlow> {
+  const { data } = await axiosAuth.get(`${base()}/clients/${id(userId)}/flow-charges`, { signal });
+  return data;
+}
+
+/** Fecha y monto del próximo cobro leídos de Flow. No escribe nada. Llama a Flow: tope de 20 s. */
+export async function previsualizarNoCobrar(subscriptionId: string, signal?: AbortSignal): Promise<VistaPreviaNoCobrar> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge/preview`, undefined, {
+    timeout: TIMEOUT_PREVIEW_MS,
+    signal,
+  });
+  return data;
+}
+
+/** No cobra el próximo mes. Repetirla con el mismo requestId devuelve lo ya hecho; con otro, 409 si ya está marcado. */
+export async function noCobrarProximoMes(subscriptionId: string, body: { requestId: string; reason: string }): Promise<CobroFlow> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge`, body, ...argsDePaso());
+  return data;
+}
+
+/** Deshace el «no cobrar» antes del día del cobro (quita el cupón en Flow). */
+export async function deshacerNoCobrar(subscriptionId: string, body: { requestId: string; reason: string }): Promise<CobroFlow> {
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge`, {
+    data: body,
+    ...configDePaso(),
   });
   return data;
 }

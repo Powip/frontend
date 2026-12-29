@@ -8,7 +8,12 @@ import {
 } from "@testing-library/react";
 import LiveAddProductsDialog from "../LiveAddProductsDialog";
 import LiveProductsTable from "../LiveProductsTable";
-import { getLiveCatalog, updateLiveProducts } from "../liveService";
+import {
+  getLiveCatalog,
+  getLiveWarehouses,
+  updateLiveConfig,
+  updateLiveProducts,
+} from "../liveService";
 import type { LiveProduct } from "../types";
 
 jest.mock("sonner", () => ({
@@ -17,6 +22,8 @@ jest.mock("sonner", () => ({
 jest.mock("../liveService", () => ({
   ...jest.requireActual("../liveService"),
   getLiveCatalog: jest.fn(),
+  getLiveWarehouses: jest.fn(),
+  updateLiveConfig: jest.fn(),
   updateLiveProducts: jest.fn(),
 }));
 beforeAll(() => {
@@ -201,6 +208,14 @@ describe("Agregar al live agrupado por producto (FEAT-33 B2/A10)", () => {
   });
 
   test("without an active warehouse it explains it and offers Inventario", async () => {
+    (getLiveWarehouses as jest.Mock).mockResolvedValue({
+      chosenId: null,
+      effective: null,
+      source: null,
+      message: null,
+      options: [],
+      inactive: [],
+    });
     (getLiveCatalog as jest.Mock).mockRejectedValue(
       new AxiosError("409", "ERR_BAD_REQUEST", undefined, undefined, {
         status: 409,
@@ -226,8 +241,121 @@ describe("Agregar al live agrupado por producto (FEAT-33 B2/A10)", () => {
       await screen.findByText(/no tiene un almacén activo/),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Ir a Inventario" }),
+      await screen.findByRole("link", { name: "Ir a Inventario" }),
     ).toHaveAttribute("href", "/inventario");
+    expect(
+      screen.getByText(/No hay almacenes activos en tu empresa/),
+    ).toBeInTheDocument();
+  });
+
+  test("LIVII: el único almacén está inactivo → ofrece elegir otro activo de la empresa y lo guarda", async () => {
+    const message =
+      "La tienda no tiene un almacén activo propio ni uno por defecto. Elige uno de los almacenes activos de la empresa.";
+    (getLiveCatalog as jest.Mock)
+      .mockRejectedValueOnce(
+        new AxiosError("409", "ERR_BAD_REQUEST", undefined, undefined, {
+          status: 409,
+          statusText: "Conflict",
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: { code: "LIVE_WAREHOUSE_REQUIRED", message },
+        }),
+      )
+      .mockResolvedValue({
+        products: [variant("a", "Rojo", "M", 4)],
+        inventory: { id: "w2", name: "Portugal Breña" },
+      });
+    (getLiveWarehouses as jest.Mock).mockResolvedValue({
+      chosenId: null,
+      effective: null,
+      source: null,
+      message,
+      options: [
+        { id: "w2", name: "Portugal Breña", linked: false, isDefault: false },
+        { id: "w3", name: "Lima", linked: false, isDefault: false },
+      ],
+      inactive: [{ id: "w1", name: "Almacén LIVII", linked: true }],
+    });
+    (updateLiveConfig as jest.Mock).mockResolvedValue({ config: {} });
+    render(
+      <LiveAddProductsDialog
+        storeId="store"
+        onClose={jest.fn()}
+        onAdded={jest.fn()}
+        onEdit={jest.fn()}
+      />,
+    );
+    expect(await screen.findByText(/Elige uno de los almacenes/)).toBeInTheDocument();
+    expect(screen.getByText(/Almacén LIVII/)).toBeInTheDocument();
+    const select = await screen.findByLabelText("Almacén del live");
+    fireEvent.change(select, { target: { value: "w2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Usar este almacén" }));
+    await waitFor(() =>
+      expect(updateLiveConfig).toHaveBeenCalledWith("store", {
+        warehouseId: "w2",
+      }),
+    );
+    expect(await screen.findByText("Portugal Breña")).toBeInTheDocument();
+  });
+
+  test("con almacén en uso se puede cambiar y volver al de la tienda", async () => {
+    (getLiveCatalog as jest.Mock).mockResolvedValue({
+      products: [variant("a", "Rojo", "M", 4)],
+      inventory: { id: "w2", name: "Portugal Breña" },
+    });
+    (getLiveWarehouses as jest.Mock).mockResolvedValue({
+      chosenId: "w2",
+      effective: { id: "w2", name: "Portugal Breña" },
+      source: "CHOSEN",
+      message: null,
+      options: [
+        { id: "w1", name: "Tienda", linked: true, isDefault: true },
+        { id: "w2", name: "Portugal Breña", linked: false, isDefault: false },
+      ],
+      inactive: [],
+    });
+    (updateLiveConfig as jest.Mock).mockResolvedValue({ config: {} });
+    render(
+      <LiveAddProductsDialog
+        storeId="store"
+        onClose={jest.fn()}
+        onAdded={jest.fn()}
+        onEdit={jest.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Cambiar almacén" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Usar el de la tienda" }));
+    await waitFor(() =>
+      expect(updateLiveConfig).toHaveBeenCalledWith("store", { warehouseId: null }),
+    );
+  });
+
+  test("un pack se ve como pack y con el stock de sus componentes", async () => {
+    (getLiveCatalog as jest.Mock).mockResolvedValue({
+      products: [
+        {
+          ...variant("p", "", "", 3, { productId: "duo", name: "Duo" }),
+          attributes: {},
+          variantLabel: null,
+          packComponents: [
+            { variantId: "a", quantity: 1 },
+            { variantId: "b", quantity: 1 },
+          ],
+        },
+      ],
+      inventory: { id: "w", name: "Local" },
+    });
+    render(
+      <LiveAddProductsDialog
+        storeId="store"
+        onClose={jest.fn()}
+        onAdded={jest.fn()}
+        onEdit={jest.fn()}
+      />,
+    );
+    expect(
+      await screen.findByText(/Pack de 2 productos .* 3 disp\./),
+    ).toBeInTheDocument();
   });
 
   test("a product with no stock at all points to Inventario instead of a matrix", async () => {

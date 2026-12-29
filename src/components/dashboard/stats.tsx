@@ -31,6 +31,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { reportCurrencyLabel } from "./ReportCurrencySelector";
 import { getDashboardOrders } from "@/services/dashboardService";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { DashboardCard } from "./DashboardCard";
 import { hasAdminAccess, isSuperadmin } from "@/config/permissions.config";
 // --- Types ---
@@ -267,7 +268,7 @@ const FunnelCOD: React.FC<{
     if (!canFetch || !auth?.accessToken) return;
     setDownloading(true);
     try {
-      const scopedOrders = await getDashboardOrders(storeIds, fromDate, toDate, auth.accessToken, { currency });
+      const scopedOrders = (await getDashboardOrders(storeIds, fromDate, toDate, auth.accessToken, { currency })).filter(esVentaPropia);
       const orders = (hasAdminAccess(auth.user.role) || isSuperadmin(auth.user))
         ? scopedOrders
         : scopedOrders.filter((order) => order.sellerId === auth.user.id);

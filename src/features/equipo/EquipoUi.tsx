@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
+import { getCompRol } from "@/services/equipoCompService";
 import type { EstadoMeta } from "@/services/equipoService";
 import { getEquipoAcceso } from "@/services/equipoService";
 import { getUsersByCompany } from "@/services/userService";
@@ -29,7 +30,7 @@ export const EQUIPO_KEYS = {
 };
 
 /**
- * Quién puede usar Equipo lo decide ms-ventas (lista TEAM_MODULE_ACCESS_EMAILS): 403 = no. El menú lo usa
+ * Quién puede usar Equipo lo decide ms-ventas (empresa del usuario; 403 = no). El menú lo usa
  * también, así que la clave va por usuario y empresa para no mostrar el acceso de otra sesión.
  */
 export function useEquipoAcceso(enabled = true) {
@@ -104,16 +105,42 @@ interface FrameProps {
   descripcion?: string;
   /** Pantallas del administrador: a una colaboradora se le muestra el aviso y el enlace a «Mi rendimiento». */
   soloAdmin?: boolean;
+  /** Con soloAdmin: también entra quien el admin marcó como aprobador (Reglas generales). */
+  permiteAprobador?: boolean;
   acciones?: ReactNode;
-  children: ReactNode | ((acceso: { userId: string; esAdmin: boolean }) => ReactNode);
+  children:
+    | ReactNode
+    | ((acceso: { userId: string; esAdmin: boolean; esAprobador: boolean }) => ReactNode);
+}
+
+/** Rol en Comisiones (admin / aprobador) según ms-ventas. */
+export function useCompRol(enabled = true) {
+  const { auth } = useAuth();
+  return useQuery({
+    queryKey: ["equipo", "comp", "rol", auth?.user.id, auth?.company?.id],
+    queryFn: getCompRol,
+    enabled: enabled && !!auth?.accessToken,
+    retry: false,
+    staleTime: 60_000,
+  });
 }
 
 /** Marco común: valida el acceso con ms-ventas, muestra el cambio Administrador/Colaborador y las acciones. */
-export function EquipoFrame({ titulo, descripcion, soloAdmin, acciones, children }: FrameProps) {
+export function EquipoFrame({
+  titulo,
+  descripcion,
+  soloAdmin,
+  permiteAprobador,
+  acciones,
+  children,
+}: FrameProps) {
   const acceso = useEquipoAcceso();
   const pathname = usePathname();
+  const pideRol = !!permiteAprobador && !!acceso.data && !acceso.data.esAdmin;
+  const rol = useCompRol(pideRol);
+  const esAprobador = !!acceso.data?.esAdmin || (pideRol && !!rol.data?.esAprobador);
 
-  if (acceso.isLoading) {
+  if (acceso.isLoading || (pideRol && rol.isLoading)) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" /> Cargando módulo Equipo…
@@ -133,7 +160,7 @@ export function EquipoFrame({ titulo, descripcion, soloAdmin, acciones, children
       />
     );
   }
-  if (soloAdmin && !acceso.data.esAdmin) {
+  if (soloAdmin && !acceso.data.esAdmin && !esAprobador) {
     return (
       <AvisoCentro
         titulo="Solo para administradores"
@@ -157,7 +184,7 @@ export function EquipoFrame({ titulo, descripcion, soloAdmin, acciones, children
           {descripcion && <p className="mt-0.5 text-sm text-muted-foreground">{descripcion}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {acceso.data.esAdmin && (
+          {esAprobador && (
             // biome-ignore lint/a11y/useSemanticElements: grupo de enlaces, no de campos de formulario
             <div
               className="inline-flex rounded-lg border bg-muted p-[3px]"
@@ -191,7 +218,7 @@ export function EquipoFrame({ titulo, descripcion, soloAdmin, acciones, children
           {acciones}
         </div>
       </div>
-      {typeof children === "function" ? children(acceso.data) : children}
+      {typeof children === "function" ? children({ ...acceso.data, esAprobador }) : children}
     </div>
   );
 }

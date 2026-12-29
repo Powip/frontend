@@ -7,7 +7,10 @@ import {
   WHATSAPP_THREAD_COLUMNS,
   type WhatsAppThreadColumn,
 } from "@/features/whatsapp/enums/whatsapp.enums";
-import type { WhatsAppConversationBoard } from "@/features/whatsapp/models/conversation.model";
+import type {
+  WhatsAppConversationBoard,
+  WhatsAppConversationSummary,
+} from "@/features/whatsapp/models/conversation.model";
 import {
   CONVERSATION_COLUMN_ORDER,
   groupBoardByColumn,
@@ -44,10 +47,17 @@ interface ConversationsBoardProps {
   board: WhatsAppConversationBoard;
   now: Date;
   onOpen: (conversationId: string) => void;
+  onOpenInInbox?: (conversation: WhatsAppConversationSummary) => void;
   onLoadMore?: (column: WhatsAppThreadColumn) => void;
 }
 
-export function ConversationsBoard({ board, now, onOpen, onLoadMore }: ConversationsBoardProps) {
+export function ConversationsBoard({
+  board,
+  now,
+  onOpen,
+  onOpenInInbox,
+  onLoadMore,
+}: ConversationsBoardProps) {
   const grouped = groupBoardByColumn(board);
   const anyHasMore = CONVERSATION_COLUMN_ORDER.some((column) => board[column].hasMore);
 
@@ -96,6 +106,7 @@ export function ConversationsBoard({ board, now, onOpen, onLoadMore }: Conversat
                         column={column}
                         now={now}
                         onOpen={onOpen}
+                        onOpenInInbox={onOpenInInbox}
                       />
                     </li>
                   ))}

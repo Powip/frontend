@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, FileWarning } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, FileWarning } from "lucide-react";
 import { useActiveTaxDocumentForOrder } from "@/features/sunat/sunat-document/hooks/use-active-tax-document-for-order";
 
 export type CancellationReason =
@@ -66,12 +66,43 @@ function TaxDocumentCancelWarning({ orderId, open }: { orderId: string; open: bo
   );
 }
 
+/** Estados en que el producto ya salió del almacén: ahí un cambio o garantía no se anula. */
+const LEFT_WAREHOUSE_STATUSES = ["DESPACHADO", "EN_ENVIO", "ENTREGADO"];
+
+export function ExchangeInsteadOfCancelHint({ status }: { status?: string | null }) {
+  if (!status || !LEFT_WAREHOUSE_STATUSES.includes(status)) return null;
+  return (
+    <div
+      className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+      role="note"
+    >
+      <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0" />
+      <div>
+        <p className="font-medium">¿Es un cambio o una garantía?</p>
+        <p className="mt-1">
+          No anules la venta: usa «Cambiar producto» en Atención al cliente
+          {status === "EN_ENVIO" ? " cuando el pedido figure como entregado" : ""}. Así queda
+          registrado qué producto sale y cuál vuelve, sin perder la venta.
+        </p>
+        {status === "ENTREGADO" ? (
+          <p className="mt-1">
+            Si anulas una venta entregada, el producto queda «por recibir» en Recepciones: el stock
+            solo sube cuando recibas la unidad de vuelta (buena o merma).
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 interface CancellationModalProps {
   open: boolean;
   onClose: () => void;
   orderNumber: string;
   /** Si se pasa, se avisa cuando el pedido ya tiene comprobante emitido. */
   orderId?: string;
+  /** Estado del pedido: si ya salió del almacén, se sugiere «Cambiar producto». */
+  orderStatus?: string | null;
   onConfirm: (reason: CancellationReason, notes?: string) => void;
   isLoading?: boolean;
 }
@@ -81,6 +112,7 @@ export default function CancellationModal({
   onClose,
   orderNumber,
   orderId,
+  orderStatus,
   onConfirm,
   isLoading = false,
 }: CancellationModalProps) {
@@ -115,6 +147,8 @@ export default function CancellationModal({
               Esta acción no se puede deshacer. Seleccione el motivo de la cancelación.
             </p>
           </div>
+
+          <ExchangeInsteadOfCancelHint status={orderStatus} />
 
           {orderId && <TaxDocumentCancelWarning orderId={orderId} open={open} />}
 

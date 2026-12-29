@@ -69,9 +69,31 @@ export function isMercourierCourier(courierName?: string | null): boolean {
 
 /**
  * ¿Es Dinsides? Powip lo agrega a la lista de couriers de la empresa con el nombre «Dinsides» al conectar la cuenta
- * (Integraciones); se aceptan variantes escritas a mano: «DINSIDES», «Din Sides», «din-sides».
+ * (Integraciones); se aceptan variantes escritas a mano: «DINSIDES», «Din Sides», «din-sides» y «Dinsides Courier»
+ * (así lo crean algunas empresas a mano). No confunde otros nombres que empiecen igual, como «Dinsides Express».
  */
 export function isDinsidesCourier(courierName?: string | null): boolean {
   if (!courierName) return false;
-  return /^din[\s_-]?sides$/.test(courierName.trim().toLowerCase());
+  return /^din[\s_-]?sides(?:[\s_-]+courier)?$/.test(courierName.trim().toLowerCase());
+}
+
+/** Couriers de agencia sin integración: el cliente recoge en su oficina. Nombre entero: «Flores Juan» puede ser un motorizado. */
+const AGENCY_COURIER = /^(?:(?:transportes?|expreso)\s+)?(?:marvisur\b|flores(?:[\s_-]+cou?rr?ier)?$)/i;
+
+/**
+ * FEAT-43 C1: el link de repartidor es para motorizado propio o courier manual. Un courier integrado o de agencia
+ * entrega con su propio rastreo. Una guía sin courier todavía puede ser de un motorizado.
+ */
+export function admiteLinkRepartidor(courierName?: string | null): boolean {
+  const name = courierName?.trim();
+  if (!name) return true;
+  return !(
+    /\bshalom\b/i.test(name) ||
+    isOlvaCourier(name) ||
+    isAliclikCourier(name) ||
+    isEvaCourier(name) ||
+    isMercourierCourier(name) ||
+    isDinsidesCourier(name) ||
+    AGENCY_COURIER.test(name)
+  );
 }

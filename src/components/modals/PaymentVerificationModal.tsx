@@ -34,6 +34,9 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
+import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
+import { mensajeDelServidor, nroOperacionValido, requiereNroYCaptura } from "@/lib/validarPagos";
 import { toast } from "sonner";
 import { reviewCorePayment, updateCorePaymentReceiptAmount, listFinanceQueue } from "@/services/crmOrderPanelService";
 import { CRM_PAU_QUEUE_KEY } from "@/components/finanzas/CrmPauReceipts";
@@ -51,8 +54,10 @@ import ProofDropzone from "@/components/modals/ProofDropzone";
 import { safePaymentProof } from "@/components/commercial-leads/paymentPresentation";
 import { notifyCommercialChange } from "@/utils/commercialOrders";
 import { driverPaymentLabel } from "@/utils/driverPayment";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
 import type { CaptureLeadPaymentInput, LeadPaymentCapabilities } from "@/types/leadPayments";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 
 interface Payment {
   id: string;
@@ -82,6 +87,8 @@ interface OrderData {
   canalOrigen?: string | null;
   currency?: string | null;
   grandTotal: number;
+  /** FEAT-44: lo que cobra su pedido vinculado, no este. */
+  saldoVinculado: number;
   payments: Payment[];
 }
 
@@ -197,9 +204,9 @@ export default function PaymentVerificationModal({
   );
   const pathname = usePathname();
   const isCcRoute = pathname === "/atencion-cliente" || pathname.startsWith("/atencion-cliente/");
-  const isShopifyCodOrder = orderData?.canalOrigen === "shopify_cod";
-  const isCcShopifyCodOrder = isCcRoute && isShopifyCodOrder;
-  const canRecordCcPayment = isCcShopifyCodOrder && hasPermission("MANAGE_CUSTOMER_SERVICE");
+  const isCcCodOrder = isCcConfirmableCod(orderData?.canalOrigen);
+  const isCodOrderOnCcRoute = isCcRoute && isCcCodOrder;
+  const canRecordCcPayment = isCodOrderOnCcRoute && hasPermission("MANAGE_CUSTOMER_SERVICE");
 
   // Aprobar/rechazar pagos solo puede pasar desde /finanzas (directiva de
   // negocio, ver FIX-aprobacion-pagos-solo-finanzas). El resto de pantallas
@@ -214,6 +221,9 @@ export default function PaymentVerificationModal({
   const [file, setFile] = useState<File | null>(null);
   const [paymentDateValue, setPaymentDateValue] = useState(todayInLima);
   const [operationCode, setOperationCode] = useState("");
+  // Pagos cuyo aprobar devolvió 409 «comprobante repetido»: solo se pueden rechazar.
+  const [repeatedPaymentIds, setRepeatedPaymentIds] = useState<Set<string>>(new Set());
+  const operationCheck = useOperationCheck(paymentMethod, operationCode);
   const [editingDetailsForId, setEditingDetailsForId] = useState<string | null>(null);
   const [editDateValue, setEditDateValue] = useState("");
   const [editCodeValue, setEditCodeValue] = useState("");
@@ -227,8 +237,13 @@ export default function PaymentVerificationModal({
   const isLeadOrder = orderData?.commercialStage === "LEAD" || captureFrozen;
   const canCaptureLead = Boolean(leadPaymentCaps?.enabled && leadPaymentCaps.canCapture);
   // ms-ventas no admite pagos de pedido en un Lead. En Shopify COD desde Gestión CC, quien puede capturar registra el adelanto por el Lead.
-  const mayUseLeadCapture = isLeadOrder && (!isShopifyCodOrder || isCcRoute);
-  const needsLeadCapture = (mayUseLeadCapture && (!isShopifyCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
+  const mayUseLeadCapture = isLeadOrder && (!isCcCodOrder || isCcRoute);
+  const needsLeadCapture = (mayUseLeadCapture && (!isCcCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
+  // Validar pagos v2.0 (11.3): sin efectivo, Nº de operación y comprobante son obligatorios (el anticipo de Lead va por otra ruta).
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil (el servidor decide igual).
+  const { exempt: perfilExento } = usePaymentProofPolicy();
+  const nroObligatorio = !needsLeadCapture && requiereNroYCaptura(paymentMethod);
+  const comprobanteObligatorio = nroObligatorio && !perfilExento;
   const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
@@ -272,6 +287,7 @@ export default function PaymentVerificationModal({
         canalOrigen: res.data.canalOrigen,
         currency: res.data.currency,
         grandTotal: Number(res.data.grandTotal),
+        saldoVinculado: Number(res.data.saldoVinculado) || 0,
         payments: res.data.payments || [],
       });
     } catch (error) {
@@ -318,7 +334,7 @@ export default function PaymentVerificationModal({
   const pendingPayments =
     orderData?.payments.filter((p) => p.status === "PENDING") || [];
 
-  const pendingAmount = (orderData?.grandTotal || 0) - totalPaid;
+  const pendingAmount = Math.round(((orderData?.grandTotal || 0) - (orderData?.saldoVinculado || 0) - totalPaid) * 100) / 100;
 
   const handleSubmitPayment = async () => {
     if(!canRecord)return;
@@ -336,6 +352,16 @@ export default function PaymentVerificationModal({
       return;
     }
     if (!needsLeadCapture) {
+      if (requiereNroYCaptura(paymentMethod)) {
+        if (!nroOperacionValido(operationCode)) {
+          toast.warning("Falta el Nº de operación. Es obligatorio si no es efectivo.");
+          return;
+        }
+        if (!file && !perfilExento) {
+          toast.warning("Falta el comprobante. Es obligatorio si no es efectivo.");
+          return;
+        }
+      }
       if (!paymentDateValue) {
         toast.warning("Indica la fecha de pago");
         return;
@@ -420,7 +446,12 @@ export default function PaymentVerificationModal({
     } catch (error) {
       if (!currentOperation(epoch)) return;
       console.error("Error registrando pago", error);
-      toast.error(leadProofRetry.current ? "El anticipo ya está guardado. Reintenta sólo el comprobante, sin crear otro pago." : leadCapture.current ? "No se pudo confirmar la respuesta. El reintento conserva el mismo anticipo y comando." : "Error al registrar el pago");
+      const repeated = proofDuplicateMessage(error);
+      if (repeated) {
+        toast.error(repeated);
+        return;
+      }
+      toast.error(leadProofRetry.current ? "El anticipo ya está guardado. Reintenta sólo el comprobante, sin crear otro pago." : leadCapture.current ? "No se pudo confirmar la respuesta. El reintento conserva el mismo anticipo y comando." : mensajeDelServidor(error, "Error al registrar el pago"));
     } finally {
       operationLocks.current.delete(lockKey);
       if (currentOperation(epoch)) setIsSubmitting(false);
@@ -468,7 +499,11 @@ export default function PaymentVerificationModal({
       const status = axios.isAxiosError(error)
         ? error.response?.status
         : undefined;
-      if (status === 403) {
+      const repeated = proofDuplicateMessage(error);
+      if (repeated) {
+        toast.error(repeated);
+        setRepeatedPaymentIds((prev) => new Set(prev).add(paymentId));
+      } else if (status === 403) {
         toast.error("No tenés permiso para aprobar pagos");
       } else {
         console.error("Error aprobando pago", error);
@@ -480,7 +515,8 @@ export default function PaymentVerificationModal({
     }
   };
 
-  const handleRejectPayment = async (paymentId: string) => {
+  const handleRejectPayment = async (paymentId: string, repeated = false) => {
+    const rejectNotes = repeated ? "Comprobante repetido" : "Pago rechazado";
     const epoch = operationEpoch.current;
     const lockKey = `${epoch}:${paymentId}`;
     if (
@@ -507,17 +543,17 @@ export default function PaymentVerificationModal({
           );
         await rejectLeadPayment(payment.leadId, paymentId, {
           version: payment.leadPaymentVersion,
-          notes: "Pago rechazado",
+          notes: rejectNotes,
         });
       } else {
         const crmReview =
           payment && isPauPayment(payment)
-            ? await reviewCorePayment(paymentId, false, "Pago rechazado")
+            ? await reviewCorePayment(paymentId, false, rejectNotes)
             : null;
         if (!crmReview) {
           await axiosAuth.patch(
             `${process.env.NEXT_PUBLIC_API_VENTAS}/payments/payments/${paymentId}/reject`,
-            { notes: "Pago rechazado" },
+            { notes: rejectNotes },
           );
         }
       }
@@ -655,7 +691,7 @@ export default function PaymentVerificationModal({
     } catch (error) {
       if (!currentOperation(epoch)) return;
       console.error("Error subiendo comprobante", error);
-      toast.error("Error al subir el comprobante");
+      toast.error(proofDuplicateMessage(error) ?? "Error al subir el comprobante");
     } finally {
       operationLocks.current.delete(lockKey);
       if (currentOperation(epoch)) setUploadingProofForId(null);
@@ -816,7 +852,7 @@ export default function PaymentVerificationModal({
   return (
     <Dialog open={open} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col">
-        {orderData?.commercialLeadId && !isCcShopifyCodOrder ? (
+        {orderData?.commercialLeadId && !isCodOrderOnCcRoute ? (
           <a
             className="text-sm underline"
             href={`/leads-comerciales?leadId=${encodeURIComponent(orderData.commercialLeadId)}`}
@@ -917,7 +953,7 @@ export default function PaymentVerificationModal({
                                 disabled={!canRecord||savingAmountForId === payment.id}
                               />
                               <span className="text-sm text-amber-900">
-                                {payment.paymentMethod}
+                                {orderMethodLabel(payment.paymentMethod)}
                               </span>
                               <Button
                                 size="sm"
@@ -948,7 +984,7 @@ export default function PaymentVerificationModal({
                             <div className="flex items-center gap-2">
                               <p className="text-sm font-medium text-amber-900">
                                 {formatCurrency(Number(payment.amount))} -{" "}
-                                {payment.paymentMethod}
+                                {orderMethodLabel(payment.paymentMethod)}
                               </p>
                               {finalCanApprove && (payment.leadId || hasPermission("VIEW_FINANCES")) && (
                                 <button
@@ -990,25 +1026,33 @@ export default function PaymentVerificationModal({
                         {finalCanApprove &&
                           editingAmountForId !== payment.id && (
                             <div className="flex gap-1">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="bg-green-50 hover:bg-green-100 text-green-600"
-                                disabled={processingPaymentId === payment.id}
-                                onClick={() => handleApprovePayment(payment.id)}
-                              >
-                                <Check className="h-4 w-4 mr-1" />
-                                Aprobar
-                              </Button>
+                              {repeatedPaymentIds.has(payment.id) ? (
+                                <span role="alert" className="mr-2 self-center text-xs text-red-700">
+                                  Comprobante repetido: no se puede aprobar.
+                                </span>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="bg-green-50 hover:bg-green-100 text-green-600"
+                                  disabled={processingPaymentId === payment.id}
+                                  onClick={() => handleApprovePayment(payment.id)}
+                                >
+                                  <Check className="h-4 w-4 mr-1" />
+                                  Aprobar
+                                </Button>
+                              )}
                               <Button
                                 size="sm"
                                 variant="outline"
                                 className="bg-red-50 hover:bg-red-100 text-red-600"
                                 disabled={processingPaymentId === payment.id}
-                                onClick={() => handleRejectPayment(payment.id)}
+                                onClick={() =>
+                                  handleRejectPayment(payment.id, repeatedPaymentIds.has(payment.id))
+                                }
                               >
                                 <X className="h-4 w-4 mr-1" />
-                                Rechazar
+                                {repeatedPaymentIds.has(payment.id) ? "Rechazar · Comprobante repetido" : "Rechazar"}
                               </Button>
                             </div>
                           )}
@@ -1038,7 +1082,7 @@ export default function PaymentVerificationModal({
                         <div className="flex flex-col gap-0.5">
                           <span>
                             {formatCurrency(Number(payment.amount))} -{" "}
-                            {payment.paymentMethod}
+                            {orderMethodLabel(payment.paymentMethod)}
                           </span>
                           {renderPaymentDetails(payment)}
                           {driverPaymentLabel(payment) && (
@@ -1131,23 +1175,45 @@ export default function PaymentVerificationModal({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor="operation-code">Código de operación</Label>
+                        <Label htmlFor="operation-code">Código de operación{requiereNroYCaptura(paymentMethod) ? " *" : ""}</Label>
                         <Input
                           id="operation-code"
                           placeholder="Nº de operación"
                           maxLength={150}
                           value={operationCode}
                           onChange={(e) => setOperationCode(e.target.value)}
+                          aria-invalid={operationCheck.state === "duplicate"}
                         />
+                        {operationCheck.state === "duplicate" && (
+                          <p role="alert" className="text-xs text-red-700">
+                            {operationCheck.message}
+                          </p>
+                        )}
+                        {operationCheck.state === "warning" && (
+                          <p role="status" className="text-xs text-amber-700" data-testid="pago-aviso-codigo-corto">
+                            {operationCheck.message}
+                          </p>
+                        )}
+                        {operationCheck.state === "ok" && (
+                          <p role="status" className="text-xs text-green-700">
+                            {operationCheck.message}
+                          </p>
+                        )}
+                        {requiereNroYCaptura(paymentMethod) && !nroOperacionValido(operationCode) && (
+                          <p className="text-xs text-red-700" data-testid="pago-falta-nro">
+                            Falta el Nº de operación. Es obligatorio si no es efectivo.
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
 
                   <div className="mt-4 space-y-2">
-                    <Label>Comprobante (opcional)</Label>
+                    <Label>{comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}</Label>
                     <ProofDropzone
                       variant="full"
-                      inputLabel="Comprobante (opcional)"
+                      testId="pago-zona-comprobante"
+                      inputLabel={comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}
                       inputId="proof"
                       file={file}
                       onFile={setFile}
@@ -1156,13 +1222,18 @@ export default function PaymentVerificationModal({
                       disabled={!canRecord || captureFrozen}
                       globalPaste
                     />
+                    {comprobanteObligatorio && !file && (
+                      <p className="text-xs text-red-700" data-testid="pago-falta-comprobante">
+                        Falta el comprobante. Es obligatorio si no es efectivo.
+                      </p>
+                    )}
                   </div>
 
                   </div>
                   {captureFrozen && <p role="status" className="text-xs">El reintento conserva el mismo anticipo. Si ya se guardó, sólo se adjunta su comprobante.</p>}
                   <Button
                     onClick={handleSubmitPayment}
-                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod}
+                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate" || ((nroObligatorio && !nroOperacionValido(operationCode)) || (comprobanteObligatorio && !file))}
                     className="w-full"
                   >
                     {isSubmitting ? (

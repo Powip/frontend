@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -7,6 +7,9 @@ import userEvent from '@testing-library/user-event';
  * la columna izquierda de la fila Gestión / Historial (arriba de la gestión).
  * Mismos mocks que CustomerServiceModal.maps.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -47,7 +50,6 @@ jest.mock('@/components/ui/dialog', () => {
 });
 
 jest.mock('@/utils/downloadNotaVentaPdf', () => ({ downloadNotaVentaPdf: jest.fn() }));
-jest.mock('@/utils/printOrderLabel', () => ({ printOrderLabel: jest.fn() }));
 jest.mock('@/hooks/useQrCode', () => ({ useQRCode: () => '' }));
 jest.mock('@/hooks/useCcPurchaseConfirmationAccess', () => ({ useCcPurchaseConfirmationAccess: () => ({ canConfirm: false }) }));
 jest.mock('@/services/shalomService', () => ({ trackShalomGuide: jest.fn() }));
@@ -70,7 +72,7 @@ import CustomerServiceModal from '@/components/modals/CustomerServiceModal';
 
 const axios = require('axios');
 
-function mockApi(googleMapsUrl: string | null) {
+function mockApi(googleMapsUrl: string | null, header: Record<string, unknown> = {}) {
   const receipt = {
     orderId: 'order-1',
     orderNumber: 'ORD-0001',
@@ -99,7 +101,7 @@ function mockApi(googleMapsUrl: string | null) {
     if (url.endsWith('/evidence')) return Promise.resolve({ data: [] });
     if (url.includes('/log-ventas/')) return Promise.resolve({ data: [] });
     if (url.includes('/order-header/')) {
-      return Promise.resolve({ data: { id: 'order-1', status: 'PENDIENTE', payments: [] } });
+      return Promise.resolve({ data: { id: 'order-1', status: 'PENDIENTE', payments: [], ...header } });
     }
     return Promise.reject(new Error('not found'));
   };
@@ -161,5 +163,41 @@ describe("CustomerServiceModal — Promo del día y Evidencia en la columna izqu
     expect(row).toHaveClass("grid", "lg:grid-cols-2");
     expect(evidence?.parentElement).toBe(leftColumn);
     expect(row?.lastElementChild).toBe(historial);
+  });
+
+  it("con panel propio: va primero en el resumen, en lugar de la gestión de siempre", async () => {
+    render(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={null} renderGestion={() => <p>Panel propio</p>} />);
+    await screen.findByRole("heading", { name: "Evidencia de despacho" });
+    expect(screen.getByRole("tabpanel", { name: "Resumen" }).firstElementChild).toBe(screen.getByText("Panel propio"));
+    expect(screen.queryByRole("button", { name: "Más acciones" })).not.toBeInTheDocument();
+    Element.prototype.scrollIntoView = jest.fn(); // jsdom no lo trae y el selector lo usa
+    fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+    expect(await screen.findAllByRole("option")).not.toHaveLength(0);
+    expect(screen.queryByRole("option", { name: "ANULADO" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Gestión de llamada" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CustomerServiceModal — Promo del día según el estado del pedido", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  async function promoButton(header: Record<string, unknown>) {
+    mockApi(null, header);
+    renderModal(false);
+    await screen.findByRole("heading", { name: "Evidencia de despacho" });
+    return screen.getByRole("button", { name: /Agregar/ });
+  }
+
+  it("Preparado: se puede agregar", async () => {
+    expect(await promoButton({ status: "PREPARADO" })).toBeEnabled();
+  });
+
+  it.each([
+    ["EN_ENVIO", "Este pedido ya está En camino. Para cambiar sus prendas, primero pulsa “Liberar de guía actual” en la pestaña Seguimiento."],
+    ["DESPACHADO", "El pedido ya fue despachado. Registra la prenda como venta nueva."],
+  ])("%s: desactivado y explica qué hacer", async (status, message) => {
+    const button = await promoButton({ status, guideNumber: "GE-1" });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAccessibleDescription(message);
   });
 });

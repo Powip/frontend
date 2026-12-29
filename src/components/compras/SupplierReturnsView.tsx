@@ -170,6 +170,11 @@ export default function SupplierReturnsView() {
                         {item.lines.map((line) => (
                           <div key={line.id}>
                             {line.quantity} × {line.productName ?? line.sku ?? "Producto"}
+                            {line.units?.length ? (
+                              <p className="font-mono text-xs text-muted-foreground">
+                                IMEI/serie: {line.units.map((unit) => unit.code).join(", ")}
+                              </p>
+                            ) : null}
                           </div>
                         ))}
                       </td>

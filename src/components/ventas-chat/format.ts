@@ -59,12 +59,13 @@ export function abrirPedidoUrl(orderId: string) {
 /** Saldo pendiente = total del pedido menos pagos aprobados (PAID). */
 export function orderBalance(order: {
   grandTotal: string | number;
+  saldoVinculado?: string | number | null;
   payments?: Array<{ status: string; amount: string | number }>;
 }) {
   const paid = (order.payments ?? [])
     .filter((p) => p.status === "PAID")
     .reduce((sum, p) => sum + Number(p.amount), 0);
-  return Math.max(Math.round((Number(order.grandTotal) - paid) * 100) / 100, 0);
+  return Math.max(Math.round((Number(order.grandTotal) - (Number(order.saldoVinculado) || 0) - paid) * 100) / 100, 0);
 }
 
 export function formatMoney(amount: number | string, currency?: string | null) {
@@ -85,13 +86,16 @@ export function retakeNotice(canCall: boolean) {
   return `Para retomar, envía una plantilla${canCall ? " o llama" : ""}. Si el cliente responde, vuelves a escribir gratis.`;
 }
 
+/** Respaldo si ms-crm no manda `windowClosedNotice` (sin permiso Human Agent, la ventana de Meta es de 24 h). */
 export const META_WINDOW_CLOSED_NOTICE =
-  "Pasaron 7 días desde el último mensaje del cliente. En Messenger e Instagram ya no se puede responder hasta que el cliente vuelva a escribir (no hay plantillas en estos canales).";
+  "Pasaron más de 24 h desde el último mensaje del cliente. Meta no deja responder hasta que el cliente vuelva a escribir (no hay plantillas en Messenger e Instagram).";
 
 export const TIKTOK_WINDOW_CLOSED_NOTICE =
   "Pasaron 48 h desde el último mensaje del cliente. En TikTok ya no se puede responder hasta que el cliente vuelva a escribir (no hay plantillas en este canal).";
 
-export function windowClosedNotice(c: Partial<Pick<Conversation, "channel">>) {
+export function windowClosedNotice(c: Partial<Pick<Conversation, "channel" | "windowClosedNotice">>) {
+  // ms-crm sabe si Meta aprobó Human Agent (7 días) o no (24 h): su aviso manda.
+  if (c.windowClosedNotice?.trim()) return c.windowClosedNotice;
   if (c.channel === "tiktok") return TIKTOK_WINDOW_CLOSED_NOTICE;
   return isMetaChannel(c) ? META_WINDOW_CLOSED_NOTICE : WINDOW_CLOSED_NOTICE;
 }

@@ -1,10 +1,12 @@
 "use client";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { canPrepareDeferredManualOrder, salesPhysicalOperationBlockReason, salesStatusBlockReason } from "@/utils/commercialOrders";
 
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
-import { assignmentBlockReason, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
+import { assignmentBlockReason, saleMutationUrl } from "@/services/saleTrackingService";
 import { OperationsDataError } from "@/app/operaciones/_shared/OperationsDataError";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useOperationsPedidos } from "@/hooks/useOperationsPedidos";
@@ -37,8 +39,8 @@ import { getStatusChainSteps, getStatusLabel } from "@/utils/domain/orders-statu
 import { advanceRowsFromSales } from "@/utils/guideOrderBalance";
 import { isDispatchStatus, usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
 import { exportSalesToExcel } from "@/utils/exportSalesExcel";
-import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
-import { describeReceiptError, summarizeReceiptFailures, type ReceiptFailure } from "@/utils/receipt-error-message";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import { useLabelTemplates } from "@/hooks/useOrderLabels";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
@@ -50,6 +52,8 @@ import CourierAssignmentModal from "@/components/modals/CourierAssignmentModal";
 import ReassignSellerModal from "@/components/modals/ReassignSellerModal";
 import { RescheduleDialog } from "@/components/ventas/RescheduleDialog";
 import { CourierReturnDialog } from "@/components/orders/CourierReturnDialog";
+import { PedirLlamadaDialog } from "@/components/orders/PedirLlamadaDialog";
+import { useLlamadasOpsActiva } from "@/hooks/useCod";
 
 import { PreparadosTab } from "./PreparadosTab";
 import { TransitTab } from "./TransitTab";
@@ -121,7 +125,9 @@ export function PedidosContent() {
     sub: activeTab === "preparados" ? state.sub : undefined,
     view: state.view === "guia" && (activeTab === "camino" || activeTab === "despachados") ? "guia" : undefined,
     minAgeDays: activeTab === "preparados" || activeTab === "camino" || activeTab === "despachados" ? state.minAgeDays : undefined,
-    quick: activeTab === "despachados" ? state.quick : undefined,
+    // «En agencia» y «Retornos Shalom» valen en En camino y Despachados; los filtros de tracking solo en Despachados.
+    quick: activeTab === "despachados" || (activeTab === "camino" && (state.quick === "en-agencia" || state.quick === "retornos-shalom")) ? state.quick : undefined,
+    tipo: state.tipo,
     page: state.page,
     limit: pageSize,
     filters: state.filters,
@@ -134,13 +140,16 @@ export function PedidosContent() {
   const activePrintScope = useRef(printScope);
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
-  const printWindows = useRef(new Set<Window>());
+  const labels = useOrderLabelPrint();
+  const { open: openLabels } = labels;
+  // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados. Mismas plantillas que el modal (una
+  // sola consulta); si la última carga falló, la columna muestra «—».
+  const labelTemplates = useLabelTemplates();
+  const dispatchLabels = { templates: labelTemplates.isSuccess ? labelTemplates.data : null };
   useEffect(() => {
     setIsBulkLoading(false);
     return () => {
       printEpoch.current += 1;
-      for (const win of printWindows.current) win.close();
-      printWindows.current.clear();
     };
   }, [printScope]);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -159,6 +168,10 @@ export function PedidosContent() {
   const [isAssigningCourier, setIsAssigningCourier] = useState(false);
   const [reassignSale, setReassignSale] = useState<Sale | null>(null);
   const [isReassigning, setIsReassigning] = useState(false);
+  const [llamadaSale, setLlamadaSale] = useState<Sale | null>(null);
+  const llamadasOpsActiva = useLlamadasOpsActiva();
+  const v23 = useGuiasV23();
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget>(null);
 
   useEffect(() => {
@@ -224,6 +237,29 @@ export function PedidosContent() {
   useEffect(() => {
     if (guideReturn) setActiveTab("preparados");
   }, [guideReturn]);
+
+  // FEAT-44 T4: «Recibir y despachar el cambio» llega con el pedido que hay que despachar: se abre «Generar guía» con él, una vez.
+  const paraGuia = searchParams.get("guia");
+  const guiaAbierta = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paraGuia) guiaAbierta.current = null;
+    if (!paraGuia || !canFetch || guiaAbierta.current === paraGuia) return;
+    guiaAbierta.current = paraGuia;
+    setActiveTab("preparados");
+    setTabStates((prev) => ({ ...prev, preparados: { ...emptyTabState(), filters: { ...emptyTabState().filters, search: initialQ ?? "" } } }));
+    loadSalesByIds([paraGuia])
+      .then((encontrados) => {
+        const lista = encontrados.filter((s) => s.status === "PREPARADO");
+        if (lista.length) void guardAdvance(
+          { rows: advanceRowsFromSales(lista), action: "Si generas la guía ahora", confirmLabel: "Generar guía igual" },
+          () => setCreateGuideOrders(lista),
+        );
+        else toast.error("Ese pedido todavía no está en Preparados.");
+      })
+      .catch(() => toast.error("No se pudo abrir la guía. Elige el pedido en la lista."));
+    // Al volver a esta dirección no se abre otra vez.
+    router.replace(`/operaciones/pedidos?tab=preparados&q=${encodeURIComponent(initialQ ?? "")}`);
+  }, [paraGuia, canFetch, initialQ, loadSalesByIds, router, guardAdvance]);
 
   const [lifecycle, setLifecycle] = useState<{ orderId: string; action: SaleUnitLifecycleAction } | null>(null);
   const [courierReturnOrder, setCourierReturnOrder] = useState<{ id: string; orderNumber: string } | null>(null);
@@ -675,98 +711,54 @@ export function PedidosContent() {
     toast.success(`Exportados ${selected.length} registros`);
   }, []);
 
-  const handleBulkPrint = useCallback(async (selected: Sale[]) => {
+  // Imprimir la etiqueta de picking es la señal de que el pedido queda
+  // preparado para despacho — mismo criterio que "Imprimir" en
+  // CustomerServiceModal (handlePrint/handleConfirmPrintStatus), pero
+  // acá no hace falta el diálogo de confirmación: seleccionar e imprimir
+  // en lote ya es la confirmación explícita. La cola Pendientes avanza
+  // a PREPARADO; las etapas posteriores conservan su estado.
+  // Lo llama el modal de etiquetas (`afterPrint`).
+  const prepareAfterPrint = useCallback(async (printedSales: Sale[]) => {
+    const toPrepare = printedSales.filter(
+      (sale) => getStatusChainSteps(sale.status, "PREPARADO").length > 0,
+    );
+    if (toPrepare.length > 0) {
+      const uInfo = getUserInfo();
+      const patchResults = await Promise.allSettled(
+        toPrepare.map((sale) =>
+          patchOrderWithAssignment(`${API_VENTAS}/order-header/${sale.id}`, {
+            status: "PREPARADO",
+            ...uInfo,
+          }),
+        ),
+      );
+      const patchFailed = patchResults.filter((r) => r.status === "rejected").length;
+      if (patchFailed > 0) {
+        toast.error(`${patchFailed} pedido(s) se imprimieron pero no pudieron pasar a PREPARADO. Revisa sus estados antes de despachar.`);
+      }
+      fetchOrders();
+    }
+  }, [getUserInfo, fetchOrders, patchOrderWithAssignment]);
+
+  const handleBulkPrint = useCallback((selected: Sale[]) => {
     if (selected.length === 0) {
       toast.warning("No hay pedidos seleccionados para imprimir");
       return;
     }
 
-    // Abrir la ventana ANTES de cualquier await: si se abre después de
-    // esperar las requests de abajo, el navegador la bloquea en silencio
-    // (así se veía el bug: "queda cargando y da error" con varios pedidos).
     const blocked = selected.map((sale) => salesPhysicalOperationBlockReason(sale) || assignmentBlockReason(sale, "PREPARADO")).find(Boolean);
     if (blocked) { toast.error(blocked); return; }
-    const printWindow = openPrintWindow();
-    if (!printWindow) {
-      toast.error("No se pudo abrir la ventana de impresión. Verifica que los popups no estén bloqueados.");
-      return;
-    }
-    printWindows.current.add(printWindow);
+
+    // FEAT-40 F5: abre el modal de etiquetas; al terminar el lote de picking, `afterPrint` pasa a PREPARADO.
     const epoch = printEpoch.current;
     const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
-
-    setIsBulkLoading(true);
-    try {
-      const results = await Promise.allSettled(
-        selected.map(async (sale) => {
-          const result = await axios.get<ReceiptData>(saleReceiptUrl(API_VENTAS || "", sale.id, sale));
-          if (result.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return result;
-        }),
-      );
-      if (!isCurrent()) return;
-
-      const receipts: ReceiptData[] = [];
-      const printedSales: Sale[] = [];
-      const failures: ReceiptFailure[] = [];
-      results.forEach((result, i) => {
-        if (result.status === "fulfilled") {
-          receipts.push(result.value.data);
-          printedSales.push(selected[i]);
-        } else {
-          failures.push({ orderNumber: selected[i].orderNumber, reason: describeReceiptError(result.reason) });
-          console.error(`Error al obtener el comprobante de ${selected[i].orderNumber}`, result.reason);
-        }
-      });
-
-      if (receipts.length === 0) {
-        printWindow.close();
-        toast.error(`No se pudo obtener ningún pedido seleccionado. ${summarizeReceiptFailures(failures)}`);
-        return;
-      }
-
-      await printReceipts(receipts, auth?.company, printWindow, isCurrent);
-      if (!isCurrent()) return;
-
-      if (failures.length > 0) {
-        toast.warning(`Se imprimieron ${receipts.length} etiqueta(s). No se pudo obtener el recibo de ${summarizeReceiptFailures(failures)}`);
-      }
-
-      // Imprimir la etiqueta de picking es la señal de que el pedido queda
-      // preparado para despacho — mismo criterio que "Imprimir" en
-      // CustomerServiceModal (handlePrint/handleConfirmPrintStatus), pero
-      // acá no hace falta el diálogo de confirmación: seleccionar e imprimir
-      // en lote ya es la confirmación explícita. La cola Pendientes avanza
-      // a PREPARADO; las etapas posteriores conservan su estado.
-      const toPrepare = printedSales.filter(
-        (sale) => getStatusChainSteps(sale.status, "PREPARADO").length > 0,
-      );
-      if (toPrepare.length > 0) {
-        const uInfo = getUserInfo();
-        const patchResults = await Promise.allSettled(
-          toPrepare.map((sale) =>
-            patchOrderWithAssignment(`${API_VENTAS}/order-header/${sale.id}`, {
-              status: "PREPARADO",
-              ...uInfo,
-            }),
-          ),
-        );
-        const patchFailed = patchResults.filter((r) => r.status === "rejected").length;
-        if (patchFailed > 0) {
-          toast.error(`${patchFailed} pedido(s) se imprimieron pero no pudieron pasar a PREPARADO. Revisa sus estados antes de despachar.`);
-        }
-        fetchOrders();
-      }
-    } catch (error) {
-      printWindow.close();
-      if (!isCurrent()) return;
-      console.error("Error al generar etiquetas en lote", error);
-      toast.error(`No se pudieron generar las etiquetas: ${describeReceiptError(error)}`);
-    } finally {
-      printWindows.current.delete(printWindow);
-      if (isCurrent()) setIsBulkLoading(false);
-    }
-  }, [auth?.company, printScope, getUserInfo, fetchOrders, patchOrderWithAssignment]);
+    openLabels({
+      orders: selected.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
+      initialTab: "picking",
+      isCurrent,
+      afterPrint: (ids) => prepareAfterPrint(selected.filter((sale) => ids.includes(sale.id))),
+    });
+  }, [printScope, openLabels, prepareAfterPrint]);
 
   const handleBulkWhatsApp = useCallback((selected: Sale[]) => {
     if (selected.length === 0) {
@@ -862,6 +854,7 @@ export function PedidosContent() {
     onMarkNoAnswer: handleMarkNoAnswer,
     onBulkMarkNoAnswer: handleBulkMarkNoAnswer,
     onDeliveryReschedule: (sale) => setRescheduleTarget({ saleIds: [sale.id] }),
+    ...(llamadasOpsActiva ? { onPedirLlamada: setLlamadaSale } : {}),
     onBulkDeliveryReschedule: (ids) => setRescheduleTarget({ saleIds: ids }),
     onOpenCreateGuide: (selected) => {
       void guardAdvance(
@@ -885,18 +878,24 @@ export function PedidosContent() {
     onEdit: handleEdit,
     onEditDeliveryType: handleEditDeliveryType,
     onSyncCourier: handleSyncCourier,
+    onAgencySaved: () => { void fetchOrders(); void invalidateBusinessData(); },
     loadSalesByIds,
     onCourierReturn: handleCourierReturn,
+    ...(v23 ? { onCambio: (orderId: string, cambioId?: string) => setCambio({ orderId, cambioId }) } : {}),
     companyId: auth?.company?.id,
   };
 
-  if (error) return <OperationsDataError retry={retry} />;
+  // `{labels.dialog}` va SIEMPRE en el segundo hijo del fragmento, también en las ramas de error y de carga: un
+  // refetch que falla (incluido el `fetchOrders()` de `prepareAfterPrint`) cambia el primer hijo, pero no debe
+  // desmontar el modal de etiquetas ni perder el lote que se acaba de imprimir.
+  if (error) return <><OperationsDataError retry={retry} />{labels.dialog}</>;
 
   if (loading) {
-    return <PowipPulseLoader label="Cargando pedidos..." />;
+    return <><PowipPulseLoader label="Cargando pedidos..." />{labels.dialog}</>;
   }
 
   return (
+    <>
     <OrderDetailModalProvider onOrderUpdated={fetchOrders} isOperaciones showTracking>
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -929,6 +928,7 @@ export function PedidosContent() {
               guideReturn={guideReturn}
               onGuideReturnHandled={clearGuideReturn}
               assignedToGuide={assignedToGuide}
+              dispatchLabels={dispatchLabels}
             />
           )}
           {(activeTab === "camino" || activeTab === "despachados") && (
@@ -1009,6 +1009,7 @@ export function PedidosContent() {
             onClose={() => setCancelSale(null)}
             orderNumber={cancelSale.orderNumber}
             orderId={cancelSale.id}
+            orderStatus={cancelSale.status}
             onConfirm={handleConfirmCancellation}
             isLoading={isCancelling}
           />
@@ -1042,8 +1043,14 @@ export function PedidosContent() {
           onConfirm={handleRescheduleConfirm}
         />
 
+        {llamadaSale && <PedirLlamadaDialog pedido={llamadaSale} onClose={() => setLlamadaSale(null)} />}
+
+        {cambio && <CambioDialog {...cambio} onClose={() => setCambio(null)} onGuardada={() => { void fetchOrders(); }} />}
+
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
       </div>
     </OrderDetailModalProvider>
+    {labels.dialog}
+    </>
   );
 }

@@ -17,7 +17,7 @@ export const WHATSAPP_TAB_STORAGE_KEY = "powip:wa:tab";
 export const WHATSAPP_TAB_DEFINITIONS: WhatsAppTabDefinition[] = [
   {
     key: WHATSAPP_TABS.CONNECTION,
-    label: "Conexión",
+    label: "Conexión y números",
     description:
       "Conecta el número de WhatsApp de cada tienda, revisa su salud y configura el número de contingencia.",
     sections: [
@@ -48,12 +48,11 @@ export const WHATSAPP_TAB_DEFINITIONS: WhatsAppTabDefinition[] = [
   },
   {
     key: WHATSAPP_TABS.SCHEDULING,
-    label: "Programación",
+    label: "Programación de avisos",
     description: "Decide qué mensaje sale, cuándo y a qué pedidos.",
     sections: [
       "Avisos automáticos por estado del envío",
       "Si al pedido le faltan datos",
-      "Horario permitido",
       "Próximas 24 horas",
       "Envíos programados",
     ],
@@ -80,6 +79,15 @@ export const WHATSAPP_TAB_DEFINITIONS: WhatsAppTabDefinition[] = [
     sections: ["Indicadores", "Del envío a la lectura", "Tabla de mensajes", "Exportar Excel"],
     contracts: ["messages"],
     managedByAdministrators: false,
+  },
+  {
+    key: WHATSAPP_TABS.HOURS,
+    label: "Horarios y límites",
+    description:
+      "Horario y tope de cada tipo de mensaje: avisos de envío, seguimientos de venta, cobranza, postventa y difusiones.",
+    sections: ["Por tipo de mensaje", "Horario permitido de los avisos", "Límites de seguimientos"],
+    contracts: ["settings", "hours"],
+    managedByAdministrators: true,
   },
   {
     key: WHATSAPP_TABS.SETTINGS,

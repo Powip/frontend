@@ -37,6 +37,8 @@ export function toSunatDocument(dto: SunatDocumentResponseDto): SunatDocument {
     voidDeadline: dto.voidDeadline ?? "",
     voidable: dto.voidable === true,
 
+    pendingRetry: dto.pendingRetry ?? null,
+
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
   };

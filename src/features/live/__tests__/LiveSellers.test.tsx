@@ -224,8 +224,40 @@ test("the suggested commission saves only when it changed", async () => {
   expect(card.getByTestId("agreement-example")).toHaveTextContent("Gana S/ 5.00 por cada prenda, sin importar el precio.");
   fireEvent.click(save);
   await waitFor(() =>
-    expect(updateLiveSuggestedAgreement).toHaveBeenCalledWith("store", { type: "PER_UNIT", amount: 5 }),
+    expect(updateLiveSuggestedAgreement).toHaveBeenCalledWith("store", { type: "PER_UNIT", amount: 5 }, "SELLER"),
   );
+});
+
+test("punto 14: quién asume el descuento va por defecto al vendedor y se guarda con la comisión general", async () => {
+  (updateLiveSuggestedAgreement as jest.Mock).mockResolvedValue({
+    suggestedAgreement: { type: "PERCENT", percent: 10 },
+    discountBearer: "BUSINESS",
+  });
+  panel();
+  const save = await screen.findByRole("button", { name: "Guardar comisión" });
+  const card = within(save.closest("section")!);
+  expect(card.getByRole("button", { name: /^El vendedor \(se resta de su comisión\)/ })).toHaveAttribute("aria-pressed", "true");
+  expect(card.getByRole("button", { name: /^El negocio/ })).toHaveAttribute("aria-pressed", "false");
+  expect(save).toBeDisabled();
+  fireEvent.click(card.getByRole("button", { name: /^El negocio/ }));
+  expect(card.getByText("● Cambios sin guardar")).toBeInTheDocument();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(updateLiveSuggestedAgreement).toHaveBeenCalledWith("store", { type: "PERCENT", percent: 10 }, "BUSINESS"),
+  );
+  await waitFor(() =>
+    expect(card.getByRole("button", { name: /^El negocio/ })).toHaveAttribute("aria-pressed", "true"),
+  );
+});
+
+test("punto 14: descartar vuelve a la opción guardada", async () => {
+  panel();
+  const save = await screen.findByRole("button", { name: "Guardar comisión" });
+  const card = within(save.closest("section")!);
+  fireEvent.click(card.getByRole("button", { name: /^El negocio/ }));
+  fireEvent.click(card.getByRole("button", { name: "Descartar" }));
+  expect(card.getByRole("button", { name: /^El vendedor/ })).toHaveAttribute("aria-pressed", "true");
+  expect(save).toBeDisabled();
 });
 
 const sales: LiveSellerSales = {

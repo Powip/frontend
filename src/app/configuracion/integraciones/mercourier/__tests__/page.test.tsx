@@ -13,7 +13,7 @@
  * 10. Finanzas (solo administrador): totales, caja por día, liquidaciones y detalle; máximo 31 días.
  */
 import type React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
@@ -33,6 +33,7 @@ jest.mock("@/services/mercourierService", () => {
     getMercourierShipment: jest.fn(),
     getMercourierLabel: jest.fn(),
     cancelMercourierShipment: jest.fn(),
+    rescheduleMercourierShipment: jest.fn(),
     getMercourierFinanceDays: jest.fn(),
     getMercourierFinanceDay: jest.fn(),
     getMercourierPayouts: jest.fn(),
@@ -276,6 +277,52 @@ describe("MERCourier · pedidos registrados", () => {
     await userEvent.type(within(dialog).getByLabelText("Motivo"), "El cliente canceló");
     await userEvent.click(confirm);
     await waitFor(() => expect(api.cancelMercourierShipment).toHaveBeenCalledWith("MERC-9000001", "El cliente canceló"));
+  });
+
+  it("«Reprogramar» solo en pendientes: pide fecha nueva y avisa que cambia la guía", async () => {
+    api.listMercourierShipments.mockResolvedValue({ items: [pendingRow, deliveredRow], total: 2, page: 1, perPage: 10 });
+    api.rescheduleMercourierShipment.mockResolvedValue({ previousTrackingCode: "MERC-9000001", replayed: false, shipment: { tracking_code: "MERC-9000099" } });
+    await renderActive();
+    await screen.findByText("MERC-9000002");
+    expect(screen.getAllByRole("button", { name: "Reprogramar" })).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Reprogramar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("El número de guía cambia");
+    const confirm = within(dialog).getByRole("button", { name: "Reprogramar pedido" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Nueva fecha de entrega"), { target: { value: "2099-03-10" } });
+    expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    await waitFor(() => expect(api.rescheduleMercourierShipment).toHaveBeenCalledWith("MERC-9000001", "2099-03-10"));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("MERC-9000099");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("10/03/2099");
+  });
+
+  it("reprogramar: no deja elegir una fecha pasada ni la misma fecha", async () => {
+    api.listMercourierShipments.mockResolvedValue({ items: [pendingRow], total: 1, page: 1, perPage: 10 });
+    await renderActive();
+    await userEvent.click(await screen.findByRole("button", { name: "Reprogramar" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "Reprogramar pedido" });
+    fireEvent.change(within(dialog).getByLabelText("Nueva fecha de entrega"), { target: { value: "2020-01-01" } });
+    expect(confirm).toBeDisabled();
+    expect(dialog).toHaveTextContent("no puede ser anterior a hoy");
+    expect(api.rescheduleMercourierShipment).not.toHaveBeenCalled();
+  });
+
+  it("reprogramar: si MERCourier ya lo recogió, muestra el motivo y no cierra", async () => {
+    api.listMercourierShipments.mockResolvedValue({ items: [pendingRow], total: 1, page: 1, perPage: 10 });
+    api.rescheduleMercourierShipment.mockRejectedValue(
+      axiosError(409, { code: "not_reschedulable", message: "MERCourier ya procesó el pedido MERC-9000001 (estado RECOGIDO)." }),
+    );
+    await renderActive();
+    await userEvent.click(await screen.findByRole("button", { name: "Reprogramar" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Nueva fecha de entrega"), { target: { value: "2099-03-10" } });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reprogramar pedido" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("ya procesó el pedido");
+    expect(within(dialog).getByRole("button", { name: "Reprogramar pedido" })).toBeEnabled();
   });
 
   it("si ya no se puede anular, muestra el motivo", async () => {

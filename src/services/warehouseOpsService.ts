@@ -594,3 +594,20 @@ export async function removeFromWarehouse(inventoryId: string, target: RemoveFro
   const { data } = await axiosAuth.post<RemoveFromWarehouseResult>(`${warehouses()}/${id(inventoryId)}/remove-items`, body, { timeout: WRITE_TIMEOUT_MS });
   return data;
 }
+
+export interface AddToWarehouseResult {
+  inventoryId: string;
+  /** Variantes que volvieron o entraron al almacén ahora. */
+  added: string[];
+  /** Ya estaban a la vista en este almacén (repetir no hace nada). */
+  alreadyThere: string[];
+  /** No se pudieron agregar. */
+  skipped: Array<{ variantId: string; reason: string }>;
+}
+
+/** «Agregar al almacén»: la inversa de `removeFromWarehouse`, con los mismos permisos. Entra con stock 0. */
+export async function addToWarehouse(inventoryId: string, target: RemoveFromWarehouseTarget): Promise<AddToWarehouseResult> {
+  const body = "variantId" in target ? { variantId: target.variantId } : { productId: target.productId };
+  const { data } = await axiosAuth.post<AddToWarehouseResult>(`${warehouses()}/${id(inventoryId)}/add-items`, body, { timeout: WRITE_TIMEOUT_MS });
+  return data;
+}

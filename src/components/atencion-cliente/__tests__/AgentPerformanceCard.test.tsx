@@ -6,13 +6,16 @@ import { AgentePerformanceKpis } from '@/interfaces/IOrder';
 import {
   toggleMiCcStatus,
   toggleAgenteCcStatus,
+  setAsesoraActivaCc,
 } from '@/services/agentesService';
+import { toast } from 'sonner';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
 jest.mock('@/services/agentesService', () => ({
   toggleMiCcStatus: jest.fn(),
   toggleAgenteCcStatus: jest.fn(),
+  setAsesoraActivaCc: jest.fn(),
 }));
 
 // sonner: evitar errores de módulo en jsdom
@@ -25,6 +28,7 @@ jest.mock('sonner', () => ({
 
 const mockToggleMiCcStatus = jest.mocked(toggleMiCcStatus);
 const mockToggleAgenteCcStatus = jest.mocked(toggleAgenteCcStatus);
+const mockSetAsesoraActivaCc = jest.mocked(setAsesoraActivaCc);
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -55,6 +59,7 @@ const DEFAULT_PROPS = {
   isSupervisor: false,
   accessToken: 'tok-123',
   storeId: 'store-1',
+  esGestor: false,
 };
 
 // ── Helper ───────────────────────────────────────────────────────────────────
@@ -234,6 +239,41 @@ describe('AgentPerformanceCard', () => {
         { ccActivo: false },
       );
       expect(mockToggleMiCcStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── 6. Administrador de Gestión CC pausa a otra asesora ──────────────────
+
+  describe('gestor pausando asesora ajena', () => {
+    it('usa ms-ventas (setAsesoraActivaCc) y avisa cuántos pedidos volvieron a la bolsa', async () => {
+      const user = userEvent.setup();
+      mockSetAsesoraActivaCc.mockResolvedValue({ id: BASE_AGENTE.id, ccActivo: false, liberados: 3 });
+
+      renderCard(BASE_AGENTE, { esGestor: true, currentUserId: 'admin-1' });
+
+      await user.click(screen.getByRole('switch', { name: /desactivar agente/i }));
+
+      expect(mockSetAsesoraActivaCc).toHaveBeenCalledWith(BASE_AGENTE.id, false);
+      expect(mockToggleAgenteCcStatus).not.toHaveBeenCalled();
+      expect(mockToggleMiCcStatus).not.toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledWith('Asesora pausada: 3 pedido(s) volvieron a la bolsa común');
+    });
+
+    it('en su propia tarjeta sigue usando toggleMiCcStatus', async () => {
+      const user = userEvent.setup();
+      mockToggleMiCcStatus.mockResolvedValue(undefined);
+
+      renderCard(BASE_AGENTE, { esGestor: true, currentUserId: BASE_AGENTE.id });
+
+      await user.click(screen.getByRole('switch', { name: /desactivar agente/i }));
+
+      expect(mockToggleMiCcStatus).toHaveBeenCalledWith(DEFAULT_PROPS.accessToken, { ccActivo: false });
+      expect(mockSetAsesoraActivaCc).not.toHaveBeenCalled();
+    });
+
+    it('sin rol de gestor ni supervisora no puede cambiar a otra asesora', () => {
+      renderCard(BASE_AGENTE, { currentUserId: 'otra-asesora' });
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     });
   });
 });

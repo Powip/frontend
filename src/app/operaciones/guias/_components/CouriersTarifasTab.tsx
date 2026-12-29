@@ -1,8 +1,10 @@
 "use client";
 
 import { Separator } from "@/components/ui/separator";
-import { canSeeWhatsAppTab } from "@/config/permissions.config";
+import { canSeeWhatsAppTab, hasAdminAccess } from "@/config/permissions.config";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLabelTemplates } from "@/hooks/useOrderLabels";
 import { useSearchParams } from "next/navigation";
 import { useRef } from "react";
 import CourierCardsTable from "@/features/shipping/couriers/CourierCardsTable";
@@ -13,8 +15,11 @@ import WhatsAppNotificationsSection from "./WhatsAppNotificationsSection";
 
 export default function CouriersTarifasTab() {
   const { auth } = useAuth();
+  // «WhatsApp y canales» va con el CRM: lo decide ms-crm, sin listas de correos.
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
   const searchParams = useSearchParams();
   const companyId = auth?.company?.id;
+  const labelTemplates = useLabelTemplates().data;
   const zonesRef = useRef<HTMLElement>(null);
   return (
     <div className="space-y-6">
@@ -22,6 +27,8 @@ export default function CouriersTarifasTab() {
         <CourierCardsTable
           companyId={companyId}
           initialCourierId={searchParams.get("courier")}
+          labelTemplates={labelTemplates}
+          canEditLabels={hasAdminAccess(auth?.user?.role)}
           onGoToZones={() => zonesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
         />
       )}
@@ -46,7 +53,7 @@ export default function CouriersTarifasTab() {
         <CourierStatusMappingTable />
       </section>
 
-      {canSeeWhatsAppTab(auth?.user?.email) && (
+      {canSeeWhatsAppTab(crmAccess.data?.allowed) && (
         <section className="rounded-xl border bg-card p-4 shadow-sm">
           <WhatsAppNotificationsSection />
         </section>

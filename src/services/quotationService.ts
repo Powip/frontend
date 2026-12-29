@@ -7,6 +7,7 @@ import type {
   PublicConfirmQuotationInput,
   PublicQuotation,
   Quotation,
+  QuotationUnitRequirements,
   QuotationAddress,
   QuotationCatalogItem,
   QuotationCatalogPage,
@@ -147,6 +148,13 @@ export async function convertQuotation(id: string, input: QuotationConversionInp
   });
   if (conversionAttempts.get(id) === attempt) conversionAttempts.delete(id);
   return data;
+}
+export async function getQuotationUnitRequirements(id: string, signal?: AbortSignal) {
+  return (
+    await axiosAuth.get<QuotationUnitRequirements>(`${BASE}/${encodeURIComponent(id)}/units`, {
+      signal,
+    })
+  ).data;
 }
 export async function getPublicQuotation(token: string, options?: { signal?: AbortSignal }) {
   return (

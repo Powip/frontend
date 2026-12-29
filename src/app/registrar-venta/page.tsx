@@ -20,7 +20,6 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -89,6 +88,16 @@ import { useAuth } from "@/contexts/AuthContext";
 import { PacksProvider, usePacks } from "@/contexts/PacksContext";
 import { DeliveryType, OrderType, type SalesChannel } from "@/enum/Order.enum";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
+import { SecondAddressField } from "./SecondAddressField";
+import {
+  addressOf,
+  destinationPayload,
+  orderAddresses,
+  secondAddressError,
+  type AddressForm,
+} from "./secondAddress";
+import { PickupContactField } from "./PickupContactField";
+import { pickupContactError, pickupContactForm, pickupContactPayload, type PickupContactForm } from "./pickupContact";
 import type { ShalomAgencyOption } from "@/services/shalomService";
 import { usePacksEngine } from "@/hooks/usePacksEngine";
 import { useSaleEngine } from "@/hooks/useSaleEngine";
@@ -113,6 +122,10 @@ import {
   shippingNeedsAmount,
   type ShippingAmountNeed,
 } from "@/features/shipping/rules/saleShipping";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { agenciaDe } from "@/components/guides-v23/PagadorControls";
+import { EnvioOpciones } from "@/components/guides-v23/EnvioOpciones";
+import { errorEnvio, fletePagaDe, modoDeRegla, modoGuardado, type EnvioModo } from "@/components/guides-v23/envioVenta";
 import type { DeliveryMode, ShippingQuoteInput } from "@/features/shipping/types";
 import SaleShippingBox from "@/features/shipping/rules/SaleShippingBox";
 import type { Client, ClientType, DocumentType } from "@/interfaces/ICliente";
@@ -124,14 +137,18 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { matchClientsByNameOrDocument } from "./clientLookup";
+import { getSaldoCliente, saldoQueEntra } from "@/services/saldoFavorService";
+import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
 import ubigeos from "@/utils/json/ubigeos.json";
+import { districtLocalities } from "@/features/shipping/ubigeo";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
+import { linesSignature, orderLinesLockReason } from "@/utils/orderLinesLock";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
@@ -168,6 +185,11 @@ import { getLeadPayments } from "@/services/leadPaymentsService";
 import type { LeadPayment } from "@/types/leadPayments";
 import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
+import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
+import { nroOperacionValido } from "@/lib/validarPagos";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -188,6 +210,22 @@ const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
 };
 
 /** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
+// Métodos que exigen Nº de operación y captura (todo menos efectivo, contraentrega y POS).
+const PAYMENT_METHODS_WITH_PROOF = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION"];
+
+/** Misma regla de siempre para la captura: JPG, PNG, WEBP o PDF, hasta 5 MB. Avisa con un toast si no sirve. */
+function validateSaleProofFile(file: File): boolean {
+  if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+    toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
+    return false;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.error("El archivo es muy grande. Máximo 5MB.");
+    return false;
+  }
+  return true;
+}
+
 function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
   const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
   return options.length ? options : [DeliveryType.DOMICILIO];
@@ -273,6 +311,25 @@ function isoToDateValue(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** La ficha, con la dirección del pedido en lugar de la suya (solo para comparar en pantalla). */
+const withFirstAddress = (client: Client, address: AddressForm): Client => ({
+  ...client,
+  city: address.department,
+  province: address.province,
+  district: address.district,
+  address: address.address,
+  reference: address.reference,
+  latitude: address.latitude ? Number(address.latitude) : (null as never),
+  longitude: address.longitude ? Number(address.longitude) : (null as never),
+  googleMapsUrl: address.googleMapsUrl,
+});
+
+/** Si el guardado cambia la dirección de la ficha, los pedidos anteriores se quedan con la que tenían. */
+const keepingOrderAddresses = (changes: object) =>
+  ["city", "province", "district", "address", "reference", "latitude", "longitude", "googleMapsUrl"].some((key) => key in changes)
+    ? { keepOrderAddresses: true }
+    : {};
+
 const emptyClientForm = {
   fullName: "",
   phoneNumber: "",
@@ -337,10 +394,20 @@ function RegistrarVentaContent() {
   const [clientFound, setClientFound] = useState<Client | null>(null);
   const [searchState, setSearchState] = useState<ClientSearchState>("idle");
   const [loadingClient, setLoadingClient] = useState(false);
-  const [nameSearch, setNameSearch] = useState("");
+  // Único campo de búsqueda: teléfono, nombre o DNI.
+  const [clientQuery, setClientQuery] = useState("");
+  const [clientMatches, setClientMatches] = useState<Client[]>([]);
+  const [queryHint, setQueryHint] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
+  // Segunda dirección del pedido (opcional) y cuál de las dos es el destino. Ventas lo decide aquí.
+  const [secondAddress, setSecondAddress] = useState<AddressForm | null>(null);
+  const [secondChosen, setSecondChosen] = useState(false);
+  // Destino del envío: zona, cotización, agencia cercana y región salen de la dirección elegida.
+  const destination: AddressForm = secondChosen && secondAddress ? secondAddress : addressOf(clientForm);
+  // Segundo contacto del pedido; `null` = no hay.
+  const [pickupContact, setPickupContact] = useState<PickupContactForm | null>(null);
   // `api_name` de la agencia Shalom elegida en el buscador (solo para marcarla en el selector).
   const [shalomAgencyApiName, setShalomAgencyApiName] = useState("");
   // `id_agencia` (ter_id) de la agencia elegida en el catálogo; se borra si se escribe el nombre a mano.
@@ -431,10 +498,14 @@ function RegistrarVentaContent() {
   const districtOptions = useMemo(() => {
     const dept = (ubigeos[0] as any).departments.find((d: any) => d.name === clientForm.department);
     const prov = dept?.provinces.find((p: any) => p.name === clientForm.province);
-    return (prov?.districts || []).map((dist: any) => ({
-      value: dist,
-      label: dist,
-    }));
+    // «Chosica» se elige aparte (el courier la nombra así); zonas, tarifas y la guía la cuentan como Lurigancho.
+    const localities = prov ? districtLocalities(clientForm.department, clientForm.province) : [];
+    return [...(prov?.districts || []), ...localities]
+      .sort((a: string, b: string) => a.localeCompare(b, "es"))
+      .map((dist: string) => ({
+        value: dist,
+        label: localities.includes(dist) ? `${dist} (Lurigancho)` : dist,
+      }));
   }, [clientForm.department, clientForm.province]);
 
   /* ---------------- Pago ---------------- */
@@ -445,6 +516,9 @@ function RegistrarVentaContent() {
   // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
   const [shippingManual, setShippingManual] = useState(false);
   const [shippingRecalc, setShippingRecalc] = useState(false);
+  // FEAT-43 T2 (§10): quién paga el envío, elegido a mano; null = lo que dice la regla (o lo guardado).
+  const guiasV23 = useGuiasV23();
+  const [envioElegido, setEnvioElegido] = useState<EnvioModo | null>(null);
   // El monto del campo lo puso la regla: si la cotización falla o deja de aplicar, se saca (no se guarda uno viejo).
   const [shippingFromRule, setShippingFromRule] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
@@ -467,8 +541,8 @@ function RegistrarVentaContent() {
   // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
   const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
-  const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
-  const paymentProofInputRef = useRef<HTMLInputElement>(null);
+  const proofPolicy = usePaymentProofPolicy();
+  const [paymentOperationNo, setPaymentOperationNo] = useState("");
   const [selectedProofPaymentId, setSelectedProofPaymentId] = useState("");
   const [pendingProofUpload, setPendingProofUpload] = useState<SavedOrderProof | null>(null);
 
@@ -517,9 +591,21 @@ function RegistrarVentaContent() {
   const [metaPubliId, setMetaPubliId] = useState("");
 
   const { auth, hasPermission } = useAuth();
+  // FEAT-44 T5: saldo a favor del cliente, solo en una venta nueva.
+  const [usarSaldo, setUsarSaldo] = useState(false);
+  const saldoCliente = useQuery({
+    queryKey: ["saldo-favor", auth?.company?.id, clientFound?.id, clientFound?.phoneNumber],
+    queryFn: ({ signal }) => getSaldoCliente({ id: clientFound!.id, telefono: clientFound!.phoneNumber }, signal),
+    enabled: !orderId && !leadId && !!clientFound?.id,
+    retry: false,
+    staleTime: 0,
+  });
+  const saldoDisponible = saldoCliente.data?.disponible ?? 0;
+  // Otro cliente, otro saldo: se vuelve a elegir.
+  useEffect(() => setUsarSaldo(false), [clientFound?.id]);
   const usesLeadPayments = !!leadId || orderData?.commercialStage === "LEAD";
-  const isEditingShopifyCodOrder =
-    !!orderId && orderData?.canalOrigen === "shopify_cod";
+  const isEditingCcCodOrder =
+    !!orderId && isCcConfirmableCod(orderData?.canalOrigen);
   const canRecordOrderPayment = hasPermission("CREATE_SALE") || hasPermission("APPROVE_PAYMENTS");
 
   const companyId = auth?.company?.id;
@@ -597,6 +683,7 @@ function RegistrarVentaContent() {
     if (!crmCtx?.phone || !companyId || crmClientPrefilled.current) return;
     crmClientPrefilled.current = true;
     setClientForm((prev) => ({ ...prev, phoneNumber: toLocalPhone(crmCtx.phone) }));
+    setClientQuery(toLocalPhone(crmCtx.phone));
     setLoadingClient(true);
     fetchClientByPhone(companyId, toLocalPhone(crmCtx.phone))
       .then((client) => {
@@ -763,11 +850,19 @@ function RegistrarVentaContent() {
 
     // --- Cliente ---
     const cust = orderData.customer;
-    setClientFound(cust);
-    setOriginalClient(cust);
-    const loadedClientForm = clientToFormFields(cust);
+    const loadedDestination = clientToFormFields(cust);
+    // Con la segunda dirección elegida, el formulario muestra la primera y el bloque de abajo la elegida.
+    const loaded = orderAddresses(addressOf(loadedDestination), orderData.deliverySnapshot);
+    // El cliente mostrado lleva la primera: el formulario se rellena otra vez a partir de él.
+    const shownClient = loaded.secondChosen ? withFirstAddress(cust, loaded.first) : cust;
+    setClientFound(shownClient);
+    setOriginalClient(shownClient);
+    const loadedClientForm = { ...loadedDestination, ...loaded.first };
     setClientForm(loadedClientForm);
+    setSecondAddress(loaded.second);
+    setSecondChosen(loaded.secondChosen);
     setOrderDeliveryAgency(orderData.deliverySnapshot?.agency ?? "");
+    setPickupContact(pickupContactForm(orderData.pickupContact));
     setShalomAgencyApiName("");
     setShalomAgencyId("");
     setShalomCatalogDown(false);
@@ -788,7 +883,7 @@ function RegistrarVentaContent() {
     });
 
     setSalesRegion(orderData.salesRegion);
-    setSavedRegionPlace(salePlaceKey(loadedClientForm.department, loadedClientForm.province));
+    setSavedRegionPlace(salePlaceKey(loadedDestination.department, loadedDestination.province));
 
     // --- Programar envío (si el pedido ya venía reprogramado) ---
     if (orderData.callStatus === "SCHEDULED" && orderData.callbackAt) {
@@ -805,6 +900,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
 
     // --- Productos ---
@@ -876,7 +972,8 @@ function RegistrarVentaContent() {
 
       // Método de referencia: el del pago PENDING más antiguo; si no hay, el
       // del primer pago registrado.
-      const referencePayment = pendientes[0] ?? paymentsByDate[0];
+      // El saldo a favor no es un método que se elija.
+      const referencePayment = pendientes[0] ?? paymentsByDate.find((p) => String(p.paymentMethod) !== "SALDO_FAVOR");
       const prefilledMethod = referencePayment?.paymentMethod ?? "";
       if (prefilledMethod) {
         setPaymentMethod(prefilledMethod);
@@ -924,15 +1021,6 @@ function RegistrarVentaContent() {
   }, [searchState, clientFound]);
 
   useEffect(() => {
-    if (searchState === "not_found" && !leadId) {
-      setClientForm({
-        ...emptyClientForm,
-        phoneNumber: clientForm.phoneNumber,
-      });
-    }
-  }, [searchState, clientForm.phoneNumber]);
-
-  useEffect(() => {
     productRequest.current?.abort();
     setProducts([]);
     setProductsMeta(null);
@@ -962,6 +1050,9 @@ function RegistrarVentaContent() {
             q: productQuery || undefined,
             page,
             limit: 12,
+            // Al buscar se traen todas las coincidencias: el backend pagina por variante y un producto
+            // con muchas variantes (un lote nuevo) tapaba a los demás.
+            all: productQuery ? true : undefined,
           },
           request.signal,
         );
@@ -1064,8 +1155,15 @@ function RegistrarVentaContent() {
     [cart],
   );
 
+  // Pedido que ya salió del almacén: prendas y cantidades quedan como están (el precio sí se puede editar).
+  const linesLockReason = orderLinesLockReason(orderData);
+  const rejectLockedLines = () => {
+    if (linesLockReason) toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+    return Boolean(linesLockReason);
+  };
+
   const handleAutoFillVolume = async (pack: Pack) => {
-    if (pack.type !== "VOLUME") return;
+    if (pack.type !== "VOLUME" || rejectLockedLines()) return;
     const falta = pack.minQty - packsEngine.modelQtyInCart(pack.product.productKey);
     if (falta <= 0) return;
     const variants = await getVariantsForProduct(pack.product.productKey);
@@ -1107,6 +1205,7 @@ function RegistrarVentaContent() {
       if (bundleScope.current.unitSelectionLocked && isTracked(variant.trackingMode)) {
         throw new Error("La selección de unidades ya no se puede cambiar en este estado.");
       }
+      if (rejectLockedLines()) return;
       addToCart(variant);
       toast.success(`${variant.productName} agregado`);
     } catch (error) {
@@ -1128,6 +1227,7 @@ function RegistrarVentaContent() {
 
   const handlePvsConfirm = () => {
     if (unitSelectionLocked && packsEngine.pvsOpen?.variants.some((variant) => isTracked(variant.trackingMode))) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
+    if (rejectLockedLines()) return;
     const ok = packsEngine.pvsConfirm();
     if (ok) toast.success("Pack aplicado");
     else
@@ -1151,67 +1251,82 @@ function RegistrarVentaContent() {
     }
   };
 
-  const searchClient = useCallback(async () => {
-    const phone = clientForm.phoneNumber?.trim();
-    if (!phone) return;
+  const selectClient = (client: Client) => {
+    setClientMatches([]);
+    setQueryHint("");
+    setClientFound(client);
+    setSearchState("found");
+    setOriginalClient(client);
+  };
 
+  // Un solo buscador: según lo escrito busca por teléfono, por DNI/RUC o por nombre.
+  // Si un número puede ser teléfono o DNI, busca por los dos y junta los resultados.
+  const searchClient = useCallback(async () => {
+    const intent = classifyClientQuery(clientQuery);
+    setClientMatches([]);
+    if (intent.kind !== "search") {
+      setQueryHint(intent.message);
+      toast.error(intent.message);
+      return;
+    }
     if (!companyId) {
       console.warn("Company ID no disponible todavía");
       return;
     }
 
+    setQueryHint("");
     setLoadingClient(true);
     setSearchState("idle");
 
     try {
-      const client = await fetchClientByPhone(companyId, phone);
-
-      if (client) {
-        setClientFound(client);
-        setSearchState("found");
-        setOriginalClient(client);
-      } else {
-        setClientFound(null);
-        setSearchState("not_found");
+      const [byPhone, byText] = await Promise.allSettled([
+        intent.phone ? fetchClientByPhone(companyId, intent.phone) : Promise.resolve(null),
+        intent.text
+          ? fetchClientsByCompany(companyId).then((clients) => matchClientsByNameOrDocument(clients, intent.text as string))
+          : Promise.resolve([] as Client[]),
+      ]);
+      const matches = mergeClients(
+        byText.status === "fulfilled" ? byText.value : [],
+        byPhone.status === "fulfilled" && byPhone.value ? [byPhone.value] : [],
+      );
+      if (matches.length === 0 && (byPhone.status === "rejected" || byText.status === "rejected")) {
+        throw new Error("search failed");
       }
-    } catch {
-      setClientFound(null);
-      setSearchState("error");
-      toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
-    } finally {
-      setLoadingClient(false);
-    }
-  }, [clientForm.phoneNumber, companyId]);
 
-  const searchByNameOrDocument = useCallback(async () => {
-    const query = nameSearch.trim();
-    if (!query || !companyId) return;
-
-    setLoadingClient(true);
-    setSearchState("idle");
-
-    try {
-      const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), query);
       if (matches.length === 1) {
-        setClientFound(matches[0]);
-        setSearchState("found");
-        setOriginalClient(matches[0]);
+        selectClient(matches[0]);
+      } else if (matches.length > 1) {
+        setClientFound(null);
+        setClientMatches(matches);
+        setQueryHint(`Hay ${matches.length} clientes con ese dato. Elige uno de la lista.`);
+      } else if (Object.keys(intent.prefill).length === 0) {
+        // Número que no es teléfono, DNI ni RUC y no existe: no se abre cliente nuevo con datos inventados.
+        setClientFound(null);
+        setQueryHint("No hay ningún cliente con ese número. Revisa el dato o escribe el celular, el DNI o el nombre.");
+        toast.error("No hay ningún cliente con ese número.");
       } else {
         setClientFound(null);
+        setOriginalClient(null);
+        // Cliente nuevo: lo buscado (teléfono, documento o nombre) ya queda escrito en su campo.
+        if (!leadId) setClientForm({ ...emptyClientForm, ...intent.prefill });
         setSearchState("not_found");
-        if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
-        else toast.error("No hay ningún cliente con ese nombre o DNI.");
+        toast.error("No hay ningún cliente con ese teléfono, nombre o DNI.");
       }
     } catch {
       setClientFound(null);
+      // Sin resultado fiable: lo escrito pasa al formulario y los datos ya completados se conservan.
+      if (!leadId) setClientForm((prev) => ({ ...prev, ...intent.prefill }));
       setSearchState("error");
       toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
     } finally {
       setLoadingClient(false);
     }
-  }, [nameSearch, companyId]);
+  }, [clientQuery, companyId, leadId]);
 
   const clearClient = () => {
+    setClientQuery("");
+    setClientMatches([]);
+    setQueryHint("");
     setClientFound(null);
     setSearchState("idle");
     setClientForm(emptyClientForm);
@@ -1221,6 +1336,9 @@ function RegistrarVentaContent() {
   const resetForm = () => {
     origin.reset();
     // Cliente
+    setClientQuery("");
+    setClientMatches([]);
+    setQueryHint("");
     setClientFound(null);
     setSearchState("idle");
     setClientForm(emptyClientForm);
@@ -1244,6 +1362,9 @@ function RegistrarVentaContent() {
       customerNotes: "",
     });
     setOrderDeliveryAgency("");
+    setPickupContact(null);
+    setSecondAddress(null);
+    setSecondChosen(false);
     setShalomAgencyApiName("");
     setShalomAgencyId("");
     setShalomCatalogDown(false);
@@ -1260,6 +1381,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay("");
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
@@ -1267,10 +1389,9 @@ function RegistrarVentaContent() {
     setPendingPaymentsCount(0);
     setPrefilledPayment(null);
     setPaymentProofFile(null);
-    setPaymentProofPreview(null);
+    setPaymentOperationNo("");
     setSelectedProofPaymentId("");
     setPendingProofUpload(null);
-    if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
     setBillingSunatProfileId(null);
 
@@ -1284,13 +1405,13 @@ function RegistrarVentaContent() {
   // Auto-calcular salesRegion con el departamento y la provincia del cliente (FEAT-39 D5: Lima Metropolitana y Callao
   // son Lima; Huaral, Cañete y el resto, provincia). En la edición queda la guardada hasta que cambien.
   useEffect(() => {
-    if (!clientForm.department) return;
+    if (!destination.department) return;
     if (savedRegionPlace !== null) {
-      if (savedRegionPlace === salePlaceKey(clientForm.department, clientForm.province)) return;
+      if (savedRegionPlace === salePlaceKey(destination.department, destination.province)) return;
       setSavedRegionPlace(null);
     }
-    setSalesRegion(saleRegion(clientForm.department, clientForm.province));
-  }, [clientForm.department, clientForm.province, savedRegionPlace]);
+    setSalesRegion(saleRegion(destination.department, destination.province));
+  }, [destination.department, destination.province, savedRegionPlace]);
 
   // Auto-cargar productos cuando cambia el inventario (instantáneo, sin debounce).
   // OJO: no incluir `searchProducts` en las deps — su identidad cambia en cada
@@ -1323,11 +1444,11 @@ function RegistrarVentaContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productQuery, selectedInventory]);
 
-  const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingShopifyCodOrder);
-  const saleZone = saleZoneOf(clientForm.department, clientForm.province);
+  const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingCcCodOrder);
+  const saleZone = saleZoneOf(destination.department, destination.province);
   // Edición sin cambiar el lugar: si la región guardada no es la que da hoy la regla, se muestra la guardada.
   const keptSavedRegion =
-    savedRegionPlace !== null && !!saleZone && saleRegion(clientForm.department, clientForm.province) !== salesRegion;
+    savedRegionPlace !== null && !!saleZone && saleRegion(destination.department, destination.province) !== salesRegion;
   const clientDocumentErrors = validateClientDocument(
     clientForm.documentType,
     clientForm.documentNumber,
@@ -1517,7 +1638,7 @@ function RegistrarVentaContent() {
           toast.success("Comprobante guardado correctamente. El pedido ya estaba registrado.");
           const savedOrderId = pendingProofUpload.orderId;
           const savedLeadId = pendingProofUpload.commercialLeadId;
-          if (isEditingShopifyCodOrder) {
+          if (isEditingCcCodOrder) {
             setPendingProofUpload(null);
             setCustomerServiceOpen(true);
             return;
@@ -1534,6 +1655,11 @@ function RegistrarVentaContent() {
         } catch (error) {
           if (!isCurrentEditor()) return;
           console.error("Error reintentando guardar el comprobante", error);
+          const repeated = proofDuplicateMessage(error);
+          if (repeated) {
+            toast.error(`${repeated} El pedido ya está guardado: cambia el comprobante o escribe a finanzas.`);
+            return;
+          }
           toast.error("El pedido ya está guardado. No se pudo subir el comprobante; vuelve a reintentarlo.");
         }
         return;
@@ -1609,10 +1735,11 @@ function RegistrarVentaContent() {
         try {
           const updated = await updateClient(clientFound.id, {
             companyId: auth?.company?.id,
+            ...keepingOrderAddresses(sharedClientChanges),
             ...sharedClientChanges,
           });
           if (!isCurrentEditor()) return;
-          if (!orderData?.deliverySnapshot) {
+          if (!ownsAddress) {
             setClientFound(updated);
             setOriginalClient(updated);
           }
@@ -1684,10 +1811,17 @@ function RegistrarVentaContent() {
         courier: orderDetails.enviaPor ?? null,
         ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
         ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
-        // «Recojo en agencia»: la agencia elegida queda como entrega propia del pedido.
-        ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim()
-          ? { delivery: { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } }
+        ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
+        // Cada pedido que se envía nace con su propia dirección: la confirmada aquí (y la agencia, si la hay).
+        ...(shipsOrder
+          ? {
+              delivery: {
+                ...destinationPayload(addressOf(clientForm), secondAddress, secondChosen),
+                ...(atAgency ? { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } : {}),
+              },
+            }
           : {}),
+        ...(shipsOrder && pickupContactPayload(pickupContact) ? { pickupContact: pickupContactPayload(pickupContact) } : {}),
         sellerName: sellerDisplayName || null,
 
         // --- Modo de impuestos ---
@@ -1715,10 +1849,13 @@ function RegistrarVentaContent() {
                   paymentMethod,
                   amount: advancePayment,
                   paymentDate: new Date().toISOString(),
+                  ...(paymentOperationNo.trim() ? { externalReference: paymentOperationNo.trim() } : {}),
                 },
               ],
             }
           : {}),
+
+        ...(saldoAplicado > 0 ? { saldoFavor: saldoAplicado } : {}),
 
         // --- Usuario (para log de auditoría) ---
         userId: auth?.user?.id ?? null,
@@ -1755,9 +1892,11 @@ function RegistrarVentaContent() {
         }
         if (!orderId) {
           let createPayload: Record<string, unknown> = { ...payload, ...crmSalePayload(crmCtx) };
-          if (cart.some((item) => isTracked(item.trackingMode))) {
+          const conSeries = cart.some((item) => isTracked(item.trackingMode));
+          // Con saldo a favor también: si la respuesta se pierde, repetir la venta gastaría saldo de más.
+          if (conSeries || saldoAplicado > 0) {
             const operationId = crypto.randomUUID();
-            createPayload = { ...payload, operationId };
+            createPayload = { ...(conSeries ? payload : createPayload), operationId };
             const operation: PendingSaleOperation = { operationId, method: "post", url: `${GATEWAY.ventas}/order-header/manual`, payload: createPayload };
             persistSaleOperation(trackedSaleKey, operation);
             setPendingTrackedSale(operation);
@@ -1769,7 +1908,7 @@ function RegistrarVentaContent() {
 
           const createdOrderId = response.data.id;
           // Un backend sin soporte descarta `delivery` sin avisar: que no pase desapercibido.
-          if (createPayload.delivery && !response.data?.deliverySnapshot?.agency) {
+          if ((createPayload.delivery as { agency?: string } | undefined)?.agency && !response.data?.deliverySnapshot?.agency) {
             toast.warning("La venta se registró, pero la agencia de recojo no se guardó. Indícala al editar el pedido o en la guía.");
           }
           const createdAsLead = response.data.commercialStage === "LEAD";
@@ -1867,6 +2006,7 @@ function RegistrarVentaContent() {
             ...((orderDetails.enviaPor ?? null) !== (orderData.courier ?? null) ? { courierId: selectedCourierId } : {}),
             // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
             ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+            ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
             // FEAT-39 T6 (6.2): pasó a «Retira en la tienda»: sin envío y sin regla.
             ...(orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA
               ? { shippingRule: null }
@@ -1879,18 +2019,8 @@ function RegistrarVentaContent() {
               ? { customerNotes: orderDetails.customerNotes }
               : {}),
             customerId: activeClient.id,
-            ...(orderData.deliverySnapshot && activeClient.id !== orderData.customer.id
-              ? { delivery: {
-                  department: clientForm.department, province: clientForm.province,
-                  district: clientForm.district, address: clientForm.address,
-                  agency: orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? orderDeliveryAgency.trim() : null,
-                  ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomAgencyId ? { agencyId: shalomAgencyId } : {}),
-                  reference: clientForm.reference || null,
-                  latitude: clientForm.latitude ? Number(clientForm.latitude) : null,
-                  longitude: clientForm.longitude ? Number(clientForm.longitude) : null,
-                  googleMapsUrl: (clientMapsLink.valid ? clientMapsLink.url : clientForm.googleMapsUrl) || null,
-                } }
-              : deliveryChanges ? { delivery: deliveryChanges } : {}),
+            ...(deliveryUpdate(activeClient.id) ? { delivery: deliveryUpdate(activeClient.id) } : {}),
+            ...(pickupChanged ? { pickupContact: nextPickup } : {}),
             items: cart.map((item) => ({
               ...buildOrderItem(item),
               // Campos de promo del día (solo para items nuevos cuando isPromo=true)
@@ -1905,6 +2035,7 @@ function RegistrarVentaContent() {
               ? {
                   paymentMethod: paymentMethod || null,
                   paymentAmount: round2(montoYaAprobado + advancePayment),
+                  ...(paymentOperationNo.trim() ? { paymentReference: paymentOperationNo.trim() } : {}),
                 }
               : {}),
             sellerName: sellerDisplayName || null,
@@ -1955,7 +2086,7 @@ function RegistrarVentaContent() {
           }
 
           const updatedId = orderData.id;
-          if (isEditingShopifyCodOrder) {
+          if (isEditingCcCodOrder) {
             if (orderData.commercialStage === "LEAD") {
               notifyCommercialChange(companyId, orderData.commercialLeadId ?? undefined);
             }
@@ -1986,7 +2117,8 @@ function RegistrarVentaContent() {
         }
         const pending = readSaleOperation(trackedSaleKey);
         if (pending && canCorrectTrackingRequest(error)) {
-          const rejected = { ...pending, definitiveRejection: true };
+          // Sin series no quedó nada a medias: se corrige en el mismo formulario.
+          const rejected = cart.some((item) => isTracked(item.trackingMode)) || orderData ? { ...pending, definitiveRejection: true } : null;
           persistSaleOperation(trackedSaleKey, rejected);
           setPendingTrackedSale(rejected);
         }
@@ -2003,6 +2135,8 @@ function RegistrarVentaContent() {
               : `No se pudo actualizar la venta${detail ? `: ${detail}` : ""}. Tus cambios siguen en el formulario; podés reintentar.`,
           );
         } else {
+          // El saldo pudo haberse usado en otra venta: se vuelve a leer.
+          if (saldoAplicado > 0) void saldoCliente.refetch();
           toast.error(trackingError(error, "Error al registrar la venta. Si la operación quedó pendiente, consulta su resultado antes de volver a registrar."));
         }
       } finally {
@@ -2014,10 +2148,18 @@ function RegistrarVentaContent() {
     }
   };
 
+  const setCartLines = (update: (lines: CartItem[]) => CartItem[]) => {
+    if (linesLockReason && linesSignature(update(cart)) !== linesSignature(cart)) {
+      toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+      return;
+    }
+    setCart(update);
+  };
+
   const addToCart = (product: InventoryItemForSale) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
     setProductFrequencies(bumpProductFrequency(companyId, product.productName));
-    setCart((prev) => {
+    setCartLines((prev) => {
       // Permitir ventas bajo pedido (stock negativo)
       // El badge "Sin stock - Venta bajo pedido" ya se muestra en el listado
 
@@ -2063,7 +2205,7 @@ function RegistrarVentaContent() {
       return;
     }
     setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-    setCart((prev) => addPackLine(prev, pack));
+    setCartLines((prev) => addPackLine(prev, pack));
   };
 
   // FEAT-32 M6b: «Cambiar variantes» de una línea de un «a elegir» (la cargada de un pedido se busca por su variante).
@@ -2098,10 +2240,10 @@ function RegistrarVentaContent() {
     if (!choosing) return;
     const { pack, lineId } = choosing;
     if (lineId) {
-      setCart((prev) => changePackChoice(prev, lineId, pack, chosen));
-    } else {
+      setCartLines((prev) => changePackChoice(prev, lineId, pack, chosen));
+    } else if (!rejectLockedLines()) {
       setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-      setCart((prev) => addChosenPackLine(prev, pack, chosen));
+      setCartLines((prev) => addChosenPackLine(prev, pack, chosen));
       toast.success(`${pack.name} agregado`);
     }
     setChoosing(null);
@@ -2109,7 +2251,7 @@ function RegistrarVentaContent() {
 
   const addVariantQty = (product: InventoryItemForSale, qty: number) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => {
+    setCartLines((prev) => {
       const existing = prev.find(
         (p) =>
           p.inventoryItemId === product.inventoryItemId &&
@@ -2144,12 +2286,12 @@ function RegistrarVentaContent() {
 
   const removeFromCart = (cartItemId: string) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => prev.filter((item) => item.id !== cartItemId));
+    setCartLines((prev) => prev.filter((item) => item.id !== cartItemId));
   };
 
   const handleCartQtyChange = (cartItemId: string, delta: number) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) =>
+    setCartLines((prev) =>
       prev
         .map((p) => (p.id === cartItemId ? { ...p, quantity: p.quantity + delta } : p))
         .filter((p) => p.quantity > 0),
@@ -2240,11 +2382,14 @@ function RegistrarVentaContent() {
     try {
       const updated = await updateClient(clientFound.id, {
         companyId: auth.company.id,
+        ...keepingOrderAddresses(sharedClientChanges),
         ...sharedClientChanges,
       });
 
-      setClientFound(updated);
-      setOriginalClient(updated);
+      // En un pedido con dirección propia, el formulario sigue mostrando la del pedido, no la de la ficha.
+      const saved = ownsAddress && originalClient ? withFirstAddress(updated, addressOf(clientToFormFields(originalClient))) : updated;
+      setClientFound(saved);
+      setOriginalClient(saved);
       toast.success("Cliente actualizado");
     } catch (error) {
       toast.error(clientSaveErrorMessage(error));
@@ -2268,11 +2413,10 @@ function RegistrarVentaContent() {
   const grandTotal = subtotal + taxes + shippingTotal;
 
   /* ---------------- FEAT-39 T6 (6.1, 6.2): couriers del canal y tipo de entrega ---------------- */
-  // La agencia de recojo solo se puede guardar al registrar una venta nueva o en pedidos que ya
-  // tienen entrega propia; un pedido antiguo sin entrega propia no la admite.
-  const agencyDeliveryAllowed = !orderId || !!orderData?.deliverySnapshot;
-  // «Retira en la tienda» se ofrece donde antes se ofrecía «Retiro en tienda negocio»: venta nueva o pedido sin entrega propia.
-  const pickupOffered = !orderData?.deliverySnapshot;
+  // Las ventas de Live tienen reglas propias: su entrega siempre es a domicilio o agencia, con todos los datos.
+  const isLiveOrder = orderData?.externalSource === "POWIP_LIVE";
+  const agencyDeliveryAllowed = !isLiveOrder || !!orderData?.deliverySnapshot;
+  const pickupOffered = !isLiveOrder || !orderData?.deliverySnapshot;
   const saleChannelId = orderDetails.salesChannelId || orderData?.salesChannelId || null;
   // C1: los couriers habilitados en la tienda y el canal. Si no responde, la lista de la empresa (como antes).
   const saleCouriers = useSaleCouriers(companyId, origin.storeId, saleChannelId);
@@ -2308,7 +2452,7 @@ function RegistrarVentaContent() {
   const clearAgency = () => {
     setShalomAgencyApiName("");
     setShalomAgencyId("");
-    if (!orderData?.deliverySnapshot) setOrderDeliveryAgency("");
+    if (!isLiveOrder) setOrderDeliveryAgency("");
   };
 
   const handleShippingMethodChange = (value: string) => {
@@ -2323,6 +2467,7 @@ function RegistrarVentaContent() {
       setShippingTotalDisplay("");
       setShippingManual(false);
       setShippingFromRule(false);
+      setEnvioElegido(null);
       return;
     }
     // Edición: al volver de «Retira en la tienda» vuelve el envío guardado (y su regla, que no se manda), salvo que el
@@ -2355,6 +2500,13 @@ function RegistrarVentaContent() {
     if (type !== DeliveryType.PUNTO_EXTERNO) clearAgency();
     setOrderDetails((prev) => ({ ...prev, deliveryType: type }));
   };
+
+  // «A domicilio» con una agencia de Shalom escrita como dirección: se ofrece pasar a «Recojo en agencia».
+  const chosenAddress = ((secondChosen && secondAddress?.address) || clientForm.address).trim();
+  const agencyAsAddress =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO &&
+    deliveryChoices.includes(DeliveryType.PUNTO_EXTERNO) &&
+    /\bshalom\b/i.test(chosenAddress);
 
   // Venta nueva: si la tienda o el canal no habilitan el courier elegido, se saca (con la agencia) y se avisa; si el
   // courier ya no da el tipo de entrega elegido (llegó su ficha), pasa al suyo.
@@ -2392,7 +2544,7 @@ function RegistrarVentaContent() {
   // Las reglas están en soles: una venta en otra moneda no se cotiza. En una venta guardada, solo con «Recalcular».
   const quotableCurrency = !leadId || leadCurrency === "PEN";
   const hasQuoteDestination =
-    !!origin.storeId && !!clientForm.department.trim() && !!clientForm.province.trim() && !!clientForm.district.trim();
+    !!origin.storeId && !!destination.department.trim() && !!destination.province.trim() && !!destination.district.trim();
   const canQuote = shipsToCustomer && quotableCurrency && hasQuoteDestination;
   const quoteEnabled = canQuote && (!orderId || shippingRecalc);
   const atAgency = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim();
@@ -2402,9 +2554,9 @@ function RegistrarVentaContent() {
         channelId: saleChannelId,
         courierId: selectedCourierId,
         destination: {
-          department: clientForm.department,
-          province: clientForm.province,
-          district: clientForm.district,
+          department: destination.department,
+          province: destination.province,
+          district: destination.district,
           ...(atAgency ? { agencyKey: shalomAgencyId || null, agencyName: agencyNameOf(orderDeliveryAgency) } : {}),
         },
         purchaseAmount: Math.max(0, Math.round((subtotal + taxes) * 100) / 100),
@@ -2438,7 +2590,8 @@ function RegistrarVentaContent() {
     quoteEnabled,
     quote: freshQuote,
     quoteError: shippingQuote.error,
-    manualText: shippingManual ? shippingTotalDisplay : null,
+    // FEAT-43 T2: con la opción elegida a mano, el monto lo pide «¿Quién paga el envío?».
+    manualText: envioElegido ? "0" : shippingManual ? shippingTotalDisplay : null,
   });
   // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
   const shippingRuleToSave: string | null | undefined = !shipsToCustomer
@@ -2460,18 +2613,64 @@ function RegistrarVentaContent() {
   // (en una venta nueva, nada).
   const backToCalculatedShipping = () => {
     setShippingManual(false);
+    setEnvioElegido(null);
     if (quoteEnabled) return;
     const base = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
     setShippingTotal(base);
     setShippingTotalDisplay(base === 0 ? "" : String(base));
   };
+  // FEAT-43 T2: quién paga = lo elegido a mano; si no, el monto escrito, la regla del canal o lo guardado en la venta.
+  const envioPropio = guiasV23 && shipsToCustomer;
+  const envioEnAgencia = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const envioGuardado = orderId ? modoGuardado(orderData?.fletePaga, Number(orderData?.shippingTotal) || 0) : null;
+  const envioRegla = quoteEnabled ? modoDeRegla(freshQuote) : envioGuardado;
+  const envioModo: EnvioModo | null =
+    envioElegido ??
+    (shippingManual && shippingTotalDisplay.trim() !== "" && !(envioRegla === "cliente" && !envioEnAgencia)
+      ? shippingTotal > 0 ? "cobrar" : "gratis"
+      : envioRegla);
+  const courierAceptaCliente = courierOptions.find((courier) => courier.name === orderDetails.enviaPor)?.aceptaClientePaga !== false;
+  const envioSinMonto = !envioPropio
+    ? null
+    : envioModo === "gratis"
+      ? "Lo asume el negocio."
+      : envioModo === "cliente" && envioEnAgencia
+        ? `El cliente se lo paga a ${agenciaDe(orderDetails.enviaPor ?? null, envioEnAgencia)} al recoger.`
+        : null;
+  // Una venta guardada antes de esta opción no obliga a definirla para poder editarla.
+  const envioError =
+    envioPropio && !shippingPending && (!orderId || envioElegido || shippingRecalc)
+      ? errorEnvio({ modo: envioModo, monto: shippingTotal, enAgencia: envioEnAgencia, aceptaCliente: courierAceptaCliente, courier: orderDetails.enviaPor ?? null })
+      : null;
+  const fletePagaToSave = envioPropio && envioModo && (!orderId || envioElegido || shippingManual || shippingRecalc) ? fletePagaDe(envioModo) : undefined;
+  const elegirEnvio = (modo: EnvioModo) => {
+    // Volver a lo que dice la regla no es un cambio a mano.
+    if (modo === envioRegla) {
+      if (envioElegido || shippingManual) backToCalculatedShipping();
+      return;
+    }
+    setEnvioElegido(modo);
+    setShippingManual(true);
+    const tarifa = modo === "cliente" && !envioEnAgencia ? (freshQuote?.estimate?.cost ?? 0) : 0;
+    const monto = modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? 0 : shippingTotal > 0 ? shippingTotal : tarifa;
+    setShippingTotal(monto);
+    setShippingTotalDisplay(monto > 0 ? String(monto) : modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? "0" : "");
+  };
+  // Pasó a recoger en agencia con «Cliente paga»: lo cobra el courier, la venta queda en 0 para no cobrarlo dos veces.
+  const envioDebeSerCero = envioSinMonto !== null && shippingTotal > 0 && !shippingPending;
+  useEffect(() => {
+    if (!envioDebeSerCero) return;
+    setShippingTotal(0);
+    setShippingTotalDisplay("0");
+  }, [envioDebeSerCero]);
   const shippingIdleHint = !quotableCurrency
     ? "La regla de envío se aplica a ventas en soles: escribe el monto."
     : !hasQuoteDestination
       ? "Se calcula con la regla del canal cuando completes el destino del cliente."
       : undefined;
 
-  const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment, 0);
+  const saldoAplicado = usarSaldo ? saldoQueEntra(saldoDisponible, grandTotal, advancePayment) : 0;
+  const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment - saldoAplicado, 0);
 
   /* ---------------- Validaciones ---------------- */
 
@@ -2485,17 +2684,25 @@ function RegistrarVentaContent() {
   const hasValidCourier = Boolean(orderDetails.enviaPor) &&
     (Boolean(orderId) || chosenIsOther || !!chosenCourier);
   const hasDeliveryAgency = !!orderDeliveryAgency.trim();
+  // Shalom: la agencia de destino es opcional (salvo Live). Sin agencia el pedido queda «Por confirmar» y se elige
+  // después (Gestión CC); sin agencia no se genera ni se envía la guía.
+  const shalomAgencyOptional = shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !isLiveOrder;
+  const shalomAgencyPending = shalomAgencyOptional && !hasDeliveryAgency;
 
-  const hasValidDelivery = orderData?.deliverySnapshot
+  // Un pedido guardado con dirección propia se puede editar aunque no tenga courier (p. ej. importado).
+  const courierOrSaved = hasValidCourier || !!orderData?.deliverySnapshot;
+  const hasValidDelivery = isLiveOrder && orderData?.deliverySnapshot
     ? orderDetails.deliveryType === DeliveryType.DOMICILIO ||
       (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && hasDeliveryAgency)
     : orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ||
-    (orderDetails.deliveryType === DeliveryType.DOMICILIO && hasValidCourier) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && hasDeliveryAgency);
+    (orderDetails.deliveryType === DeliveryType.DOMICILIO && courierOrSaved) ||
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && courierOrSaved && (hasDeliveryAgency || shalomChosen));
   const deliveryChecklistMessage =
     !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
       ? "Elige el método de envío"
-      : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
+      : hasValidDelivery && shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
+        ? "Agencia de Shalom por confirmar"
+        : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
         // Pedido antiguo guardado en agencia sin entrega propia: el campo de agencia no se ofrece (no se puede guardar).
         ? "Este pedido no admite recojo en agencia: elige «A domicilio» u otro método de envío"
         : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
@@ -2524,7 +2731,35 @@ function RegistrarVentaContent() {
     !!clientForm.address.trim();
   const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict && !clientDataBlocked;
 
+  const atAgencyType = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const shipsOrder = orderDetails.deliveryType === DeliveryType.DOMICILIO || atAgencyType;
+  const pickupError = shipsOrder ? pickupContactError(pickupContact, atAgencyType) : null;
+  const secondError = shipsOrder ? secondAddressError(secondAddress, atAgencyType) : null;
+
+  // Validar pagos v2.0 (11.3): todo pago que no es efectivo lleva Nº de operación y captura.
+  // Al editar solo se exige si el pago cambió respecto a lo guardado.
+  const paymentNeedsProof =
+    !leadId &&
+    orderData?.commercialStage !== "LEAD" &&
+    advancePayment > 0 &&
+    PAYMENT_METHODS_WITH_PROOF.includes(paymentMethod) &&
+    (!orderData ||
+      (pendingPaymentsCount <= 1 &&
+        (!prefilledPayment ||
+          Math.round(advancePayment * 100) !== Math.round(prefilledPayment.amount * 100) ||
+          paymentMethod !== prefilledPayment.method)));
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil.
+  // Aquí solo se avisa en pantalla: el pedido se guarda primero y la captura se sube después.
+  const paymentProofRequired = paymentNeedsProof && !proofPolicy.exempt;
+  const paymentProofOk =
+    !paymentNeedsProof ||
+    (nroOperacionValido(paymentOperationNo) && (!paymentProofRequired || !!paymentProofFile || (!!pendingProofUpload)));
+  const operationCheck = useOperationCheck(paymentNeedsProof ? paymentMethod : "", paymentOperationNo);
+
   const canSubmit =
+    paymentProofOk &&
+    !pickupError &&
+    !secondError &&
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
     !!saleContext.data &&
     !saleContext.isError &&
@@ -2548,6 +2783,7 @@ function RegistrarVentaContent() {
     !packsEngine.pvsOpen &&
     !shippingPending &&
     !shippingNeed &&
+    !envioError &&
     !saleCouriersStale;
 
   const checklist = [
@@ -2564,6 +2800,8 @@ function RegistrarVentaContent() {
         : "Completa los datos del cliente (nombre, dirección y distrito)",
     },
     ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular del cliente antes de continuar" }] : []),
+    ...(pickupError ? [{ ok: false, msg: pickupError }] : []),
+    ...(secondError ? [{ ok: false, msg: secondError }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -2576,18 +2814,45 @@ function RegistrarVentaContent() {
     ...(saleCouriersStale ? [{ ok: false, msg: "Cargando los couriers del canal…" }] : []),
     ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
     ...(shippingNeed ? [{ ok: false, msg: SHIPPING_NEED_MESSAGE[shippingNeed] }] : []),
+    ...(envioError && !shippingNeed ? [{ ok: false, msg: envioError }] : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
   ];
   const checklistDone = checklist.filter((c) => c.ok).length;
   const checklistPct = Math.round((checklistDone / checklist.length) * 100);
 
   const clientChanges = originalClient ? buildClientUpdatePayload(originalClient, clientForm) : {};
-  const { sharedClientChanges, deliveryChanges: destinationChanges } = splitOrderClientChanges(clientChanges, !!orderData?.deliverySnapshot);
-  const agencyChanged = !!orderData?.deliverySnapshot && orderDeliveryAgency.trim() !== (orderData.deliverySnapshot.agency ?? "").trim();
-  const deliveryChanges = agencyChanged
-    ? { ...destinationChanges, agency: orderDeliveryAgency.trim() || null, ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) }
-    : destinationChanges;
-  const hasClientChanges = Object.keys(clientChanges).length > 0 || agencyChanged;
+  // La dirección de un pedido guardado que se envía es del pedido: nunca se reescribe en la ficha al editarlo.
+  const ownsAddress = !!orderData && shipsOrder && (!isLiveOrder || !!orderData.deliverySnapshot);
+  const { sharedClientChanges, deliveryChanges: destinationChanges } = splitOrderClientChanges(clientChanges, ownsAddress);
+  const savedSnapshot = orderData?.deliverySnapshot;
+  const agencyChanged = ownsAddress && atAgencyType && orderDeliveryAgency.trim() !== (savedSnapshot?.agency ?? "").trim();
+  const agencyPatch = agencyChanged
+    ? { agency: orderDeliveryAgency.trim() || null, ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) }
+    : undefined;
+  const deliveryChanges = agencyPatch ? { ...destinationChanges, ...agencyPatch } : destinationChanges;
+  // Con segunda dirección (ahora o antes) se compara y se envía la entrega completa.
+  const savedAddresses = orderData
+    ? orderAddresses(addressOf(clientToFormFields(orderData.customer)), savedSnapshot)
+    : null;
+  const nextDestination = destinationPayload(addressOf(clientForm), secondAddress, secondChosen);
+  const addressesChanged = !!savedAddresses && (!!secondAddress || !!savedAddresses.second) &&
+    JSON.stringify(nextDestination) !== JSON.stringify(destinationPayload(savedAddresses.first, savedAddresses.second, savedAddresses.secondChosen));
+  const deliveryUpdate = (customerId: string) => {
+    if (!ownsAddress || !orderData) return undefined;
+    // Cambio de cliente, segunda dirección o pedido anterior que recién pasa a enviarse: va la entrega completa.
+    const startsShipping = !savedSnapshot && orderData.deliveryType !== orderDetails.deliveryType;
+    if (customerId !== orderData.customer.id || addressesChanged || startsShipping) {
+      return {
+        ...nextDestination,
+        agency: atAgencyType ? orderDeliveryAgency.trim() || null : null,
+        ...(atAgencyType && shalomAgencyId ? { agencyId: shalomAgencyId } : {}),
+      };
+    }
+    return secondAddress || savedAddresses?.second ? agencyPatch : deliveryChanges;
+  };
+  const hasClientChanges = Object.keys(clientChanges).length > 0 || agencyChanged || addressesChanged;
+  const nextPickup = shipsOrder ? pickupContactPayload(pickupContact) : null;
+  const pickupChanged = JSON.stringify(nextPickup) !== JSON.stringify(pickupContactPayload(pickupContactForm(orderData?.pickupContact)));
 
   if (!auth) return null;
 
@@ -2606,7 +2871,7 @@ function RegistrarVentaContent() {
         <div className="mx-auto max-w-[1400px] p-6 space-y-6 lg:p-8">
           {/* Header */}
           <div className="flex items-center gap-4">
-            {isEditingShopifyCodOrder ? (
+            {isEditingCcCodOrder ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -2624,10 +2889,10 @@ function RegistrarVentaContent() {
                 </Button>
               </Link>
             )}
-            <HeaderConfig title={leadId ? "Confirmar compra del Lead" : isEditingShopifyCodOrder ? "Editar pedido" : orderData?.commercialStage === "LEAD" ? "Editar pedido del Lead" : "Registrar pedido"} description={leadId ? "Confirma la compra acordada con el cliente" : isEditingShopifyCodOrder ? "Actualiza los datos y continúa en la ficha del pedido" : "La venta requiere confirmación de compra del vendedor"} />
+            <HeaderConfig title={leadId ? "Confirmar compra del Lead" : isEditingCcCodOrder ? "Editar pedido" : orderData?.commercialStage === "LEAD" ? "Editar pedido del Lead" : "Registrar pedido"} description={leadId ? "Confirma la compra acordada con el cliente" : isEditingCcCodOrder ? "Actualiza los datos y continúa en la ficha del pedido" : "La venta requiere confirmación de compra del vendedor"} />
           </div>
 
-          {returnTo && !isEditingShopifyCodOrder && (
+          {returnTo && !isEditingCcCodOrder && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -2747,13 +3012,13 @@ function RegistrarVentaContent() {
               )}
             </div>
           )}
-          {isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" && (
+          {isEditingCcCodOrder && orderData?.commercialStage === "LEAD" && (
             <p role="status" className="rounded-xl border p-4 text-sm">
               Guarda los datos para continuar con la confirmación desde la ficha
               del pedido.
             </p>
           )}
-          {!isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" &&
+          {!isEditingCcCodOrder && orderData?.commercialStage === "LEAD" &&
             orderData.commercialLeadId && (
               <p role="status" className="rounded-xl border p-4 text-sm">
                 Este documento pertenece a un Lead. Guardar sus datos no
@@ -2780,37 +3045,40 @@ function RegistrarVentaContent() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    <SectionTitle icon={User} hint="Busca por teléfono o crea uno nuevo">
+                    <SectionTitle icon={User} hint="Busca por teléfono, nombre o DNI, o crea uno nuevo">
                       Cliente
                     </SectionTitle>
                   </CardTitle>
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  {/* Teléfono + buscar */}
+                  {/* Un solo campo: teléfono, nombre o DNI */}
                   <div className="space-y-1">
-                    <Label>Buscar cliente por teléfono</Label>
+                    <Label htmlFor="client-query">Número de teléfono, nombre o DNI</Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <PhoneInput
-                        compact
-                        className="min-w-0 flex-1"
-                        placeholder="Número de teléfono"
-                        value={clientForm.phoneNumber}
-                        inputClassName={cn(
+                      <Input
+                        id="client-query"
+                        className={cn(
+                          "min-w-0 flex-1",
                           isFound && "border-green-500 focus-visible:ring-green-500",
-                          (isNotFound || isSearchError) &&
-                            "border-amber-400 focus-visible:ring-amber-400",
+                          (isNotFound || isSearchError) && "border-amber-400 focus-visible:ring-amber-400",
                         )}
-                        onChange={(phoneNumber) => {
-                          setClientForm({ ...clientForm, phoneNumber });
+                        placeholder="Ej. 987654321, 45678912 o María Quispe"
+                        autoComplete="off"
+                        value={clientQuery}
+                        onChange={(e) => {
+                          setClientQuery(e.target.value);
+                          setClientMatches([]);
+                          setQueryHint("");
                           if (!isIdle) setSearchState("idle");
                         }}
                         onKeyDown={(e) => e.key === "Enter" && searchClient()}
                       />
                       <Button
                         className="w-full sm:w-auto"
+                        aria-label="Buscar cliente"
                         onClick={searchClient}
-                        disabled={!clientForm.phoneNumber || loadingClient}
+                        disabled={loadingClient}
                       >
                         {loadingClient ? (
                           <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -2819,32 +3087,41 @@ function RegistrarVentaContent() {
                         )}
                       </Button>
 
-                      {(isFound || isNotFound || isSearchError) && (
-                        <Button variant="ghost" size="icon" onClick={clearClient}>
+                      {(isFound || isNotFound || isSearchError || clientMatches.length > 0) && (
+                        <Button variant="ghost" size="icon" aria-label="Limpiar cliente" onClick={clearClient}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      Celular de 9 dígitos, DNI de 8 o nombre. Si el celular es de otro país, escríbelo con + y el código.
+                    </p>
 
-                    <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-                      <Input
-                        className="min-w-0 flex-1"
-                        placeholder="Nombre o DNI del cliente"
-                        aria-label="Buscar cliente por nombre o DNI"
-                        value={nameSearch}
-                        onChange={(e) => setNameSearch(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && searchByNameOrDocument()}
-                      />
-                      <Button
-                        variant="outline"
-                        className="w-full sm:w-auto"
-                        onClick={searchByNameOrDocument}
-                        disabled={!nameSearch.trim() || loadingClient}
-                      >
-                        Buscar por nombre o DNI
-                      </Button>
-                    </div>
-
+                    {!loadingClient && queryHint && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {queryHint}
+                      </p>
+                    )}
+                    {!loadingClient && clientMatches.length > 0 && (
+                      <ul aria-label="Clientes encontrados" className="divide-y rounded-md border text-sm">
+                        {clientMatches.map((match) => (
+                          <li key={match.id}>
+                            <button
+                              type="button"
+                              className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted"
+                              onClick={() => selectClient(match)}
+                            >
+                              <span className="font-medium">{match.fullName}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {[match.documentNumber ? `${match.documentType ?? "Doc."} ${match.documentNumber}` : "", match.phoneNumber]
+                                  .filter(Boolean)
+                                  .join(" · ") || "Sin documento ni teléfono"}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {loadingClient && (
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
@@ -2855,6 +3132,7 @@ function RegistrarVentaContent() {
                       <p className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400">
                         <Check className="h-3.5 w-3.5" />
                         Cliente encontrado: <b>{clientFound?.fullName}</b>
+                        {saldoDisponible > 0 && <span>· Saldo a favor: {moneyPrefix} {saldoDisponible.toFixed(2)}</span>}
                       </p>
                     )}
                     {!loadingClient && isNotFound && (
@@ -2997,12 +3275,15 @@ function RegistrarVentaContent() {
                         <Input
                           disabled={!formEnabled || !clientForm.documentType}
                           placeholder="Número"
+                          inputMode={
+                            clientForm.documentType === "DNI" || clientForm.documentType === "RUC" ? "numeric" : undefined
+                          }
                           value={clientForm.documentNumber}
                           className={clientErrors.documentNumber ? "border-destructive" : ""}
                           onChange={(e) => {
                             setClientForm({
                               ...clientForm,
-                              documentNumber: e.target.value,
+                              documentNumber: cleanDocumentNumber(clientForm.documentType, e.target.value),
                             });
                             if (clientErrors.documentNumber) {
                               setClientErrors({
@@ -3156,6 +3437,17 @@ function RegistrarVentaContent() {
                         )}
                       </div>
                     </div>
+
+                    {shipsOrder && (
+                      <SecondAddressField
+                        value={secondAddress}
+                        onChange={setSecondAddress}
+                        secondChosen={secondChosen}
+                        onChosenChange={setSecondChosen}
+                        disabled={!formEnabled || isSubmitting}
+                        agency={atAgencyType}
+                      />
+                    )}
 
                     {/* Zona calculada (FEAT-39 T6, 6.6): sale del departamento y la provincia, sin botón manual */}
                     <div className="space-y-2">
@@ -3344,7 +3636,7 @@ function RegistrarVentaContent() {
                       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
                         <span>⚠️</span>
                         <span>
-                          {orderData?.deliverySnapshot
+                          {ownsAddress
                             ? "La entrega se guardará solo en este pedido al confirmar los cambios."
                             : "Los datos del cliente se actualizarán automáticamente al confirmar la venta."}
                         </span>
@@ -3458,7 +3750,7 @@ function RegistrarVentaContent() {
                       activePacksForProduct={packsEngine.activePacksForProduct}
                       frequencies={productFrequencies}
                       onLoadMore={handleLoadMore}
-                      hasMore={productsMeta ? products.length < productsMeta.total : false}
+                      hasMore={productsMeta ? productsPage < productsMeta.totalPages : false}
                     />
                   </div>
                 </CardContent>
@@ -3560,6 +3852,7 @@ function RegistrarVentaContent() {
                     <p>{trackingLookupError || "Verificando el seguimiento de los productos…"}</p>
                     {trackingLookupError && <Button type="button" variant="outline" onClick={() => setTrackingLookupRetry((value) => value + 1)}>Reintentar verificación</Button>}
                   </div>}
+                  {linesLockReason && <p className="mt-3 text-sm text-muted-foreground">{linesLockReason}</p>}
                   {unitSelectionLocked && cart.some((line) => isTracked(line.trackingMode)) && <p className="mt-3 text-sm text-muted-foreground">La selección de unidades ya no se puede cambiar en este estado. Los códigos se conservan para consulta.</p>}
                   <SaleUnitSelection companyId={companyId ?? ""} inventoryId={selectedInventory ?? ""} orderId={orderId ?? undefined} cart={cart} disabled={isSubmitting || Boolean(pendingTrackedSale) || unitSelectionLocked} onChange={(lineId, units: InventoryUnit[]) => setCart((lines) => lines.map((line) => line.id === lineId ? { ...line, unitIds: units.map((unit) => unit.id), units } : line))} />
                 </CardContent>
@@ -3592,7 +3885,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   {orderData?.id && <OrderPaymentMethodPanel orderId={orderData.id} />}
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Método de pago */}
                   <div className="space-y-1">
                     <Label>
@@ -3625,7 +3918,7 @@ function RegistrarVentaContent() {
 
                   </div>
 
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
                   <div className="space-y-1">
                     <Label>Adelanto de Pago</Label>
@@ -3658,9 +3951,49 @@ function RegistrarVentaContent() {
                     )}
                   </div>
 
+                  {saldoDisponible > 0 && (
+                    <label className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm" data-testid="sale-saldo-favor">
+                      <input type="checkbox" className="mt-0.5" checked={usarSaldo} disabled={isSubmitting} onChange={(e) => setUsarSaldo(e.target.checked)} />
+                      <span>
+                        <b>Usar su saldo a favor: {moneyPrefix} {saldoDisponible.toFixed(2)}</b>
+                        {saldoAplicado > 0 && saldoAplicado < saldoDisponible && (
+                          <span className="block text-muted-foreground">Se usan {moneyPrefix} {saldoAplicado.toFixed(2)}. Le quedan {moneyPrefix} {(saldoDisponible - saldoAplicado).toFixed(2)}.</span>
+                        )}
+                      </span>
+                    </label>
+                  )}
+
+                  {PAYMENT_METHODS_WITH_PROOF.includes(paymentMethod) && advancePayment > 0 && (
+                    <div className="space-y-1">
+                      <Label htmlFor="sale-payment-operation">
+                        Nº de operación{paymentNeedsProof ? <span className="text-destructive"> *</span> : null}
+                      </Label>
+                      <Input
+                        id="sale-payment-operation"
+                        data-testid="sale-payment-operation"
+                        value={paymentOperationNo}
+                        disabled={isSubmitting}
+                        onChange={(e) => setPaymentOperationNo(e.target.value)}
+                      />
+                      {operationCheck.state === "duplicate" && (
+                        <p className="text-xs text-destructive" data-testid="sale-operation-duplicate">{operationCheck.message}</p>
+                      )}
+                      {operationCheck.state === "warning" && (
+                        <p className="text-xs text-amber-700" data-testid="sale-operation-warning">{operationCheck.message}</p>
+                      )}
+                      {paymentNeedsProof && !nroOperacionValido(paymentOperationNo) && (
+                        <p className="text-xs text-destructive" data-testid="sale-operation-missing">
+                          Falta el Nº de operación. Es obligatorio si no es efectivo.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {/* Comprobante de pago */}
                   <div className="space-y-1">
-                    <Label htmlFor="sale-payment-proof">Comprobante de pago (opcional)</Label>
+                    <Label htmlFor="sale-payment-proof">
+                      Comprobante de pago{paymentProofRequired ? <span className="text-destructive"> *</span> : " (opcional)"}
+                    </Label>
                     {(orderData?.payments ?? [])
                       .filter((payment) => payment.paymentProofUrl)
                       .map((payment) => (
@@ -3671,7 +4004,7 @@ function RegistrarVentaContent() {
                           rel="noopener noreferrer"
                           className="block text-sm text-primary underline"
                         >
-                          Ver comprobante guardado · Método registrado en recaudo: {payment.paymentMethod} · {moneyPrefix} {Number(payment.amount).toFixed(2)}
+                          Ver comprobante guardado · Método registrado en recaudo: {orderMethodLabel(payment.paymentMethod)} · {moneyPrefix} {Number(payment.amount).toFixed(2)}
                           {payment.status === "PAID" ? " (aprobado)" : payment.status === "LOST" ? " (rechazado)" : " (pendiente)"}
                         </a>
                       ))}
@@ -3689,7 +4022,7 @@ function RegistrarVentaContent() {
                           <SelectContent>
                             {activeProofPayments.map((payment) => (
                               <SelectItem key={payment.id} value={payment.id}>
-                                {payment.paymentMethod} · {moneyPrefix} {Number(payment.amount).toFixed(2)} · {payment.status === "PAID" ? "Aprobado" : "Pendiente"}
+                                {orderMethodLabel(payment.paymentMethod)} · {moneyPrefix} {Number(payment.amount).toFixed(2)} · {payment.status === "PAID" ? "Aprobado" : "Pendiente"}
                               </SelectItem>
                             ))}
                             {pendingProofPayments.length === 0 && advancePayment > 0 && (
@@ -3699,89 +4032,23 @@ function RegistrarVentaContent() {
                         </Select>
                       </div>
                     )}
-                    <div
-                      className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
-                  ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
-                      onClick={() => paymentProofInputRef.current?.click()}
-                    >
-                      <input
-                        id="sale-payment-proof"
-                        ref={paymentProofInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-
-                          const allowedTypes = [
-                            "image/jpeg",
-                            "image/png",
-                            "image/webp",
-                            "application/pdf",
-                          ];
-                          if (!allowedTypes.includes(file.type)) {
-                            toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
-                            return;
-                          }
-
-                          if (file.size > 5 * 1024 * 1024) {
-                            toast.error("El archivo es muy grande. Máximo 5MB.");
-                            return;
-                          }
-
-                          setPaymentProofFile(file);
-
-                          if (file.type.startsWith("image/")) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setPaymentProofPreview(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
-                          } else {
-                            setPaymentProofPreview(null);
-                          }
-                        }}
-                        className="hidden"
-                      />
-
-                      {!paymentProofFile ? (
-                        <div className="space-y-1">
-                          <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
-                          <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {paymentProofPreview ? (
-                            <Image
-                              src={paymentProofPreview}
-                              alt="Preview"
-                              width={200}
-                              height={100}
-                              className="max-h-24 mx-auto rounded-md object-contain"
-                            />
-                          ) : (
-                            <p className="text-sm text-primary font-medium">PDF seleccionado</p>
-                          )}
-                          <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="mt-2"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPaymentProofFile(null);
-                              setPaymentProofPreview(null);
-                              if (paymentProofInputRef.current) {
-                                paymentProofInputRef.current.value = "";
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Quitar
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                    <ProofDropzone
+                      variant="full"
+                      testId="sale-proof-zone"
+                      inputId="sale-payment-proof"
+                      inputLabel="Comprobante de pago"
+                      file={paymentProofFile}
+                      onFile={setPaymentProofFile}
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      validate={validateSaleProofFile}
+                      disabled={isSubmitting}
+                      globalPaste
+                    />
+                        {paymentProofRequired && !paymentProofFile && !pendingProofUpload && (
+                          <p className="text-xs text-destructive" data-testid="sale-proof-missing">
+                            Falta la captura del pago. Es obligatoria si no es efectivo.
+                          </p>
+                        )}
                   </div>
 
                   </div>
@@ -4023,6 +4290,24 @@ function RegistrarVentaContent() {
                           Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[orderDetails.deliveryType]}</span>
                         </p>
                       ) : null}
+                      {agencyAsAddress && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                          <span>La dirección parece una agencia de Shalom. Si el cliente la recoge ahí, elige la agencia de la lista.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                              handleDeliveryTypeChoice(DeliveryType.PUNTO_EXTERNO);
+                              if (chosenIsOther) setOrderDeliveryAgency(chosenAddress.slice(0, 150));
+                            }}
+                          >
+                            Pasar a «Recojo en agencia»
+                          </Button>
+                        </div>
+                      )}
                       {legacyAgencyNote && orderDetails.deliveryType === DeliveryType.DOMICILIO && (
                         <p className="text-xs text-muted-foreground">Pedido anterior a la entrega por agencia: se mantiene a domicilio.</p>
                       )}
@@ -4045,20 +4330,47 @@ function RegistrarVentaContent() {
                             setShalomAgencyApiName("");
                           }}
                         />
+                        {/* «Otros» con Shalom escrito a mano: se ofrece la lista para que la guía salga con su agencia. */}
+                        {/shalom/i.test(orderDeliveryAgency) && !shalomCatalogDown && (
+                          <div className="space-y-1 pt-2">
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              ¿Va por Shalom? Elige la agencia de la lista: así la guía ya sale con ella. Si Shalom no aparece en
+                              «Método de envío», habilítalo en Envíos por canal para esta tienda.
+                            </p>
+                            <ShalomAgencyField
+                              label="Agencia de Shalom (destino)"
+                              selectedAgency={shalomAgencyApiName}
+                              onSelect={handleShalomAgencySelect}
+                              onClear={() => {
+                                setShalomAgencyApiName("");
+                                setShalomAgencyId("");
+                                setOrderDeliveryAgency("SHALOM");
+                              }}
+                              onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                              location={{
+                                department: destination.department,
+                                province: destination.province,
+                                district: destination.district,
+                              }}
+                              disabled={isSubmitting}
+                              required={false}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (
                       <div className="md:col-span-2 space-y-1">
                         {shalomCatalogDown ? (
                           <>
-                            <Label htmlFor="order-shalom-agency-text">Agencia de Shalom (destino) *</Label>
+                            <Label htmlFor="order-shalom-agency-text">{shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}</Label>
                             <Input
                               id="order-shalom-agency-text"
                               value={orderDeliveryAgency.replace(/^Shalom — /, "")}
                               maxLength={140}
                               disabled={isSubmitting}
                               placeholder="Ej.: Trujillo Av. España"
-                              aria-invalid={!hasDeliveryAgency}
+                              aria-invalid={!shalomAgencyOptional && !hasDeliveryAgency}
                               onChange={(event) => {
                                 const text = event.target.value;
                                 setOrderDeliveryAgency(text.trim() ? `Shalom — ${text}`.slice(0, 150) : "");
@@ -4072,7 +4384,7 @@ function RegistrarVentaContent() {
                           </>
                         ) : (
                           <ShalomAgencyField
-                            label="Agencia de Shalom (destino) *"
+                            label={shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}
                             selectedAgency={shalomAgencyApiName}
                             onSelect={handleShalomAgencySelect}
                             onClear={() => {
@@ -4082,12 +4394,12 @@ function RegistrarVentaContent() {
                             }}
                             onCatalogUnavailable={() => setShalomCatalogDown(true)}
                             location={{
-                              department: clientForm.department,
-                              province: clientForm.province,
-                              district: clientForm.district,
+                              department: destination.department,
+                              province: destination.province,
+                              district: destination.district,
                             }}
                             disabled={isSubmitting}
-                            required={!hasDeliveryAgency}
+                            required={!shalomAgencyOptional && !hasDeliveryAgency}
                           />
                         )}
                         {hasDeliveryAgency && (
@@ -4095,6 +4407,17 @@ function RegistrarVentaContent() {
                             Agencia elegida: <span className="font-medium text-foreground">{orderDeliveryAgency}</span>
                           </p>
                         )}
+                        {shalomAgencyPending && (
+                          <p className="text-sm text-muted-foreground" data-testid="shalom-agencia-por-confirmar">
+                            Agencia: <span className="font-medium text-foreground">Por confirmar</span>. Puedes registrar la venta sin agencia y elegirla
+                            después; sin agencia no se podrá generar ni enviar la guía de Shalom.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {shipsOrder && (
+                      <div className="md:col-span-2">
+                        <PickupContactField value={pickupContact} onChange={setPickupContact} disabled={isSubmitting} agency={atAgencyType} />
                       </div>
                     )}
 
@@ -4118,9 +4441,31 @@ function RegistrarVentaContent() {
                           idleHint={shippingIdleHint}
                           onAmountChange={handleShippingText}
                           onBackToQuote={backToCalculatedShipping}
+                          sinMonto={envioSinMonto}
+                          pagador={
+                            envioPropio ? (
+                              <div className="space-y-2">
+                                <p className="text-sm font-semibold">¿Quién paga el envío?</p>
+                                <EnvioOpciones value={envioModo} disabled={isSubmitting} aceptaCliente={courierAceptaCliente} onChange={elegirEnvio} />
+                                <p className={`text-xs ${envioModo ? "text-muted-foreground" : "text-destructive"}`}>
+                                  {!envioModo
+                                    ? "No hay una regla que lo defina. Elige quién paga el envío."
+                                    : envioElegido && envioRegla
+                                      ? "Elegido a mano. "
+                                      : null}
+                                  {envioElegido && envioRegla && (
+                                    <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={backToCalculatedShipping}>
+                                      {orderId && !shippingRecalc ? "Volver a lo guardado" : "Volver a la regla"}
+                                    </button>
+                                  )}
+                                </p>
+                              </div>
+                            ) : undefined
+                          }
                           onRecalculate={() => {
                             setShippingManual(false);
                             setShippingRecalc(true);
+                            setEnvioElegido(null);
                           }}
                         />
                       </div>
@@ -4243,7 +4588,9 @@ function RegistrarVentaContent() {
                   )}
                   <div className="flex justify-between py-0.5 text-muted-foreground">
                     <span>Envío cobrado al cliente</span>
-                    <span className="text-foreground">{moneyPrefix} {shippingTotal.toFixed(2)}</span>
+                    <span className="text-foreground">
+                      {envioPropio && envioModo === "cliente" && envioEnAgencia ? "Lo paga al recibir" : `${moneyPrefix} ${shippingTotal.toFixed(2)}`}
+                    </span>
                   </div>
                   {montoYaAprobado > 0 && (
                     <div className="flex justify-between py-0.5 text-emerald-600 dark:text-emerald-400">
@@ -4255,6 +4602,13 @@ function RegistrarVentaContent() {
                     <div className="flex justify-between py-0.5 text-muted-foreground">
                       <span>Adelanto de pago</span>
                       <span className="text-foreground">{moneyPrefix} {advancePayment.toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  {saldoAplicado > 0 && (
+                    <div className="flex justify-between py-0.5 text-emerald-600 dark:text-emerald-400">
+                      <span>Saldo a favor</span>
+                      <span>{moneyPrefix} {saldoAplicado.toFixed(2)}</span>
                     </div>
                   )}
 
@@ -4273,6 +4627,13 @@ function RegistrarVentaContent() {
                       {moneyPrefix} {pendingPayment.toFixed(2)}
                     </span>
                   </div>
+                  {envioPropio && envioModo === "cliente" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {envioEnAgencia
+                        ? `El cliente verá: «El envío se lo pagas a ${agenciaDe(orderDetails.enviaPor ?? null, true)} al recoger».`
+                        : `El cliente verá: «El envío, ${moneyPrefix} ${shippingTotal.toFixed(2)}, se lo pagas a quien te entrega».`}
+                    </p>
+                  )}
 
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-3">
                     <div
@@ -4327,7 +4688,7 @@ function RegistrarVentaContent() {
                     ) : pendingProofUpload ? (
                       "Reintentar comprobante"
                     ) : orderId ? (
-                      isEditingShopifyCodOrder ? "Guardar datos del pedido" : "Actualizar venta"
+                      isEditingCcCodOrder ? "Guardar datos del pedido" : "Actualizar venta"
                     ) : (
                       leadId ? "Confirmar compra" : "Registrar pedido"
                     )}
@@ -4339,7 +4700,7 @@ function RegistrarVentaContent() {
         </div>
         </fieldset>
       </main>
-      {isEditingShopifyCodOrder && orderId && customerServiceOpen && (
+      {isEditingCcCodOrder && orderId && customerServiceOpen && (
         <CustomerServiceModal
           open={customerServiceOpen}
           orderId={orderId}

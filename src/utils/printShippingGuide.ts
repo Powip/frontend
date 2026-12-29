@@ -1,9 +1,10 @@
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { generateBarcode } from "./printOrderLabel";
+import { generateBarcode } from "./printCodes";
 import { GUIDE_STATUS_LABEL, ZONE_LABELS } from "@/constants/operationsDomain";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
+import { TIPO_CAMBIO } from "@/components/guides-v23/cambios";
 import { guideOrderBalance } from "./guideOrderBalance";
 
 import {
@@ -18,6 +19,12 @@ function renderMapsUrl(value?: string | null): string {
   if (!url) return "";
   const safe = escapePrintHtml(url);
   return `<span class="maps">Google Maps: <a href="${safe}">${safe}</a></span>`;
+}
+
+/** FEAT-44: qué es el pedido vinculado, para que quien reparte no lo confunda con una venta. */
+function vinculadoImpreso(cambios: OrderDetail["cambios"]): string {
+  const c = cambios?.find((x) => x.esVinculado);
+  return c ? `<br/><b>${escapePrintHtml(TIPO_CAMBIO[c.tipo].nombre.toUpperCase())}</b> de ${escapePrintHtml(c.origen)}` : "";
 }
 
 export interface PrintGuideCompany {
@@ -102,6 +109,7 @@ export function printShippingGuide(
       <td class="idx">${index + 1}</td>
       <td class="ord">
         <b>${escapePrintHtml(r.order.orderNumber)}</b>
+        ${vinculadoImpreso(r.order.cambios)}
         ${r.barcode ? `<span class="bc"><img src="${escapePrintHtml(r.barcode)}" alt="Código de barras"></span>` : ""}
       </td>
       <td class="who">

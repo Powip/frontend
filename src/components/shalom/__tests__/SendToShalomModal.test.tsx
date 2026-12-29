@@ -34,7 +34,7 @@
  */
 
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // ── Mocks de infraestructura ──────────────────────────────────────────────────
@@ -66,6 +66,14 @@ jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
+// FEAT-40 F5: el modal de etiquetas, la única forma de imprimir las etiquetas de despacho.
+let mockLabelsDialog: React.ReactNode = null;
+const mockOpenLabels = jest.fn();
+const mockCloseLabels = jest.fn();
+jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+}));
+
 jest.mock('@/services/userService', () => ({
   getUserProfile: jest.fn(),
 }));
@@ -92,10 +100,6 @@ jest.mock('@/lib/axiosAuth', () => ({
     get: (...args: unknown[]) => mockAuthGet(...args),
     post: (...args: unknown[]) => mockAuthPost(...args),
   },
-}));
-jest.mock('@/utils/printOrderLabel', () => ({
-  printOrderLabelsBatch: jest.fn().mockResolvedValue(undefined),
-  generateBarcode: jest.fn().mockReturnValue(''),
 }));
 jest.mock('@/utils/printShippingGuide', () => ({
   printShippingGuide: jest.fn().mockResolvedValue(undefined),
@@ -205,6 +209,7 @@ jest.mock('@/components/ui/dialog', () => {
 
 // Mock mínimo de lucide-react para no compilar SVGs en tests
 jest.mock('lucide-react', () => ({
+  CheckIcon: () => null,
   Loader2: () => null,
   Truck: () => null,
   AlertCircle: () => null,
@@ -222,8 +227,10 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { getUserProfile } from '@/services/userService';
 import SendToShalomModal, { generateDistinctSecurityCodes, isValidSecurityCode } from '../SendToShalomModal';
-import { printOrderLabelsBatch } from '@/utils/printOrderLabel';
 import { printShippingGuide } from '@/utils/printShippingGuide';
+import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
+
+const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
 // ── Casts ─────────────────────────────────────────────────────────────────────
 
@@ -318,7 +325,7 @@ const MOCK_AGENCY = {
  * NOTA: solo soporta un único pedido con destino (un solo <select> de
  * destino) — suficiente para el único MOCK_ORDER que usa este archivo.
  */
-async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
+async function fillValidForm(user: ReturnType<typeof userEvent.setup>, puedeEnviar = true) {
   // Esperar a que las opciones 'LIMA' aparezcan en al menos un <select> (origen)
   await waitFor(() => {
     const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
@@ -367,7 +374,7 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   // Esperar a que el botón se habilite (allDestinationsSet = true)
   const sendBtn = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
   await waitFor(() => {
-    expect(sendBtn).not.toBeDisabled();
+    if (puedeEnviar) expect(sendBtn).not.toBeDisabled();
   });
 
   return { originSelect, destSelect };
@@ -378,7 +385,7 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
  * archivo) y completa el formulario con `fillValidForm`. Ver ese helper para
  * el detalle del flujo.
  */
-async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
+async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}, puedeEnviar = true) {
   (axios.get as jest.Mock).mockResolvedValue({
     data: { success: true, data: [MOCK_AGENCY] },
   });
@@ -386,7 +393,7 @@ async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
   const user = userEvent.setup();
   await renderModal(propOverrides);
 
-  const { originSelect, destSelect } = await fillValidForm(user);
+  const { originSelect, destSelect } = await fillValidForm(user, puedeEnviar);
 
   return { user, originSelect, destSelect };
 }
@@ -444,6 +451,7 @@ function GuideModalTestWrapper({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLabelsDialog = null;
   mockUseAuth.mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
   mockGetUserProfile.mockResolvedValue({
     id: 'user-1',
@@ -468,7 +476,9 @@ beforeEach(() => {
   });
 });
 
-describe('SendToShalomModal — private serialized labels', () => {
+afterEach(() => jest.restoreAllMocks());
+
+describe('SendToShalomModal — private serialized guide', () => {
   const guide = {
     id: 'guide-1', guideNumber: 'G-1', storeId: 'store-1',
     orderIds: [MOCK_ORDER.id], status: 'CREADA' as const, courierName: 'Shalom',
@@ -494,89 +504,6 @@ describe('SendToShalomModal — private serialized labels', () => {
     mockToast.success.mockClear();
     return { user, view, order };
   }
-
-  it.each(['CONFIRMED', 'UNKNOWN', 'PENDING_SELECTION'])('fetches %s labels only from the authenticated receipt route', async (state) => {
-    const { user } = await successfulModal(state);
-    const receipt = { orderId: MOCK_ORDER.id, companyId: 'company-1', stockVersion: 2 };
-    (axios.get as jest.Mock).mockResolvedValue({ data: receipt });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
-    expect(axios.get).toHaveBeenCalledWith(`http://ventas/order-header/manual/${MOCK_ORDER.id}/receipt`, {
-      headers: { Authorization: 'Bearer fake-token' }, signal: expect.any(AbortSignal),
-    });
-    expect(printOrderLabelsBatch).toHaveBeenCalledWith(
-      [expect.objectContaining({ receipt })], MOCK_AUTH.auth.company, expect.any(Function), expect.any(AbortSignal),
-    );
-  });
-
-  it('preserves the NONE receipt route', async () => {
-    const { user } = await successfulModal('NONE');
-    (axios.get as jest.Mock).mockResolvedValue({ data: { orderId: MOCK_ORDER.id } });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
-    expect(axios.get).toHaveBeenCalledWith(`http://ventas/order-header/${MOCK_ORDER.id}/receipt`, expect.any(Object));
-  });
-
-  it('does not fall back to a public receipt after authenticated rejection', async () => {
-    const { user } = await successfulModal();
-    (axios.get as jest.Mock).mockRejectedValue({ response: { status: 401 } });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/No se pudieron cargar/)));
-    expect(axios.get).toHaveBeenCalledTimes(1);
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { orderId: 'another-order', stockVersion: 2 },
-    { orderId: MOCK_ORDER.id, companyId: 'another-company', stockVersion: 2 },
-    { orderId: MOCK_ORDER.id, stockVersion: 1 },
-  ])('does not print a receipt with mismatched identity or older version %p', async (receipt) => {
-    const { user } = await successfulModal();
-    (axios.get as jest.Mock).mockResolvedValue({ data: receipt });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
-
-  it.each(['company', 'user', 'token', 'version', 'close'])('ignores a late receipt after the %s changes', async (change) => {
-    const { user, view, order } = await successfulModal();
-    let resolveReceipt!: (result: unknown) => void;
-    (axios.get as jest.Mock).mockImplementation(() => new Promise(resolve => { resolveReceipt = resolve; }));
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(1));
-    if (['company', 'user', 'token'].includes(change)) {
-      mockUseAuth.mockReturnValue({ auth: {
-        ...MOCK_AUTH.auth,
-        ...(change === 'company' ? { company: { ...MOCK_AUTH.auth.company, id: 'company-2' } } : {}),
-        ...(change === 'user' ? { user: { id: 'user-2' } } : {}),
-        ...(change === 'token' ? { accessToken: 'new-token' } : {}),
-      } } as unknown as ReturnType<typeof useAuth>);
-    }
-    view.rerender(<SendToShalomModal {...BASE_PROPS} open={change !== 'close'}
-      orders={[change === 'version' ? { ...order, stockVersion: 3 } : order]} />);
-    await act(async () => resolveReceipt({ data: { orderId: MOCK_ORDER.id, stockVersion: 2 } }));
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-    expect(mockToast.success).not.toHaveBeenCalled();
-  });
-
-  it('refuses to print an old NONE batch after the open modal changes user', async () => {
-    const { user, view, order } = await successfulModal('NONE');
-    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, user: { id: 'user-2' } } } as unknown as ReturnType<typeof useAuth>);
-    view.rerender(<SendToShalomModal {...BASE_PROPS} orders={[order]} />);
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    expect(axios.get).not.toHaveBeenCalled();
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-    expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/sesión o empresa cambió/));
-  });
-
-  it('does not request private receipts without a current token', async () => {
-    const { user, view, order } = await successfulModal();
-    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, accessToken: null } } as unknown as ReturnType<typeof useAuth>);
-    view.rerender(<SendToShalomModal {...BASE_PROPS} orders={[order]} />);
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    expect(axios.get).not.toHaveBeenCalled();
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
 
   const guideReceipt = () => ({
     orderId: MOCK_ORDER.id, companyId: 'company-1', status: 'EN_ENVIO',
@@ -1480,7 +1407,6 @@ describe('SendToShalomModal: etiqueta oficial de envío', () => {
     expect(JSON.parse(screen.getByTestId('shalom-label-orders').textContent!)).toEqual([
       expect.objectContaining({ id: MOCK_ORDER.id, courier: 'Shalom', externalTrackingNumber: '101818469', shippingCode: 'WJPH' }),
     ]);
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
     expect(printShippingGuide).not.toHaveBeenCalled();
   });
 
@@ -1661,6 +1587,31 @@ describe('precarga de la agencia guardada en el pedido', () => {
     });
     expect(selectsWithValue('SURCO')).toHaveLength(0);
     expect(agencySearchTerms().filter((term) => term === 'Agencia Fantasma')).toHaveLength(1);
+  });
+
+  it('si por el nombre no aparece, vuelve a las agencias del distrito', async () => {
+    (axios.get as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve({ data: { success: true, data: /Fantasma$/.test(String(url)) ? [] : [MOCK_AGENCY, MOCK_AGENCY_SURCO] } }),
+    );
+
+    await renderModal({ orders: [withSavedAgency('Shalom — Agencia Fantasma')] });
+
+    await waitFor(() => expect(agencySearchTerms()).toContain('Agencia Fantasma'));
+    await waitFor(() => expect(screen.getAllByPlaceholderText('Buscar distrito / provincia').some((i) => (i as HTMLInputElement).value === MOCK_ORDER.customer.district)).toBe(true));
+  });
+
+  it('con «SHALOM» a secas no busca esa palabra y sugiere la agencia escrita en la dirección', async () => {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
+    const user = userEvent.setup();
+
+    await renderModal({
+      orders: [withSavedAgency('SHALOM', undefined, { customer: { ...MOCK_ORDER.customer, address: 'SURCO SHALOM' } })],
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Usar Agencia Surco en ORD-001' }));
+    expect(selectsWithValue('SURCO')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Usar / })).not.toBeInTheDocument();
+    expect(agencySearchTerms()).not.toContain('SHALOM');
   });
 
   it('un pedido a domicilio (sin agencia guardada) no preselecciona nada', async () => {
@@ -2326,6 +2277,25 @@ describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
     await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(1));
   });
 
+  it.each([
+    ['PAQUETE XS', 15, 20, 12],
+    ['PAQUETE M', 24, 30, 20],
+    ['PAQUETE L', 30, 42, 23],
+  ])('el tamaño elegido (%s) viaja en el envío con sus medidas', async (content, height, width, length) => {
+    getCourierCard.mockResolvedValue(shalomCard({}));
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const user = userEvent.setup();
+    await renderWithCard();
+    await fillValidForm(user);
+    await user.selectOptions(packageSelect(), content);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+    await waitFor(() => {
+      const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect(sendCall?.[1].packageDetails[MOCK_ORDER.id]).toMatchObject({ content, height, width, length });
+    });
+  });
+
   it('la declaración de la ficha viaja en el envío', async () => {
     getCourierCard.mockResolvedValue(shalomCard({ declaracionTipo: 'Ropa (Uso personal)' }));
     mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
@@ -2387,5 +2357,394 @@ describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» ant
     expect(sendPayloads()).toHaveLength(0);
     // El padre se recarga al cerrar, no mientras el formulario sigue abierto.
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('SendToShalomModal — FEAT-43 casilla por pedido', () => {
+  const OTHER = { ...MOCK_ORDER, id: 'order-otro', orderNumber: 'ORD-002' };
+  const props = { orders: [MOCK_ORDER, OTHER], guide: { id: 'guide-1', guideNumber: 'GE-1', orderIds: ['order-abc', 'order-otro'] } } as never;
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it('sin la versión 2.3 no hay casillas ni aviso, y «Ya lo registré» solo sale en los fallidos', async () => {
+    await renderModal(props);
+    expect(screen.queryByRole('checkbox', { name: /Registrar ahora/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('shalom-guide-notice')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ya lo registré en Shalom' })).not.toBeInTheDocument();
+  });
+
+  it('un pedido desmarcado queda pendiente y no se manda', async () => {
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const { user } = await setupValidForm({ ...(props as object), orders: [MOCK_ORDER], guiasV23: { withGuide: 12, pending: 4 } } as never);
+    const box = screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-001' });
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(screen.getByText('No se registra ahora. Sigue pendiente en la guía.')).toBeInTheDocument();
+    expect(screen.getByText('Marca al menos un pedido para continuar.')).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+    expect(send).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-001' }));
+    expect(send).toBeEnabled();
+    await user.click(send);
+    await waitFor(() =>
+      expect(mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'))).toHaveLength(1),
+    );
+  });
+
+  it('solo valida y envía los marcados', async () => {
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    // El segundo pedido no tiene agencia elegida: marcado frenaría el envío; desmarcado, no.
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+    const user = userEvent.setup();
+    await renderModal({ ...(props as object), guiasV23: { withGuide: 0, pending: 2 } } as never);
+    await user.click(screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-002' }));
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => {
+      const call = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect((call?.[1] as { onlyOrderIds?: string[] }).onlyOrderIds).toEqual(['order-abc']);
+    });
+  });
+
+  it('el aviso dice la guía, cuántos se registran y cuántos no aparecen; «Ya lo registré» sale en todos', async () => {
+    await renderModal({ ...(props as object), guiasV23: { withGuide: 12, pending: 4 } } as never);
+    const notice = screen.getByTestId('shalom-guide-notice');
+    expect(notice).toHaveTextContent('GE-1: 2 pedidos por registrar.');
+    expect(notice).toHaveTextContent('12 ya tienen guía vigente y no aparecen aquí. Otros 2 siguen pendientes en la guía.');
+    expect(screen.getAllByRole('button', { name: 'Ya lo registré en Shalom' })).toHaveLength(2);
+  });
+});
+
+describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
+  const ORDER = { ...MOCK_ORDER, totals: { shippingTotal: 0, pendingAmount: 90, grandTotal: 90, fletePaga: 'negocio' } };
+  const pagadorCalls = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('envio-pagador'));
+  const registros = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'));
+  const responder = (pagador: object) =>
+    mockAxiosPost.mockImplementation(async (url) => ({
+      data: String(url).includes('envio-pagador')
+        ? pagador
+        : { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
+    }));
+  const abrir = (order: object = ORDER, extra: object = {}) =>
+    // Con «Cliente» el botón de enviar queda bloqueado aunque el formulario esté completo.
+    setupValidForm({ orders: [order], conPagador: true, guiasV23: { withGuide: 0, pending: 1 }, ...extra } as never, order !== CON_CLIENTE);
+  const enviar = () => screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+  const elegir = (name: string) =>
+    within(screen.getByText('Marcar todos').closest('div')!).getAllByRole('button', { name })[0];
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it('sin la versión 2.3 no aparece', async () => {
+    await renderModal({ orders: [ORDER] } as never);
+    expect(screen.queryByText('Marcar todos')).not.toBeInTheDocument();
+  });
+
+  it('sin cambios registra sin tocar la venta', async () => {
+    responder({ cambiados: [], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()).toHaveLength(0);
+  });
+
+  const CON_CLIENTE = { ...ORDER, totals: { ...ORDER.totals, fletePaga: 'cliente' } };
+  const NEGOCIO = { id: 'order-abc', fletePaga: 'negocio', envioCobrado: 0, saldo: 90 };
+
+  it('un cambio pide el motivo y se guarda antes de registrar', async () => {
+    responder({ cambiados: [NEGOCIO], omitidos: [] });
+    const { user } = await abrir(CON_CLIENTE);
+    await user.click(elegir('Negocio'));
+    expect(enviar()).toBeDisabled();
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    const [, body] = pagadorCalls()[0];
+    expect(body).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'negocio' }], motivo: 'Lo acordamos', courier: 'Shalom' });
+    expect(body).not.toHaveProperty('guiaNueva');
+    const urls = mockAxiosPost.mock.calls.map(([url]) => String(url));
+    expect(urls.findIndex((u) => u.includes('envio-pagador'))).toBeLessThan(urls.findIndex((u) => u.includes('send-to-shalom')));
+  });
+
+  it('si la venta no se pudo cambiar, no registra en Shalom y dice por qué', async () => {
+    responder({ cambiados: [], omitidos: [{ id: 'order-abc', motivo: 'El pedido está DESPACHADO.' }] });
+    const { user } = await abrir(CON_CLIENTE);
+    await user.click(elegir('Negocio'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    await user.click(enviar());
+    expect(await screen.findByText('ORD-001: El pedido está DESPACHADO.')).toBeInTheDocument();
+    expect(registros()).toHaveLength(0);
+  });
+
+  // FEAT-43 C1: Shalom no recibe por la API que el flete lo paga el cliente.
+  it('por la API no se puede elegir «Cliente» y dice por qué', async () => {
+    await abrir();
+    expect(elegir('Cliente')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cliente (1)' })).toBeDisabled();
+    expect(screen.getByText(/Shalom no recibe por aquí que el flete lo paga el cliente/)).toBeInTheDocument();
+    expect(enviar()).toBeEnabled();
+  });
+
+  it('un pedido que llega con «Cliente» no se registra hasta cambiarlo a Negocio', async () => {
+    const { user } = await abrir(CON_CLIENTE);
+    expect(enviar()).toBeDisabled();
+    expect(screen.getByText(/ORD-001 llega con el flete a cargo del cliente/)).toBeInTheDocument();
+    await user.click(elegir('Negocio'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    expect(enviar()).toBeEnabled();
+  });
+
+  it('en «Ya lo registré en Shalom» sí se puede elegir «Cliente», con lo que ya se cobró', async () => {
+    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 80 }], omitidos: [] });
+    const { user } = await abrir({ ...ORDER, totals: { ...ORDER.totals, shippingTotal: 10 } });
+    await user.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    await user.selectOptions(screen.getByLabelText('¿Quién paga el flete?'), 'cliente');
+    expect(screen.getByRole('button', { name: 'Devolver' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Restar del saldo' }));
+    await user.type(screen.getByLabelText('Número de guía'), '12345678');
+    await user.type(screen.getByLabelText('Código'), 'AB12');
+    const oficina = screen.getByLabelText('Oficina de destino');
+    await user.clear(oficina);
+    await user.type(oficina, 'Trujillo');
+    await user.click(screen.getByRole('button', { name: 'Guardar guía' }));
+    await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ fletePaga: 'cliente', yaCobrado: 'restar' }], motivo: 'Registrado a mano en Shalom' });
+    expect(registros()).toHaveLength(0);
+  });
+
+  it('un pedido con la guía vencida se cambia como guía nueva', async () => {
+    responder({ cambiados: [NEGOCIO], omitidos: [] });
+    const { user } = await abrir(CON_CLIENTE, { guiasV23: { withGuide: 0, pending: 1, vencidos: new Set(['order-abc']) } });
+    await user.click(elegir('Negocio'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    await user.click(enviar());
+    await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ guiaNueva: true });
+  });
+});
+
+describe('SendToShalomModal — FEAT-40 F5 modal de etiquetas', () => {
+  const FAILED_ORDER = {
+    ...MOCK_ORDER,
+    id: 'order-failed',
+    orderNumber: 'ORD-002',
+    customer: { ...MOCK_ORDER.customer, dni: '22345678' },
+  };
+  // Un pedido sale bien y el otro falla: «Imprimir etiquetas de despacho» solo lleva el que salió.
+  const PARTIAL_RESPONSE = {
+    data: {
+      success: true,
+      summary: { total: 2, successful: 1, failed: 1 },
+      data: [
+        { orderId: MOCK_ORDER.id, success: true },
+        { orderId: FAILED_ORDER.id, success: false },
+      ],
+      trackingData: { [MOCK_ORDER.id]: { orderNumber: '101818469', orderCode: 'WJPH' } },
+      errors: [{
+        index: 1,
+        error: 'Destino inválido',
+        shipmentInfo: { recipientName: FAILED_ORDER.customer.fullName, recipientDoc: '22345678' },
+      }],
+    },
+  };
+  const printButton = () => screen.getByRole('button', { name: /imprimir etiquetas de despacho/i });
+
+  /** Envía los pedidos con la respuesta dada y espera la pantalla de éxito (la parcial incluida). */
+  async function sendAndFinish(
+    orders: unknown[] = [MOCK_ORDER, FAILED_ORDER],
+    response: unknown = PARTIAL_RESPONSE,
+    extraProps: Record<string, unknown> = {},
+  ) {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+    mockAxiosPost.mockResolvedValue(response);
+    const user = userEvent.setup();
+    const props = { ...BASE_PROPS, orders: orders as typeof BASE_PROPS.orders, ...extraProps };
+    const view = render(<SendToShalomModal {...props} />);
+    await waitFor(() => {
+      const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
+      expect(selects.filter((select) => Array.from(select.options).some((option) => option.value === 'LIMA')))
+        .toHaveLength(orders.length + 1);
+    });
+    for (const select of screen.getAllByRole('combobox') as HTMLSelectElement[]) {
+      if (Array.from(select.options).some((option) => option.value === 'LIMA')) await user.selectOptions(select, 'LIMA');
+    }
+    await user.type(screen.getAllByPlaceholderText('Ej: 1357')[0], '1357');
+    const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await screen.findByRole('button', { name: /imprimir etiquetas de despacho/i });
+    (axios.get as jest.Mock).mockClear();
+    return { user, view, props };
+  }
+  const signIn = (auth: Record<string, unknown>) =>
+    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, ...auth } } as unknown as ReturnType<typeof useAuth>);
+
+  describe('«Imprimir etiquetas de despacho»', () => {
+    it('abre Despacho con los pedidos exitosos, sin ganchos ni recibos', async () => {
+      const { user } = await sendAndFinish();
+      await user.click(printButton());
+      expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+      expect(lastLabelsRequest()).toMatchObject({
+        initialTab: 'despacho',
+        orders: [{ id: MOCK_ORDER.id, orderNumber: MOCK_ORDER.orderNumber }],
+      });
+      for (const name of ['beforePrint', 'afterPrint', 'afterPrintConfirm', 'isCurrent']) {
+        expect(lastLabelsRequest()).not.toHaveProperty(name);
+      }
+      expect(axios.get).not.toHaveBeenCalled();
+      expect(mockToast.success).not.toHaveBeenCalled();
+      expect(mockToast.error).not.toHaveBeenCalled();
+    });
+
+    it('pasa el courier de la guía como pista de cada pedido; sin guía la pista queda vacía (P6)', async () => {
+      // La guía trae courierId: el formulario pide su ficha (sin ficha, queda como siempre).
+      (jest.requireMock('@/features/shipping/shippingService') as { getCourierCard: jest.Mock }).getCourierCard.mockResolvedValue(null);
+      const guide = { id: 'guide-1', guideNumber: 'G-1', courierId: 'courier-shalom', courierName: 'Shalom' };
+      const withGuide = await sendAndFinish([MOCK_ORDER, FAILED_ORDER], PARTIAL_RESPONSE, { guide });
+      await withGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({
+        orders: [{ id: MOCK_ORDER.id, courierId: 'courier-shalom', courier: 'Shalom' }],
+      });
+      withGuide.view.unmount();
+      mockOpenLabels.mockClear();
+
+      const withoutGuide = await sendAndFinish();
+      await withoutGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({ orders: [{ id: MOCK_ORDER.id, courierId: null, courier: null }] });
+    });
+
+    it('con todos los pedidos exitosos los lleva todos, en el orden de la pantalla', async () => {
+      const { user } = await sendAndFinish([MOCK_ORDER, FAILED_ORDER], {
+        data: {
+          success: true,
+          summary: { total: 2, successful: 2, failed: 0 },
+          data: [{ orderId: FAILED_ORDER.id, success: true }, { orderId: MOCK_ORDER.id, success: true }],
+          trackingData: {},
+          errors: [],
+        },
+      });
+      await user.click(printButton());
+      expect(lastLabelsRequest().orders.map((order) => order.id)).toEqual([MOCK_ORDER.id, FAILED_ORDER.id]);
+    });
+
+    it('la guarda de sesión sigue: otro usuario → avisa y no abre el modal', async () => {
+      const { user, view, props } = await sendAndFinish();
+      signIn({ user: { id: 'user-2' } });
+      view.rerender(<SendToShalomModal {...props} />);
+      await user.click(printButton());
+      expect(mockToast.error).toHaveBeenCalledWith('La sesión o empresa cambió. Vuelve a abrir los pedidos para imprimir.');
+      expect(mockOpenLabels).not.toHaveBeenCalled();
+    });
+
+    it('la guarda de sesión sigue: un pedido con unidades y sin token → avisa y no abre el modal', async () => {
+      const tracked = { ...MOCK_ORDER, unitAssignmentStatus: 'CONFIRMED', stockVersion: 2 };
+      const { user, view, props } = await sendAndFinish([tracked], {
+        data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
+      });
+      signIn({ accessToken: null });
+      view.rerender(<SendToShalomModal {...props} />);
+      await user.click(printButton());
+      expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/sesión o empresa cambió/));
+      expect(mockOpenLabels).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('el modal de etiquetas está siempre montado y no sobrevive al anfitrión (P2(c))', () => {
+    beforeEach(() => {
+      mockLabelsDialog = <div data-testid="labels-dialog" />;
+    });
+
+    it('sigue en el documento sin pedidos, en la configuración y en la pantalla de éxito (el mismo nodo)', async () => {
+      const empty = render(<SendToShalomModal {...BASE_PROPS} orders={[]} />);
+      expect(screen.getByText('No hay pedidos seleccionados')).toBeInTheDocument();
+      expect(screen.getByTestId('labels-dialog')).toBeInTheDocument();
+      empty.unmount();
+
+      (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+      mockAxiosPost.mockResolvedValue(PARTIAL_RESPONSE);
+      await renderModal({ orders: [MOCK_ORDER, FAILED_ORDER] });
+      const mounted = screen.getByTestId('labels-dialog');
+      expect(screen.getByRole('button', { name: /confirmar y enviar a shalom/i })).toBeInTheDocument();
+
+      const user = userEvent.setup();
+      await waitFor(() => {
+        const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
+        expect(selects.filter((select) => Array.from(select.options).some((option) => option.value === 'LIMA'))).toHaveLength(3);
+      });
+      for (const select of screen.getAllByRole('combobox') as HTMLSelectElement[]) {
+        if (Array.from(select.options).some((option) => option.value === 'LIMA')) await user.selectOptions(select, 'LIMA');
+      }
+      await user.type(screen.getAllByPlaceholderText('Ej: 1357')[0], '1357');
+      const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+      await waitFor(() => expect(send).toBeEnabled());
+      await user.click(send);
+      await screen.findByRole('button', { name: /imprimir etiquetas de despacho/i });
+
+      expect(screen.getByTestId('labels-dialog')).toBe(mounted);
+    });
+
+    it('cerrar el anfitrión (open pasa a false) → close, y no antes', async () => {
+      const { view, props } = await sendAndFinish();
+      expect(mockCloseLabels).not.toHaveBeenCalled();
+      view.rerender(<SendToShalomModal {...props} open={false} />);
+      expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['la guía', () => ({ guideId: 'guide-2' }), undefined],
+      ['la empresa del anfitrión', () => ({ companyId: 'company-2' }), undefined],
+      ['la empresa de la sesión', () => ({}), { company: { ...MOCK_AUTH.auth.company, id: 'company-2' } }],
+      ['el usuario de la sesión', () => ({}), { user: { id: 'user-2' } }],
+    ])('cambiar %s → close', async (_name, propsChange, authChange) => {
+      const { view, props } = await sendAndFinish();
+      if (authChange) signIn(authChange);
+      view.rerender(<SendToShalomModal {...props} {...propsChange()} />);
+      expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it('una recarga de la guía o de los pedidos, o renovar el token, no lo cierra (Despacho no tiene ganchos)', async () => {
+      const { view, props, user } = await sendAndFinish();
+      await user.click(printButton());
+      expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+      const reloaded = props.orders.map((order) => ({ ...order, stockVersion: 3 }));
+      signIn({ accessToken: 'new-token' });
+      view.rerender(<SendToShalomModal {...props} orders={reloaded} guide={{ id: 'guide-1', guideNumber: 'G-1', status: 'APROBADA' } as never} />);
+      view.rerender(<SendToShalomModal {...props} orders={reloaded.map((order) => ({ ...order }))} />);
+      expect(mockCloseLabels).not.toHaveBeenCalled();
+      expect(screen.getByTestId('labels-dialog')).toBeInTheDocument();
+    });
+  });
+});
+
+describe('SendToShalomModal: «Volver a registrar en Shalom»', () => {
+  const ok = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [{ orderId: MOCK_ORDER.id, success: true }], errors: [] } };
+  const sends = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'));
+
+  async function submit(props: Record<string, unknown>) {
+    mockAxiosPost.mockClear();
+    mockAxiosPost.mockResolvedValue(ok);
+    const { user } = await setupValidForm(props as never);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    return sends()[0][1] as Record<string, unknown>;
+  }
+
+  it('pide guía nueva para ese pedido y no cambia el costo de la guía de Powip', async () => {
+    const payload = await submit({ reRegister: true });
+    expect(payload).toMatchObject({ onlyOrderIds: [MOCK_ORDER.id], reRegisterOrderIds: [MOCK_ORDER.id] });
+    expect(payload.quotedAmount).toBeUndefined();
+    expect(mockAxiosPost.mock.calls.some(([url]) => String(url).includes('/quote'))).toBe(false);
+  });
+
+  it('el envío normal no pide guía nueva', async () => {
+    const payload = await submit({});
+    expect(payload.reRegisterOrderIds).toBeUndefined();
   });
 });

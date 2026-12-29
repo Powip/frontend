@@ -20,6 +20,7 @@ async function getFichasCanal(empresaId: string): Promise<CanalConfig[]> {
   const { data } = await axiosAuth.get<CanalConfig[]>(`${base}/config/canales`, { params: { empresaId } });
   return data;
 }
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { isCommercialSaleOrder } from "@/utils/commercialOrders";
 
 /**
@@ -64,6 +65,7 @@ export function ReporteVentasExcelButton() {
           pedido.status !== "INCOMPLETE" &&
           pedido.status !== "ANULADO" &&
           isCommercialSaleOrder(pedido) &&
+          esVentaPropia(pedido) &&
           pedido.salesOperationalEligible !== false &&
           (!query.canal || canalDelPanel(pedido, fichas) === query.canal),
       );

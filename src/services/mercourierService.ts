@@ -73,6 +73,8 @@ export interface MercourierShipmentInput {
   pickupBranchId?: number;
   recipientReference?: string;
   packageNotes?: string;
+  /** Entrega uno y recoge otro en la misma visita. */
+  isExchange?: boolean;
   /** Venta de Powip: MERCourier queda enlazado a ella (número, estado y anulación). */
   orderId?: string;
 }
@@ -424,6 +426,24 @@ export async function getMercourierLabel(trackingCode: string): Promise<string> 
 export async function cancelMercourierShipment(trackingCode: string, reason: string): Promise<MercourierShipmentData> {
   return (
     await axiosAuth.post<MercourierShipmentData>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancel`, { reason })
+  ).data;
+}
+
+export interface MercourierRescheduleResult {
+  /** Guía que se anuló para reprogramar; el pedido nuevo (`shipment`) trae otro número. */
+  previousTrackingCode: string;
+  replayed: boolean;
+  shipment: MercourierShipmentData;
+  salesSync?: "ok" | "pendiente" | "otro_numero" | "sin_cambios";
+}
+
+/**
+ * MERCourier no permite cambiar la fecha de un pedido: Powip lo anula (sin costo, solo si sigue pendiente)
+ * y registra uno nuevo con los mismos datos y la fecha elegida. El número de guía cambia.
+ */
+export async function rescheduleMercourierShipment(trackingCode: string, scheduledDeliveryDate: string): Promise<MercourierRescheduleResult> {
+  return (
+    await axiosAuth.post<MercourierRescheduleResult>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/reschedule`, { scheduledDeliveryDate })
   ).data;
 }
 

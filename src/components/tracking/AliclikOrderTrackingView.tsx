@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { OrderHeader } from "@/interfaces/IOrder";
@@ -127,6 +128,7 @@ const ALICLIK_STATUS_FILTER_OPTIONS: { value: string; label: string }[] = [
 
 export default function AliclikOrderTrackingView() {
   const { auth } = useAuth();
+  const canExport = useCanExportGuides();
 
   const { orders: businessOrders, loading, error, retry, refetch: fetchOrders } = useBusinessOrders();
   const orders = useMemo(() => businessOrders.filter((o) => o.aliclikDispatchStatus !== null && o.aliclikDispatchStatus !== undefined).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()), [businessOrders]);
@@ -415,10 +417,12 @@ export default function AliclikOrderTrackingView() {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Actualizar
           </Button>
-          <Button size="sm" variant="outline" onClick={handleExportExcel} className="gap-2">
-            <FileSpreadsheet className="h-4 w-4" />
-            Exportar Excel
-          </Button>
+          {canExport && (
+            <Button size="sm" variant="outline" onClick={handleExportExcel} className="gap-2">
+              <FileSpreadsheet className="h-4 w-4" />
+              Exportar Excel
+            </Button>
+          )}
         </div>
 
         {/* ── Banner de devueltos ── */}

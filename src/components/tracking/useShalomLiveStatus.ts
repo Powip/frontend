@@ -30,6 +30,19 @@ export const SHALOM_STEPS = [
   { key: "entregado", label: "Entregado" },
 ] as const;
 
+/** Un paso de `statuses.data`. Shalom puede mandar un paso completo sin fecha (visto en «En destino»). */
+export interface ShalomStepData {
+  fecha?: string | null;
+  completo?: boolean;
+}
+
+export const shalomStepDone = (step: ShalomStepData | null | undefined): boolean => !!step?.fecha || step?.completo === true;
+
+/** Último paso alcanzado (-1 si ninguno), con la misma regla que marca cada paso en la línea de tiempo. */
+export function reachedShalomStep(data: Record<string, ShalomStepData | null | undefined>): number {
+  return SHALOM_STEPS.reduce((last, step, i) => (shalomStepDone(data[step.key]) ? i : last), -1);
+}
+
 export const SHALOM_STEP_STYLES: Record<string, string> = {
   "Registrado": "bg-green-50 text-green-700 border-green-200",
   "En origen": "bg-teal-50 text-teal-700 border-teal-200",

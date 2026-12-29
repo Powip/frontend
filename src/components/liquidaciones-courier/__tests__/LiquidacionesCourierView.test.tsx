@@ -268,6 +268,31 @@ describe("auditoría 30-11", () => {
     await waitFor(() => expect(service.startAgencyReturn).toHaveBeenCalledWith("company-1", "g1", "a", { cost: undefined, notes: undefined }));
   });
 
+  it("un pedido en envío (el cliente ya no lo quiere) también inicia su retorno; uno sin despachar no", async () => {
+    service.startAgencyReturn.mockResolvedValue(detail(pending));
+    const { user, dialog } = await openGuide(
+      detail(pending, {
+        orders: [
+          order({ orderId: "a", orderNumber: "ORD-A", bucket: "en_envio", status: "DESPACHADO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "b", orderNumber: "ORD-B", bucket: "pendiente", status: "PREPARADO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "c", orderNumber: "ORD-C", bucket: "retorno", status: "DESPACHADO", returnStatus: "EN_RETORNO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "d", orderNumber: "ORD-D", bucket: "en_envio", status: "ASIGNADO_A_GUIA", cobrar: 0, deliveryCost: 0 }),
+        ],
+      }),
+    );
+    expect(within(rowOf(dialog, "ORD-A")).getAllByRole("button", { name: "Iniciar retorno" })).toHaveLength(1);
+    expect(within(rowOf(dialog, "ORD-B")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    // Solo asignado a la guía: todavía no salió, no hay nada que devolver.
+    expect(within(rowOf(dialog, "ORD-D")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    // Ya en retorno: no se pide dos veces, se espera a que llegue.
+    expect(within(rowOf(dialog, "ORD-C")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    expect(within(rowOf(dialog, "ORD-C")).getByRole("button", { name: "Llegó al almacén" })).toBeInTheDocument();
+    await user.click(within(rowOf(dialog, "ORD-A")).getByRole("button", { name: "Iniciar retorno" }));
+    const prompt = await screen.findByRole("dialog", { name: /Iniciar retorno de ORD-A/ });
+    await user.click(within(prompt).getByRole("button", { name: "Iniciar retorno" }));
+    await waitFor(() => expect(service.startAgencyReturn).toHaveBeenCalledWith("company-1", "g1", "a", { cost: undefined, notes: undefined }));
+  });
+
   it("el monto del pago sigue al saldo mientras nadie lo edite", async () => {
     service.createCharge.mockResolvedValueOnce(detail(guide({ neto: 82, saldo: 82 }))).mockResolvedValueOnce(detail(guide({ neto: 72, saldo: 72 })));
     const { user, dialog } = await openGuide();

@@ -11,6 +11,7 @@ import {
   listGuideDeliveryLinks,
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
+import { admiteLinkRepartidor } from "@/utils/courierNormalizer";
 import { AnularLinkDialog } from "./AnularLinkDialog";
 import { NuevoLinkDialog, type DeliveryLinkGuideOption, type DeliveryLinkOrderOption } from "./NuevoLinkDialog";
 import { DELIVERY_POLL_MS } from "./delivery-polling";
@@ -19,13 +20,15 @@ import { useDeliveryLinkShare } from "./useDeliveryLinkShare";
 interface DeliveryLinkGuideCardProps {
   guide: DeliveryLinkGuideOption & { status: string };
   orders: DeliveryLinkOrderOption[];
+  /** FEAT-43 C1: con la versión 2.3 solo la guía de motorizado o courier manual lleva link. */
+  guiasV23?: boolean;
 }
 
 const time = (value: string) =>
   new Date(value).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Links del repartidor de una guía, dentro de «Courier / Repartidor» en Detalles de Guía. */
-export function DeliveryLinkGuideCard({ guide, orders }: DeliveryLinkGuideCardProps) {
+export function DeliveryLinkGuideCard({ guide, orders, guiasV23 = false }: DeliveryLinkGuideCardProps) {
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<DeliveryLinkSummary | null>(null);
   const share = useDeliveryLinkShare();
@@ -75,7 +78,8 @@ export function DeliveryLinkGuideCard({ guide, orders }: DeliveryLinkGuideCardPr
   const links = current.links ?? [];
   const active = links.filter((link) => link.status === "ACTIVE");
   const past = links.filter((link) => link.status !== "ACTIVE").slice(0, 3);
-  const canCreate = DELIVERY_LINK_GUIDE_STATUSES.includes(guide.status);
+  const admiteLink = !guiasV23 || admiteLinkRepartidor(guide.courierName);
+  const canCreate = admiteLink && DELIVERY_LINK_GUIDE_STATUSES.includes(guide.status);
   const ordersByGuide = useMemo(() => ({ [guide.id]: orders }), [guide.id, orders]);
 
   return (
@@ -100,7 +104,11 @@ export function DeliveryLinkGuideCard({ guide, orders }: DeliveryLinkGuideCardPr
         <p className="text-xs text-muted-foreground">No se pudieron cargar los links de esta guía.</p>
       ) : links.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          {canCreate ? "Sin links. Crea uno para que el repartidor vea sus pedidos en el celular." : "Aprueba la guía para crear un link."}
+          {!admiteLink
+            ? "El link es solo para motorizado propio o courier manual."
+            : canCreate
+              ? "Sin links. Crea uno para que el repartidor vea sus pedidos en el celular."
+              : "Aprueba la guía para crear un link."}
         </p>
       ) : null}
 
@@ -141,7 +149,7 @@ export function DeliveryLinkGuideCard({ guide, orders }: DeliveryLinkGuideCardPr
         </div>
       ))}
 
-      <NuevoLinkDialog open={creating} onOpenChange={setCreating} guide={guide} ordersByGuide={ordersByGuide} onCreated={refresh} />
+      <NuevoLinkDialog open={creating} onOpenChange={setCreating} guide={guide} ordersByGuide={ordersByGuide} soloManual={guiasV23} onCreated={refresh} />
       <AnularLinkDialog link={cancelling} onClose={() => setCancelling(null)} onCancelled={refresh} />
     </div>
   );

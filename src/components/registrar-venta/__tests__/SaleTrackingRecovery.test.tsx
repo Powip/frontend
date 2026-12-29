@@ -57,3 +57,22 @@ test("acknowledging a quantity hold offers selection without claiming complete u
   expect(axiosAuth.post).not.toHaveBeenCalled();
   expect(axiosAuth.put).not.toHaveBeenCalled();
 });
+
+test("a pending reservation refreshes by itself until it is confirmed", async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(getSaleAssignment).mockResolvedValueOnce(saved).mockResolvedValue({ ...saved, unitAssignmentStatus: "CONFIRMED", confirmedStockVersion: 1 });
+    const onRefresh = jest.fn();
+    render(<SaleAssignmentStatus order={saved} onRefresh={onRefresh} />);
+    expect(screen.getByText("Solicitud de reserva pendiente de confirmación")).toBeInTheDocument();
+    await jest.advanceTimersByTimeAsync(3000);
+    await jest.advanceTimersByTimeAsync(3000);
+    await screen.findByText("Unidades confirmadas");
+    await jest.advanceTimersByTimeAsync(9000);
+    expect(getSaleAssignment).toHaveBeenCalledTimes(2);
+    expect(onRefresh).toHaveBeenLastCalledWith(expect.objectContaining({ unitAssignmentStatus: "CONFIRMED" }));
+    expect(retrySaleAssignment).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});

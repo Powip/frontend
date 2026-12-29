@@ -61,10 +61,13 @@ export function ExchangeHistory({ orderId, exchanges, onOpenOrder }: { orderId: 
 export function OrderExchangeSection({
   order,
   canManage,
+  soloHistorial = false,
   onChanged,
 }: {
   order: Pick<OrderHeader, "id" | "orderNumber" | "status" | "items"> & { externalSource?: string | null };
   canManage: boolean;
+  /** FEAT-44: con v2.3 los cambios nuevos se registran en «Faltante o cambio»; aquí quedan los viejos. */
+  soloHistorial?: boolean;
   onChanged?: () => void;
 }) {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -90,7 +93,7 @@ export function OrderExchangeSection({
     return () => controller.abort();
   }, [order.id, canManage, reload]);
   const lines = exchangeableLines(order.items);
-  const allowed = canManage && canExchangeOrder(order);
+  const allowed = canManage && !soloHistorial && canExchangeOrder(order);
   const current = canManage && history.orderId === order.id ? history : { items: [] as OrderExchange[], error: "" };
   const exchanges = current.items;
   if (!allowed && exchanges.length === 0) return null;
@@ -108,6 +111,7 @@ export function OrderExchangeSection({
           </Button>
         ) : null}
       </div>
+      {allowed && lines.length > 0 ? <p className="text-xs text-muted-foreground">¿Garantía o cambio de talla? Usa «Cambiar producto»: no anules la venta.</p> : null}
       {allowed && lines.length === 0 ? <p className="text-xs text-muted-foreground">No quedan productos que se puedan cambiar (los packs y los productos con IMEI o serie no se cambian por aquí).</p> : null}
       {current.error ? <p className="text-xs text-muted-foreground">No se pudo cargar el historial de cambios. {current.error}</p> : null}
       <ExchangeHistory orderId={order.id} exchanges={exchanges} onOpenOrder={setNestedOrderId} />

@@ -82,9 +82,48 @@ describe("Quotation payment destinations", () => {
           enabled: true,
           method: "YAPE_QR",
         }),
-      ]),
+      ], 90),
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Datos de pago guardados");
+  });
+  it("saves the layaway term per store and rejects terms outside 1 to 365 days", async () => {
+    jest.mocked(api.getQuotationSettings).mockResolvedValue({
+      storeId: "store-a",
+      destinations: [destination],
+      version: 2,
+      canManage: true,
+      layawayDays: 90,
+    });
+    jest.mocked(api.saveQuotationSettings).mockResolvedValue({
+      storeId: "store-a",
+      destinations: [destination],
+      version: 3,
+      canManage: true,
+      layawayDays: 30,
+    });
+    const user = userEvent.setup();
+    render(<QuotationPaymentSettings storeId="store-a" />);
+    const days = await screen.findByLabelText("Plazo de los apartados (días)");
+    expect(days).toHaveValue(90);
+    for (const bad of ["0", "366", "2.5"]) {
+      await user.clear(days);
+      await user.type(days, bad);
+      await user.click(screen.getByRole("button", { name: "Guardar datos de pago" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("de 1 a 365 días");
+    }
+    expect(api.saveQuotationSettings).not.toHaveBeenCalled();
+    await user.clear(days);
+    await user.type(days, "30");
+    await user.click(screen.getByRole("button", { name: "Guardar datos de pago" }));
+    await waitFor(() =>
+      expect(api.saveQuotationSettings).toHaveBeenCalledWith(
+        "store-a",
+        2,
+        [expect.objectContaining({ id: "test-yape" })],
+        30,
+      ),
+    );
+    expect(await screen.findByLabelText("Plazo de los apartados (días)")).toHaveValue(30);
   });
   it("keeps configuration read-only for a seller", async () => {
     jest

@@ -3,17 +3,20 @@ import {
   deliveryCodeCustomerMessage,
   deliveryCodeState,
   getDeliveryCodeCustomerLink,
+  getDeliveryCodeSettings,
   listDeliveryCodes,
   regenerateDeliveryCode,
   rejectDeliveryCodeRelease,
   releaseDeliveryCode,
   revealDeliveryCode,
+  updateDeliveryCodeSettings,
 } from "../deliveryCodesService";
 
-jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 
 const get = jest.mocked(axiosAuth.get);
 const post = jest.mocked(axiosAuth.post);
+const put = jest.mocked(axiosAuth.put);
 const API = "http://ventas.test";
 const ORDER = "11111111-2222-4333-8444-555555555555";
 
@@ -31,6 +34,15 @@ describe("deliveryCodesService", () => {
     get.mockResolvedValue({ data: { tab: "requests", kpis: { requests: 2 }, items: [] } });
     await expect(listDeliveryCodes("requests")).resolves.toMatchObject({ kpis: { requests: 2 } });
     expect(get).toHaveBeenCalledWith(`${API}/delivery-codes`, { params: { tab: "requests" } });
+  });
+
+  it("lee el ajuste del código y lo cambia por PUT", async () => {
+    get.mockResolvedValue({ data: { requireDeliveryCode: true, updatedAt: null, updatedByEmail: null } });
+    await expect(getDeliveryCodeSettings()).resolves.toMatchObject({ requireDeliveryCode: true });
+    expect(get).toHaveBeenCalledWith(`${API}/delivery-codes/settings`);
+    put.mockResolvedValue({ data: { requireDeliveryCode: false, updatedAt: "x", updatedByEmail: "u@test" } });
+    await expect(updateDeliveryCodeSettings(false)).resolves.toMatchObject({ requireDeliveryCode: false });
+    expect(put).toHaveBeenCalledWith(`${API}/delivery-codes/settings`, { requireDeliveryCode: false });
   });
 
   it("manda solo los filtros con valor", async () => {

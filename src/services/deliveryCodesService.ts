@@ -74,6 +74,24 @@ export async function listDeliveryCodes(tab: DeliveryCodesTab = "active", filter
   return data;
 }
 
+/** Ajuste por empresa: ¿el repartidor pide el código del cliente al entregar? Activado por defecto. */
+export interface DeliveryCodeSettings {
+  requireDeliveryCode: boolean;
+  updatedAt: string | null;
+  updatedByEmail: string | null;
+}
+
+export async function getDeliveryCodeSettings() {
+  const { data } = await axiosAuth.get<DeliveryCodeSettings>(`${base()}/settings`);
+  return data;
+}
+
+/** Solo el dueño del negocio: el servidor responde 403 a cualquier otro usuario. */
+export async function updateDeliveryCodeSettings(requireDeliveryCode: boolean) {
+  const { data } = await axiosAuth.put<DeliveryCodeSettings>(`${base()}/settings`, { requireDeliveryCode });
+  return data;
+}
+
 export async function revealDeliveryCode(orderId: string) {
   const { data } = await axiosAuth.post<{ orderId: string; orderNumber: string; code: string; status: DeliveryCodeStatus }>(
     `${base()}/${orderId}/reveal`,

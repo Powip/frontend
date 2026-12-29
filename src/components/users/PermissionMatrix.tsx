@@ -14,6 +14,13 @@ const labels: Record<PermissionAction, string> = {
   delete: "Eliminar",
   admin: "Admin",
 };
+type CatalogRoute = PermissionCatalog["sections"][number]["routes"][number];
+/** «Aprobar pagos en bloque» siempre va con «Aprobar pagos»: el servidor exige los dos. */
+const BULK_PAYMENT_ROUTE = "payment-approval-bulk";
+const withLocalRules = (route: CatalogRoute, all: CatalogRoute[]): CatalogRoute =>
+  route.id === BULK_PAYMENT_ROUTE && !route.requires?.length && all.some((r) => r.id === "payment-approval")
+    ? { ...route, requires: [{ permissionId: "payment-approval", actions: ["update"] }] }
+    : route;
 interface Props {
   caption: string;
   catalog?: PermissionCatalog | null;
@@ -34,7 +41,8 @@ export function PermissionMatrix({
         Carga el catálogo de permisos para configurar el acceso.
       </p>
     );
-  const routes = catalog.sections.flatMap((section) => section.routes);
+  const rawRoutes = catalog.sections.flatMap((section) => section.routes);
+  const routes = rawRoutes.map((route) => withLocalRules(route, rawRoutes));
   const checked = (id: string, action: PermissionAction) =>
     grants.some((grant) => grant.permissionId === id && grant.actions.includes(action));
   function change(changes: Array<{ id: string; action: PermissionAction; enabled: boolean }>) {
@@ -171,7 +179,11 @@ function Section({
               {route.path}
               {route.adminOnly ? " · Solo administrador" : ""}
             </small>
-            {route.requires?.length ? (
+            {route.id === BULK_PAYMENT_ROUTE ? (
+              <small className="mt-1 block rounded border border-amber-200 bg-amber-50 p-1.5 text-amber-900">
+                Bajo responsabilidad del administrador: quien lo tenga aprueba varios pagos de una vez. Incluye «Aprobar pagos».
+              </small>
+            ) : route.requires?.length ? (
               <small className="block text-muted-foreground">
                 Incluye los permisos de consulta necesarios para esta sección.
               </small>

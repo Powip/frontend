@@ -33,6 +33,8 @@ import {
 } from "@/hooks/useCrmChat";
 import { useCallPermission } from "@/hooks/useCallSessions";
 import { useChatSuggestion } from "@/hooks/useChatSuggestion";
+import { useSendMaterialToChat } from "@/hooks/useCrmContent";
+import type { QuickReplyMaterial } from "@/types/crmQuickReplies";
 import type { Conversation, Message } from "@/types/crm";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import ChatHeader from "./ChatHeader";
@@ -45,8 +47,11 @@ import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
 import ContentChatBar from "./ContentChatBar";
+import QuickRepliesBar from "./QuickRepliesBar";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
+import QueueReasonBar from "./QueueReasonBar";
+import ChatContextBar from "./ChatContextBar";
 import { QuickChips, SaleStepsBar } from "./ChatSaleGuide";
 import SendLinkButton from "./SendLinkButton";
 import SuggestionCard from "./SuggestionCard";
@@ -227,6 +232,10 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const older = useLoadOlder(conversationId);
 
   const [text, setText] = useState("");
+  /** Adjunto de una respuesta rápida: viaja con el próximo mensaje (texto como pie). */
+  const [pendingMedia, setPendingMedia] = useState<QuickReplyMaterial | null>(null);
+  const sendMaterial = useSendMaterialToChat(conversationId);
+  useEffect(() => setPendingMedia(null), [conversationId]);
   const [mode, setMode] = useState<"message" | "note">("message");
   const [noteText, setNoteText] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -237,6 +246,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Llegó un mensaje mientras la persona leía más arriba: no se le mueve la pantalla, se le avisa. */
   const [newBelow, setNewBelow] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  // Caja de texto grande que crece al escribir (v16 cap. 14): de 84 px hasta 240 px; después hace scroll.
+  useLayoutEffect(() => {
+    for (const el of [boxRef.current, noteRef.current]) if (el) growComposer(el);
+  }, [text, noteText, mode]);
   /** Deja un texto en la caja (en línea nueva si ya hay algo) sin enviarlo. */
   const insertInMessage = (t: string) => {
     setMode("message");
@@ -331,9 +345,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !canType || send.isPending) return;
+    if (!body || !canType || send.isPending || sendMaterial.isPending) return;
     // Lo que uno mismo envía siempre se ve: baja al final.
     pinned.current = true;
+    if (pendingMedia) {
+      // Respuesta rápida con adjunto: el material sale con el texto como pie de foto.
+      const media = pendingMedia;
+      sendMaterial.mutate(
+        { materialId: media.id, caption: body },
+        { onSuccess: () => { setText(""); setPendingMedia(null); } },
+      );
+      return;
+    }
     setText("");
     send.mutate({ body, tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
   };
@@ -389,6 +412,15 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         </div>
       )}
 
+      <QueueReasonBar conversation={conversation} />
+      <ChatContextBar
+        conversation={conversation}
+        windowOpen={canType && !closed}
+        onFill={(t) => {
+          setMode("message");
+          setText(t);
+        }}
+      />
       <SaleStepsBar conversation={conversation} text={text} onFill={setText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
       <ChatBanners
@@ -551,10 +583,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   }
                 }}
                 maxLength={2000}
-                rows={2}
+                ref={noteRef}
+                rows={3}
                 placeholder="Escribe una nota para tu equipo (Enter guarda, Shift+Enter salto de línea)"
                 aria-label="Nota interna"
-                className="min-h-0 resize-none border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
+                className="max-h-[240px] min-h-[84px] resize-y leading-relaxed border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
               />
               <Button
                 onClick={submitNote}
@@ -568,6 +601,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         ) : (
         <>
         {isSocialChannel(conversation) && <SocialComposer conversationId={conversation.id} disabled={!canType} />}
+        <QuickRepliesBar
+          storeId={conversation.storeId ?? null}
+          text={text}
+          disabled={!canType}
+          pending={pendingMedia}
+          onPick={(reply) => {
+            setText(reply.body);
+            setPendingMedia(reply.material);
+            boxRef.current?.focus();
+          }}
+          onClearPending={() => setPendingMedia(null)}
+        />
         <div className="flex items-end gap-2">
           <Textarea
             ref={boxRef}
@@ -585,7 +630,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
               }
             }}
             disabled={!canType}
-            rows={1}
+            rows={3}
             placeholder={
               readOnlyOther
                 ? "Chat de otra persona"
@@ -594,13 +639,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-32 min-h-[2.5rem] resize-none"
+            className="max-h-[240px] min-h-[84px] resize-y leading-relaxed"
           />
           <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
           {IMAGE_CHANNELS.includes(conversation.channel) && (
             <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
           )}
-          <Button onClick={submit} disabled={!canType || !text.trim()} aria-label="Enviar mensaje">
+          <Button
+            onClick={submit}
+            disabled={!canType || !text.trim() || sendMaterial.isPending}
+            aria-label="Enviar mensaje"
+          >
             <Send />
           </Button>
         </div>
@@ -651,4 +700,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     </Sheet>
     </div>
   );
+}
+
+/** Alto de la caja según el texto, entre COMPOSER_MIN y COMPOSER_MAX (px). */
+export const COMPOSER_MIN = 84;
+export const COMPOSER_MAX = 240;
+export function growComposer(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(COMPOSER_MAX, Math.max(COMPOSER_MIN, el.scrollHeight))}px`;
 }

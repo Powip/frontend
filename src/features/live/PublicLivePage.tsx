@@ -1,6 +1,9 @@
 "use client";
 import { isLiveReadDenied } from "./liveService";
 import { LiveGiftBanner, LiveVolumeHint, liveVolumeFor } from "./LivePromos";
+import LivePackChooseCard from "./LivePackChooseCard";
+import { chooseKey } from "./livePackChoose";
+import type { PackChoiceEntry } from "@/interfaces/IOrder";
 import { isValidMobilePhone, normalizePhone } from "@/lib/phone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -18,6 +21,9 @@ import LiveManualPaymentDialog from "./LiveManualPaymentDialog";
 import LiveProductDetailDialog, { groupContent } from "./LiveProductDetailDialog";
 import { createLivePolling, type LivePollingController } from "./livePolling";
 import LiveCheckoutDelivery from "./LiveCheckoutDelivery";
+import LiveBagCard from "./LiveBagCard";
+import { bagDate, bagIsOpen } from "./liveBag";
+import { addLine, itemsToSeparate, lineMaximum, linesPrice, linesUnits, removeLine, separatedNotice, type SeparateLine } from "./liveLines";
 import {
   getPublicLive,
   identifyLiveCustomer,
@@ -87,10 +93,11 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
     request = useRef(0),
     attempts = useRef(new Map<string, string>()),
     initialized = useRef(false);
-  const pendingSelection = useRef<{
-    product: LiveProduct;
-    quantity: number;
-  } | null>(null);
+  const pendingSelection = useRef<
+    | { product: LiveProduct; quantity: number; packChoice?: PackChoiceEntry[]; items?: undefined; done?: undefined }
+    | { items: SeparateLine[]; done: (variantIds: string[]) => void; product?: undefined; quantity?: undefined }
+    | null
+  >(null);
   const [returningPayment, setReturningPayment] = useState(false);
   const [detail, setDetail] = useState<LiveProduct[] | null>(null);
   const polling = useRef<LivePollingController | null>(null);
@@ -200,25 +207,61 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
       }
     }
   }
-  async function separate(product: LiveProduct, quantity: number, known = customer) {
+  async function separate(product: LiveProduct, quantity: number, known = customer, packChoice?: PackChoiceEntry[]) {
     if (!known.name.trim() || !isValidMobilePhone(known.phone)) {
-      pendingSelection.current = { product, quantity };
+      pendingSelection.current = { product, quantity, packChoice };
       setWelcome(true);
       return;
     }
     const epoch = generation.current;
-    await operate(`reserve:${product.variantId}:${quantity}:${known.phone}`, async (id) => {
+    // Un pack «a elegir» reintenta con la misma clave solo si la elección es la misma.
+    const choiceKey = packChoice?.length ? `:${chooseKey(packChoice)}` : "";
+    return await operate(`reserve:${product.variantId}:${quantity}:${known.phone}${choiceKey}`, async (id) => {
       await reserveLiveProduct(storeId, visitor, {
         variantId: product.variantId,
         quantity,
         customer: { name: known.name, phone: known.phone },
         idempotencyKey: id,
+        ...(packChoice?.length ? { packChoice } : {}),
       });
       if (epoch !== generation.current) return;
       setNotice(
         `✓ Separado: ${quantity} × ${product.name}${product.variantLabel ? ` (${product.variantLabel})` : ""}`,
       );
     });
+  }
+  /**
+   * Varias variantes (p. ej. S y M, o 2 S) del mismo producto en un solo «Separar». Se separan una tras otra con el
+   * mismo apartado de siempre (el servidor valida stock y máximo por cliente en cada una); si una falla se detiene
+   * y las que ya quedaron separadas se avisan por `done` para que la tarjeta las saque de su lista.
+   */
+  async function separateMany(
+    items: SeparateLine[],
+    done: (variantIds: string[]) => void,
+    known = customer,
+  ) {
+    if (!known.name.trim() || !isValidMobilePhone(known.phone)) {
+      pendingSelection.current = { items, done };
+      setWelcome(true);
+      return;
+    }
+    const epoch = generation.current;
+    const reserved: SeparateLine[] = [];
+    for (const { product, quantity } of items) {
+      const ok = await operate(`reserve:${product.variantId}:${quantity}:${known.phone}`, async (id) => {
+        await reserveLiveProduct(storeId, visitor, {
+          variantId: product.variantId,
+          quantity,
+          customer: { name: known.name, phone: known.phone },
+          idempotencyKey: id,
+        });
+      });
+      if (!ok) break;
+      reserved.push({ product, quantity });
+    }
+    if (epoch !== generation.current) return;
+    if (reserved.length) setNotice(separatedNotice(reserved));
+    done(reserved.map((line) => line.product.variantId));
   }
   async function identify() {
     if (!customer.name.trim() || !isValidMobilePhone(customer.phone) || lock.current) return;
@@ -240,7 +283,8 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
     const selection = pendingSelection.current;
     if (selection) {
       pendingSelection.current = null;
-      await separate(selection.product, selection.quantity);
+      if (selection.items) await separateMany(selection.items, selection.done);
+      else await separate(selection.product, selection.quantity, undefined, selection.packChoice);
     }
   }
   const reservations =
@@ -481,6 +525,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
                 Cargando catálogo…
               </p>
             ) : null}
+            {data?.bag ? <LiveBagCard bag={data.bag} linkClassName={ghost} /> : null}
             {purchases.map((o) => (
               <article
                 key={o.orderNumber || o.id}
@@ -542,7 +587,20 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
               <>
               <LiveGiftBanner promos={data?.promos} cart={cartPromos} />
               <div className="grid gap-3.5 px-4 pt-3.5">
-                {grouped.map((variants) => (
+                {grouped.map((variants) =>
+                  variants[0].packChoose ? (
+                    <LivePackChooseCard
+                      key={`${storeId}/${variants[0].productId || variants[0].variantId}`}
+                      product={variants[0]}
+                      volume={liveVolumeFor(data?.promos, [variants[0].variantId])}
+                      reservations={reservations}
+                      featured={variants[0].variantId === data?.session?.pinnedVariantId}
+                      busy={busy}
+                      maxCart={data?.isTrusted ? 10000 : Math.max(0, (data?.config.maxReservedUnits || 5) - units)}
+                      minutes={data?.config.reservationMinutes || 15}
+                      onSeparate={(pack, quantity, choice) => separate(pack, quantity, customer, choice)}
+                    />
+                  ) : (
                   <ProductCard
                     key={`${storeId}/${variants[0].productId || variants[0].variantId}`}
                     variants={variants}
@@ -560,9 +618,11 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
                     }
                     minutes={data?.config.reservationMinutes || 15}
                     onSeparate={separate}
+                    onSeparateMany={separateMany}
                     onDetail={() => setDetail(variants)}
                   />
-                ))}
+                  ),
+                )}
               </div>
               </>
             )}
@@ -621,6 +681,23 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
               </DialogDescription>
             </DialogHeader>
             {timer ? <LiveReservationTimer reservation={timer} serverNow={data.serverNow} /> : null}
+            {data.bag && bagIsOpen(data.bag) ? (
+              <p data-testid="cart-bag-notice" className="rounded-2xl bg-[var(--acc-soft)] px-3.5 py-3 text-[13.5px] text-[var(--b-ink)]">
+                🛍 Se suma a tu bolsa {data.bag.orderNumber ? <b>{data.bag.orderNumber}</b> : null} (
+                {data.bag.units} {data.bag.units === 1 ? "prenda" : "prendas"}) · se envía el{" "}
+                {bagDate(data.bag.expiresAt)} o cuando tú pidas.{" "}
+                {data.bag.shipping.when === "CLOSING"
+                  ? "El envío se paga al cerrar tu bolsa."
+                  : "No pagas envío otra vez."}
+              </p>
+            ) : data.config.bag?.enabled ? (
+              <p data-testid="cart-bag-notice" className="rounded-2xl bg-[var(--acc-soft)] px-3.5 py-3 text-[13.5px] text-[var(--b-ink)]">
+                🛍 <b>¿Vas a seguir comprando?</b> Todo lo que compres hasta el{" "}
+                {bagDate(new Date(Date.parse(data.serverNow) + data.config.bag.days * 86400000).toISOString())} va en
+                un solo envío.
+                {data.config.bag.shipping === "CLOSING" ? " El envío lo pagas al final." : ""}
+              </p>
+            ) : null}
             {reservations.map((r) => {
               const product = data.products.find((p) => p.variantId === r.variantId);
               return (
@@ -764,7 +841,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
   );
 }
 
-/** FEAT-33 B3: las fotos elegidas para el live (hasta 3); el cliente desliza para verlas. */
+/** FEAT-33 B3: las fotos elegidas para el live (hasta 12); el cliente desliza para verlas. */
 function LivePhotoSwipe({ product, title, photos }: { product: LiveProduct; title: string; photos: string[] }) {
   const [index, setIndex] = useState(0);
   return (
@@ -804,6 +881,7 @@ function ProductCard({
   maxCart,
   minutes,
   onSeparate,
+  onSeparateMany,
   onDetail,
   volume,
   reservations = [],
@@ -816,12 +894,16 @@ function ProductCard({
   busy: boolean;
   maxCart: number;
   minutes: number;
-  onSeparate: (p: LiveProduct, q: number) => Promise<void>;
+  onSeparate: (p: LiveProduct, q: number) => Promise<unknown>;
+  /** Varias variantes juntas (S y M, 2 S…); `done` recibe las que quedaron separadas. */
+  onSeparateMany: (items: SeparateLine[], done: (variantIds: string[]) => void) => Promise<void>;
   /** FEAT-32 M7: abre «Ver detalle» (fotos y descripción). */
   onDetail?: () => void;
 }) {
   const [selection, setSelection] = useState<Record<string, string>>({}),
-    [quantity, setQuantity] = useState(1);
+    [quantity, setQuantity] = useState(1),
+    // Otras variantes (tallas) que el cliente ya sumó antes de «Separar».
+    [lines, setLines] = useState<SeparateLine[]>([]);
   const keys = [...new Set(variants.flatMap((p) => Object.keys(p.attributes || {})))];
   const selected = variants.find(
     (p) =>
@@ -832,13 +914,7 @@ function ProductCard({
   const product = selected || variants.find((p) => p.variantId === fallback),
     display = product || variants[0];
   const missing = keys.find((k) => !selection[k]);
-  const maximum = product
-    ? Math.min(
-        product.availableStock,
-        product.remainingLimit ?? product.maxPerCustomer ?? 10000,
-        maxCart,
-      )
-    : 0;
+  const maximum = product ? lineMaximum(product, lines, maxCart) : 0;
   const reason = missing
     ? `Elige ${missing.toLowerCase()}`
     : !product
@@ -849,9 +925,39 @@ function ProductCard({
           ? "Máximo por cliente alcanzado"
           : maxCart === 0
             ? "Máximo de prendas separadas alcanzado"
-            : quantity > maximum
-              ? `Quedan ${maximum} disponibles para separar`
-              : "";
+            : maximum === 0 && lines.length
+              ? "Ya sumaste todo lo disponible"
+              : quantity > maximum
+                ? `Quedan ${maximum} disponibles para separar`
+                : "";
+  // Lo que se separa: lo sumado a la lista más la variante elegida ahora (si ya se puede separar).
+  const current = product && !reason ? { product, quantity } : null;
+  const items = itemsToSeparate(lines, current);
+  const lastKey = keys[keys.length - 1];
+  const canAddAnother = Boolean(current) && (keys.length > 0 || variants.length > 1);
+  const addAnother = () => {
+    if (!current) return;
+    setLines((list) => addLine(list, current.product, current.quantity));
+    // Se queda lo elegido antes de la última opción (el color) y se vuelve a elegir la talla.
+    if (lastKey) setSelection(Object.fromEntries(Object.entries(selection).filter(([key]) => key !== lastKey)));
+    else setFallback("");
+    setQuantity(1);
+  };
+  const separateItems = () => {
+    if (items.length === 1 && !lines.length && current) {
+      void onSeparate(current.product, current.quantity);
+      return;
+    }
+    void onSeparateMany(items, (done) => {
+      if (!done.length) return;
+      setLines((list) => list.filter((line) => !done.includes(line.product.variantId)));
+      if (current && done.includes(current.product.variantId)) {
+        setSelection({});
+        setFallback("");
+        setQuantity(1);
+      }
+    });
+  };
   const discount =
     display.regularPrice > display.livePrice
       ? Math.round((1 - display.livePrice / display.regularPrice) * 100)
@@ -982,6 +1088,37 @@ function ProductCard({
             ))}
           </div>
         ) : null}
+        {lines.length ? (
+          <ul aria-label="Variantes para separar" className="mt-3 flex flex-wrap gap-2">
+            {lines.map((line) => (
+              <li
+                key={line.product.variantId}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border-[1.5px] border-[var(--acc)] bg-[var(--acc-soft)] py-1 pl-3 pr-1 text-sm font-bold text-[var(--acc-tx)]"
+              >
+                {line.product.variantLabel || line.product.sku} × {line.quantity}
+                <button
+                  type="button"
+                  className="grid h-7 w-7 place-content-center rounded-lg text-base leading-none hover:bg-black/5 disabled:opacity-40"
+                  aria-label={`Quitar ${line.product.variantLabel || line.product.sku} de la lista`}
+                  disabled={busy}
+                  onClick={() => setLines((list) => removeLine(list, line.product.variantId))}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {canAddAnother ? (
+          <button
+            type="button"
+            className="mt-3 min-h-11 text-sm font-semibold text-[var(--acc-tx)] underline-offset-2 hover:underline disabled:opacity-40"
+            disabled={busy}
+            onClick={addAnother}
+          >
+            ＋ Agregar otra {lastKey && /talla|size/i.test(lastKey) ? "talla" : "opción"}
+          </button>
+        ) : null}
         <div className="mt-4 flex items-stretch gap-2.5">
           <div className="inline-flex shrink-0 items-center overflow-hidden rounded-[14px] border-[1.5px] border-[var(--b-line)] bg-[var(--b-in)]">
             <button
@@ -1004,14 +1141,15 @@ function ProductCard({
           </div>
           <button
             className="min-h-[52px] flex-1 rounded-[14px] bg-[var(--acc)] px-3 text-[15.5px] font-bold text-[var(--acc-ink)] disabled:bg-[var(--b-dis)] disabled:text-[var(--b-dis-ink)]"
-            disabled={busy || !!reason || quantity > maximum}
-            onClick={() => {
-              if (product) void onSeparate(product, quantity);
-            }}
+            disabled={busy || (lines.length ? !items.length : !!reason || quantity > maximum)}
+            onClick={separateItems}
           >
-            {reason || `Separar · ${liveMoney(display.livePrice * quantity)}`}
+            {lines.length
+              ? `Separar ${linesUnits(items)} · ${liveMoney(linesPrice(items))}`
+              : reason || `Separar · ${liveMoney(display.livePrice * quantity)}`}
           </button>
         </div>
+        {lines.length && reason ? <p className="mt-2 text-xs text-[var(--b-mut)]">{reason}</p> : null}
         <p className="mt-2.5 text-xs text-[var(--b-mut)]">
           {product && product.availableStock < 4 ? (
             <b className="text-[var(--b-err)]">¡Quedan {product.availableStock}! · </b>

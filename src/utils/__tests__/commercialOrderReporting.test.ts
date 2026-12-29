@@ -1,4 +1,4 @@
-import { isCommercialSale } from "../commercialOrderReporting";
+import { esVentaPropia, isCommercialSale } from "../commercialOrderReporting";
 import { estaEnTransito, pagadoPedido, soloVentas } from "@/app/administracion/_lib/ventas";
 import { mapOrderToFunnelBucket } from "@/services/cierreDiaProductosService";
 it("excludes explicit Leads while preserving legacy NULL and classified sales", () => {
@@ -35,4 +35,13 @@ it("does not infer commercial confirmation from imported operative status or a s
   expect(
     mapOrderToFunnelBucket({ status: "PREPARADO", subEstadoCc: null }),
   ).toBe("confirmado");
+});
+
+it("un pedido vinculado no es una venta, pero su saldo sigue en tránsito", () => {
+  const cambio = { status: "ENTREGADO", commercialStage: "SALE", parentOrderId: "pedido-original" };
+  expect(esVentaPropia(cambio)).toBe(false);
+  expect(esVentaPropia({ commercialStage: "SALE", orderType: "CAMBIO", parentOrderId: null })).toBe(true);
+  expect(esVentaPropia({ commercialStage: "LEAD" })).toBe(false);
+  expect(soloVentas([cambio, { status: "ENTREGADO" }])).toHaveLength(1);
+  expect(estaEnTransito({ ...cambio, status: "EN_ENVIO" })).toBe(true);
 });

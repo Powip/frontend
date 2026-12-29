@@ -40,6 +40,7 @@ jest.mock("@/services/crmService", () => ({
   testPauProvider: jest.fn(),
   getPauUsage: jest.fn(),
   pauSandbox: jest.fn(),
+  getInboxSummary: jest.fn(),
 }));
 const s = svc as jest.Mocked<typeof svc>;
 
@@ -111,6 +112,7 @@ beforeEach(() => {
     phoneMasked: false,
   }) as Awaited<ReturnType<typeof svc.getCrmMe>>);
   s.getPauSettings.mockResolvedValue(settings());
+  s.getInboxSummary.mockRejectedValue(new Error("sin resumen"));
   s.updatePauSettings.mockImplementation(async (input) => settings(input as Partial<PauSettings>));
   s.listPauProviders.mockResolvedValue([provider()]);
   s.getPauUsage.mockResolvedValue(USAGE);
@@ -118,10 +120,30 @@ beforeEach(() => {
 });
 
 describe("pestaña", () => {
-  it("Pau va después de Equipo, como en el mockup 152", () => {
+  it("Pau va en el grupo Automático, después de Difusiones (v16, capítulo 5)", () => {
     const labels = VENTAS_CHAT_TABS.map((t) => t.label);
-    expect(labels[labels.indexOf("Equipo") + 1]).toBe("Pau");
+    expect(labels[labels.indexOf("Difusiones") + 1]).toBe("Pau");
+    expect(VENTAS_CHAT_TABS.find((t) => t.label === "Pau")?.group).toBe("Automático");
     expect(VENTAS_CHAT_TABS.find((t) => t.label === "Pau")?.href).toBe("/comercial/ventas-chat/pau");
+  });
+});
+
+describe("Pau · rescate (v16, capítulo 7)", () => {
+  it("con colas activas explica el rescate y lleva a Equipo y colas", async () => {
+    s.getInboxSummary.mockResolvedValue({ queuesEnabled: true } as Awaited<ReturnType<typeof svc.getInboxSummary>>);
+    setup();
+    const banner = await screen.findByTestId("pau-rescue-banner");
+    expect(banner).toHaveTextContent("Pau vende, tu equipo rescata.");
+    expect(within(banner).getByRole("link", { name: "Abrir Equipo y colas" })).toHaveAttribute(
+      "href",
+      "/comercial/ventas-chat/colas",
+    );
+  });
+
+  it("sin colas no se pinta", async () => {
+    setup();
+    await screen.findByRole("radio", { name: /Copiloto/ });
+    expect(screen.queryByTestId("pau-rescue-banner")).not.toBeInTheDocument();
   });
 });
 

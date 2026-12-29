@@ -15,8 +15,13 @@ import { formatSolesDecimales } from "@/features/panel-control/shared/utils/form
 import { esMontoValido, pasarelaQueCobra } from "@/lib/superadmin/acciones";
 import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, AdminClientAddOn } from "@/lib/superadmin/types";
-import { fetchAddOns } from "@/services/onboardingService";
-import { agregarAddOn, previsualizarAddOn, previsualizarQuitarAddOn, quitarAddOn } from "@/services/superadminActions";
+import {
+  agregarAddOn,
+  getCatalogoAddOnsAdmin,
+  previsualizarAddOn,
+  previsualizarQuitarAddOn,
+  quitarAddOn,
+} from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, IdsDeFlow, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
@@ -26,6 +31,8 @@ import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
 // factura). En Shopify o Mercado Pago: solo de cortesía.
 // D5-6: lo que suma Flow, el monto de catálogo del ciclo (vacío = ese) y hasta cuándo rige al quitarlo los da la vista
 // previa del backend (`add-ons/preview` y `remove-preview`), con las mismas funciones que la acción.
+// Los add-ons que no están a la venta (`active: false`, como el CRM con CRM_ADDONS_ACTIVE=false) salen del catálogo del
+// panel y solo se pueden dar de cortesía: el backend rechaza el monto pactado y el pago en Flow (409 ADDON_NOT_FOR_SALE).
 
 type Modo = "pactado" | "cortesia" | "flow";
 
@@ -38,12 +45,12 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
   const manual = client.gateway === "MANUAL";
   const enFlow = client.gateway === "FLOW";
   const catalogo = useQuery({
-    queryKey: ["add-ons", "catalogo"],
-    queryFn: ({ signal }) => fetchAddOns(signal),
+    queryKey: ["superadmin", "add-ons", "catalogo"],
+    queryFn: ({ signal }) => getCatalogoAddOnsAdmin(signal),
     staleTime: CATALOGO_MS,
     retry: 1,
   });
-  const activos = (catalogo.data ?? []).filter((a) => a.active !== false);
+  const addOns = catalogo.data ?? [];
 
   const [code, setCode] = useState("");
   const [modo, setModo] = useState<Modo>(manual ? "pactado" : "cortesia");
@@ -53,8 +60,9 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
 
   const cortesia = modo === "cortesia";
   const pagoFlow = modo === "flow";
+  const soloCortesia = addOns.find((a) => a.code === code)?.active === false;
   // Con la renovación de Flow apagada (la baja también la apaga) el backend rechaza sumar add-ons pagos: SUBSCRIPTION_CANCELING.
-  const puedePagarEnFlow = enFlow && client.autoRenewal !== false;
+  const puedePagarEnFlow = enFlow && client.autoRenewal !== false && !soloCortesia;
   const yaLoTiene = client.addOns.find((a) => a.code === code) ?? null;
   // Un add-on pago de Flow con fecha de fin ya se está quitando (Flow lo deja hasta el fin de la suscripción): no cuenta como
   // activo, y volver a agregarlo con «Pago en Flow» deshace la quita. De cortesía el backend lo rechaza (sigue activo).
@@ -101,6 +109,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
   const elegir = (nuevo: string) => {
     setCode(nuevo);
     setMonto("");
+    if (addOns.find((a) => a.code === nuevo)?.active === false) setModo("cortesia");
   };
 
   const confirmar = async () => {
@@ -134,21 +143,22 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
             className={ESTILO_CAMPO}
           >
             <option value="">{catalogo.isPending ? "Cargando…" : "Elegí un add-on"}</option>
-            {activos.map((a) => (
+            {addOns.map((a) => (
               <option key={a.code} value={a.code}>
-                {a.name}
+                {a.active === false ? `${a.name} (solo cortesía)` : a.name}
               </option>
             ))}
           </select>
         </Campo>
         {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
+        {soloCortesia && <Nota>No está a la venta: solo se puede regalar de cortesía. Los clientes no lo ven en su plan.</Nota>}
         {/* Texto a revisar (Octa): nombra la pasarela de la suscripción (Shopify o, si no, Flow). */}
         {yaLoPagaEnFlow && <Nota tono="warn">{`Ese add-on ya lo paga con ${pasarelaQueCobra(client.gateway)}.`}</Nota>}
         {seEstaQuitando && yaLoTiene?.endDate && (
           <Nota>{`Ese add-on se está quitando: rige hasta el ${diaCorto(yaLoTiene.endDate, true)}. Si lo agregás con Pago en Flow, se deshace la baja.`}</Nota>
         )}
         {yaLoTiene && !yaLoPagaEnFlow && !seEstaQuitando && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
-        {(manual || enFlow) && (
+        {(manual || enFlow) && !soloCortesia && (
           <fieldset className="flex gap-4">
             <legend className="sr-only">Cómo se da</legend>
             {manual && (

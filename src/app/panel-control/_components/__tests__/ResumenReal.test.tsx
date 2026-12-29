@@ -13,6 +13,9 @@ import type {
 import { PanelShell } from "../shell/PanelShell";
 import { METAS_REALES } from "./config-test-utils";
 
+// El bloque Equipo (Comisiones v7) usa la sesión real; aquí no se prueba.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
+
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
 jest.mock("next/link", () => ({
   __esModule: true,

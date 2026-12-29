@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, HelpCircle, Loader2, MessageCircle, Search, SlidersHorizontal } from "lucide-react";
+import { Clock, HelpCircle, Loader2, MessageCircle, Pause, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -18,8 +18,11 @@ import ConversationPills from "./ConversationPills";
 import { INDICATOR_PARAMS, type InboxIndicator } from "./InboxIndicators";
 import { contactLabel, relativeTime } from "./format";
 import { StoreBadge } from "./ChatHeader";
-import { formatWait, initials, waitMinutes, waitTone } from "./conversationWait";
+import { formatWait, waitMinutes, waitTone } from "./conversationWait";
+import { ContactAvatar } from "./ContactAvatar";
 import { PresenceFlag, usePresenceViewers } from "./Presence";
+import QueueBar, { StoreDot } from "./QueueBar";
+import type { ChatQueue } from "@/types/crmQueues";
 
 export const CRM_UNREACHABLE = "No se pudo conectar con el servicio de chat";
 
@@ -82,6 +85,9 @@ interface Props {
   storeId?: string;
   /** Cambia la tienda (el selector vive en la lista, como en el mockup). */
   onStoreChange?: (storeId: string) => void;
+  /** Cola activa (v16); sin valor = colas apagadas en el negocio. */
+  queue?: ChatQueue;
+  onQueueChange?: (q: ChatQueue) => void;
 }
 
 export default function ConversationList({
@@ -91,11 +97,16 @@ export default function ConversationList({
   onIndicatorChange,
   storeId,
   onStoreChange,
+  queue,
+  onQueueChange,
 }: Props) {
   const router = useRouter();
   const { phoneMasked, stores, isSupervisor, level } = useCrmMe();
   const isAgent = level === "agent";
-  const summary = useInboxSummary(storeId).data;
+  const summary = useInboxSummary(storeId, queue).data;
+  // Con colas activas, la tienda se elige con las pestañas de color (no en «Filtros»).
+  const queuesOn = !!queue && !!summary?.queuesEnabled;
+  const storePills = queuesOn && stores.length > 1 && !!onStoreChange;
   const slaMinutes = summary?.slaMinutes ?? 15;
   // «Pau aprendió esto» = respuestas por aprobar; solo quien aprueba ve el chip.
   const learnedPending = usePauLearning(isSupervisor).data?.pending.length ?? 0;
@@ -118,7 +129,7 @@ export default function ConversationList({
 
   // Filtros activos (sin contar la búsqueda ni el estado): el botón «Filtros» muestra cuántos hay.
   const activeFilters =
-    (storeId ? 1 : 0) +
+    (storeId && !storePills ? 1 : 0) +
     (channel !== "all" ? 1 : 0) +
     (effNumberId ? 1 : 0) +
     (effSellerId ? 1 : 0) +
@@ -167,6 +178,7 @@ export default function ConversationList({
     search,
     ...(channel === "all" ? {} : channel === "comments" ? { comments: true } : { channel }),
     ...(storeId ? { storeId } : {}),
+    ...(queue ? { queue } : {}),
     ...(effNumberId ? { channelAccountId: effNumberId } : {}),
     ...(effSellerId ? { assignedUserId: effSellerId } : {}),
   });
@@ -180,6 +192,21 @@ export default function ConversationList({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b p-2">
+        {queuesOn && queue && onQueueChange && (
+          <QueueBar
+            queues={summary?.queues ?? []}
+            queue={queue}
+            onQueueChange={(q) => {
+              onIndicatorChange?.(null);
+              setBase("open");
+              onQueueChange(q);
+            }}
+            stores={stores}
+            storeCounts={summary?.stores ?? []}
+            storeId={storeId}
+            onStoreChange={storePills ? onStoreChange : undefined}
+          />
+        )}
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             <Input
@@ -222,7 +249,7 @@ export default function ConversationList({
         >
         {/* Mockup 152: tienda y canal en selectores, uno al lado del otro. */}
         <>
-          {stores.length > 1 && onStoreChange && (
+          {stores.length > 1 && onStoreChange && !storePills && (
             <select
               aria-label="Tienda"
               value={storeId ?? ""}
@@ -367,12 +394,11 @@ export default function ConversationList({
                   tone === "warn" && c.id !== selectedId && "border-l-amber-400",
                 )}
               >
-                <span
-                  aria-hidden
-                  className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-teal-100 text-[11px] font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
-                >
-                  {initials(contactLabel(c, phoneMasked))}
-                </span>
+                <ContactAvatar
+                  photoUrl={c.contactPhotoUrl}
+                  label={contactLabel(c, phoneMasked)}
+                  className="mt-0.5 h-8 w-8 text-[11px]"
+                />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={cn("truncate text-sm", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>
@@ -384,10 +410,20 @@ export default function ConversationList({
                     {c.lastMessageDirection === "out" ? "Tú: " : ""}
                     {c.lastMessagePreview ?? "Sin mensajes"}
                   </span>
+                  {/* v16: «Por qué te llegó», en una línea bajo el último mensaje. */}
+                  {queuesOn && c.queueReasonText && (
+                    <span
+                      data-testid="queue-reason"
+                      title={c.queueReasonText}
+                      className="truncate text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                    >
+                      {c.queueReasonText}
+                    </span>
+                  )}
                   {/* Etiquetas chicas en una sola línea; si no hay ninguna, el chat ocupa solo dos. */}
                   <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap empty:hidden [&>*]:flex-none">
                     <ConversationPills conversation={c} />
-                    {store && <StoreBadge name={store} />}
+                    {store && (queuesOn ? <StoreDot name={store} /> : <StoreBadge name={store} />)}
                     {manyNumbers && c.businessPhone && (
                       <span
                         data-testid="conv-number"
@@ -405,6 +441,15 @@ export default function ConversationList({
                         data-testid="pau-help-flag"
                       >
                         <HelpCircle className="h-3 w-3" aria-hidden /> Pau pidió ayuda
+                      </span>
+                    )}
+                    {c.pauPausedAt && !c.pauEnabled && (
+                      <span
+                        className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                        title={c.pauPausedBy ? `Pausado por ${c.pauPausedBy.split("@")[0]}` : undefined}
+                        data-testid="pau-paused-flag"
+                      >
+                        <Pause className="h-3 w-3" aria-hidden /> Pau pausado
                       </span>
                     )}
                     {c.resumeAt && (

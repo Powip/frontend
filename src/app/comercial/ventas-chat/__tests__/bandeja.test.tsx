@@ -510,11 +510,11 @@ describe("Bandeja · canales Messenger e Instagram", () => {
     expect(url.searchParams.get("crmPhone")).toBe("988777666");
   });
 
-  it("con la ventana de 7 días vencida avisa del plazo de Messenger e Instagram", async () => {
+  it("con la ventana vencida avisa que Meta no deja responder hasta que el cliente escriba", async () => {
     setup(ig({ windowExpiresAt: PAST }));
     fireEvent.click(await screen.findByText("Luz Mora"));
-    expect(await screen.findByText(/Pasaron 7 días desde el último mensaje del cliente/)).toBeInTheDocument();
-    expect(screen.queryByText(/Pasaron más de 24 h/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Meta no deja responder hasta que el cliente vuelva a escribir/)).toBeInTheDocument();
+    expect(screen.queryByText(/Solo puedes enviar una plantilla/)).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Mensaje")).toBeDisabled();
   });
 

@@ -9,7 +9,8 @@ import LiveManualPaymentDialog from "./LiveManualPaymentDialog";
 import { LiveLogo, useLiveBodyLook } from "./LiveBrand";
 import { liveAppearance, liveAppearanceStyle } from "./liveAppearance";
 import { payCta, payGhost } from "./LivePayFrame";
-import type { LiveAppearanceConfig } from "./types";
+import LiveBagTracking from "./LiveBagTracking";
+import type { LiveAppearanceConfig, LiveBagView, LiveCheckoutSnapshot } from "./types";
 
 // FEAT-33 L4c: la página del pedido (y su cuadro de pago Yape) se ve con la apariencia del catálogo
 // de la tienda; un servidor viejo no la manda y se usa la de por defecto.
@@ -35,6 +36,8 @@ interface Tracking {
   }[];
   totals: { grandTotal: number; totalPaid: number; pendingAmount: number };
   paymentReviewAmount: number;
+  /** Punto 18: las compras del cliente juntas en una bolsa. Un servidor viejo no la manda. */
+  bag?: LiveBagView | null;
   timeline: {
     step: string;
     label: string;
@@ -61,11 +64,13 @@ export default function LiveOrderTracking({ token }: { token: string }) {
   const [data, setData] = useState<Tracking | null>(null),
     [error, setError] = useState(""),
     [checkout, setCheckout] = useState<string | null>(null),
+    [balance, setBalance] = useState<LiveCheckoutSnapshot | null>(null),
     [revision, setRevision] = useState(0);
   useEffect(() => {
     setData(null);
     setError("");
     setCheckout(null);
+    setBalance(null);
     const reader = createLivePolling<Tracking>({
       load: async (signal) =>
         (
@@ -279,6 +284,17 @@ export default function LiveOrderTracking({ token }: { token: string }) {
                   </div>
                 ) : null}
               </section>
+              {data.bag && data.bag.status !== "CANCELLED" ? (
+                <LiveBagTracking
+                  bag={data.bag}
+                  token={token}
+                  onPay={(snapshot) => {
+                    setBalance(snapshot);
+                    setCheckout(snapshot.checkoutId);
+                  }}
+                  onChanged={() => setRevision((n) => n + 1)}
+                />
+              ) : null}
               <section
                 aria-labelledby="pedido-entrega"
                 className="rounded-[14px] border border-[var(--b-line)] p-3.5"
@@ -344,10 +360,14 @@ export default function LiveOrderTracking({ token }: { token: string }) {
                   storeId={data.storeId}
                   visitor={token}
                   checkoutId={checkout}
+                  initial={balance?.checkoutId === checkout ? balance : null}
                   storeName={look.displayName}
                   continueLabel="Volver a mi pedido"
                   showTrackingLink={false}
-                  onClose={() => setCheckout(null)}
+                  onClose={() => {
+                    setCheckout(null);
+                    setBalance(null);
+                  }}
                   onUpdated={() => setRevision((n) => n + 1)}
                 />
               ) : null}

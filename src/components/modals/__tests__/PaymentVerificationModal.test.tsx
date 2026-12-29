@@ -390,7 +390,7 @@ describe('PaymentVerificationModal — corregir monto de un pago PENDING', () =>
     renderModal({ canApprove: false });
 
     // El resumen del pago se renderiza (esperamos a que cargue).
-    expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+    expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /corregir monto/i }),
     ).not.toBeInTheDocument();
@@ -477,8 +477,9 @@ describe('PaymentVerificationModal — comprobantes con sesión autenticada', ()
     const amountInput = await screen.findByLabelText('Monto *');
     await userEvent.type(amountInput, '25');
     await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
     const file = new File(['receipt'], 'comprobante.pdf', { type: 'application/pdf' });
-    await userEvent.upload(screen.getByLabelText('Comprobante (opcional)'), file);
+    await userEvent.upload(screen.getByLabelText('Comprobante *'), file);
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -536,11 +537,11 @@ describe('PaymentVerificationModal — comprobantes con sesión autenticada', ()
     rerender(<PaymentVerificationModal open onClose={onClose} orderId="order-2" orderNumber="ORD-002" />);
     await waitFor(() => expect(mockedAxiosAuth.get).toHaveBeenCalledTimes(2));
     await act(async () => { resolveSecond({ data: secondOrder }); });
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     await act(async () => { resolveFirst({ data: firstOrder }); });
 
     expect(screen.getByRole('heading', { name: /ORD-002/ })).toBeInTheDocument();
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ver comprobante' })).not.toBeInTheDocument();
     const file = new File(['receipt'], 'comprobante.jpg', { type: 'image/jpeg' });
     await userEvent.upload(container.querySelector('input[type="file"].hidden') as HTMLInputElement, file);
@@ -620,7 +621,7 @@ describe('PaymentVerificationModal — restricción de Aprobar/Rechazar a /finan
 
       // El resto del modal (crear pago, subir comprobante) sigue disponible
       // fuera de Finanzas — el resumen del pago carga igual.
-      expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+      expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /aprobar/i }),
       ).not.toBeInTheDocument();
@@ -802,6 +803,11 @@ describe("PaymentVerificationModal — conserva anticipos vinculados al converti
     renderModal();
     await userEvent.type(await screen.findByLabelText("Monto *"), "60");
     await userEvent.selectOptions(screen.getByRole("combobox"), "PLIN");
+    await userEvent.type(screen.getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(
+      screen.getByLabelText("Comprobante *"),
+      new File(["receipt"], "plin.pdf", { type: "application/pdf" }),
+    );
     await userEvent.click(
       screen.getByRole("button", { name: /registrar pago/i }),
     );
@@ -921,7 +927,8 @@ describe("PaymentVerificationModal — adelantos Shopify COD desde Gestión CC",
 
     await userEvent.type(await screen.findByLabelText("Monto *"), "35.50");
     await userEvent.selectOptions(screen.getByRole("combobox"), "YAPE");
-    await userEvent.upload(screen.getByLabelText("Comprobante (opcional)"), file);
+    await userEvent.type(screen.getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(screen.getByLabelText("Comprobante *"), file);
     const submit = screen.getByRole("button", { name: "Registrar Pago" });
     expect(submit).toBeEnabled();
     expect(screen.queryByRole("button", { name: /aprobar|rechazar/i })).not.toBeInTheDocument();
@@ -1056,7 +1063,11 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
     const dateInput = screen.getByLabelText('Fecha de pago *');
     await userEvent.clear(dateInput);
     await userEvent.type(dateInput, '2026-11-13');
-    await userEvent.type(screen.getByLabelText('Código de operación'), ' 00123456 ');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), ' 00123456 ');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -1074,6 +1085,11 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
     const dateInput = screen.getByLabelText('Fecha de pago *');
     await userEvent.clear(dateInput);
     await userEvent.type(dateInput, '2999-01-01');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -1106,6 +1122,59 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
       ),
     );
     expect(mockToast.success).toHaveBeenCalledWith('Datos del pago actualizados');
+  });
+});
+
+describe('PaymentVerificationModal — Nº de operación y comprobante obligatorios', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxiosAuth.get.mockResolvedValue({ data: makeOrderData(null) });
+    mockedAxiosAuth.post.mockResolvedValue({ data: {} });
+  });
+
+  it('Yape sin Nº ni captura: avisa, bloquea el botón y no envía', async () => {
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '89');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+
+    expect(screen.getByLabelText('Código de operación *')).toBeInTheDocument();
+    expect(screen.getByTestId('pago-falta-nro')).toBeInTheDocument();
+    expect(screen.getByTestId('pago-falta-comprobante')).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Registrar Pago' });
+    expect(submit).toBeDisabled();
+    await userEvent.click(submit);
+    expect(mockedAxiosAuth.post).not.toHaveBeenCalled();
+  });
+
+  it('Efectivo no exige Nº ni comprobante', async () => {
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '30');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'EFECTIVO');
+
+    expect(screen.queryByTestId('pago-falta-nro')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pago-falta-comprobante')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('muestra el mensaje real del servidor cuando rechaza el pago', async () => {
+    mockedAxiosAuth.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 400, data: { message: 'El número de operación es obligatorio para YAPE.' } },
+    });
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '89');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith('El número de operación es obligatorio para YAPE.'),
+    );
   });
 });
 

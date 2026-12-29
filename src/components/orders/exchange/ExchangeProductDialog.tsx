@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowRightLeft, CheckCircle2 } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,9 +14,12 @@ import { classifyExchangeError, newExchangeKey, type ExchangeableLine } from "@/
 import { variantLabel } from "@/lib/packs/packMath";
 
 const MAX_REASON = 255;
+const WARRANTY_REASON = "Garantía";
 
 /**
  * FEAT-24 H12 (H12-D2) — «Cambiar producto»: la línea, el producto nuevo, cuántas unidades y el motivo.
+ * Garantía: el producto nuevo puede ser el mismo (unidad de reemplazo). El pedido de cambio sale sin cobro y la
+ * unidad fallada queda por recibir en Recepciones, donde se recibe como reingreso o merma.
  * Cada intento lleva una clave de idempotencia: si no hubo respuesta (o quedó pendiente) se reintenta con
  * la misma clave y los datos quedan fijos; si el servidor lo rechazó (409 y otros 4xx), se muestra su
  * mensaje y el próximo intento usa una clave nueva.
@@ -47,6 +50,13 @@ export function ExchangeProductDialog({
   const keyRef = useRef(newExchangeKey());
   const line = lines.find((candidate) => candidate.itemId === itemId);
   const locked = uncertain || saving;
+  const sameProduct = !!line && !!newVariant && newVariant.id === line.variantId;
+
+  const pickSameProduct = () => {
+    if (!line) return;
+    setNewVariant({ id: line.variantId, label: variantLabel(line.productName, line.attributes) });
+    if (!reason.trim()) setReason(WARRANTY_REASON);
+  };
 
   const submit = async () => {
     const qty = Number(quantity);
@@ -84,7 +94,7 @@ export function ExchangeProductDialog({
         <DialogHeader>
           <DialogTitle>Cambiar producto · {orderNumber}</DialogTitle>
           <DialogDescription>
-            Lo que el cliente devuelve queda por recibir en Recepciones y se crea un pedido de cambio con el producto nuevo. Si el nuevo cuesta más, ese pedido cobra la diferencia.
+            Para garantía o cambio de talla, sin anular la venta. Lo que el cliente devuelve queda por recibir en Recepciones y se crea un pedido de cambio con el producto nuevo. Si el nuevo cuesta más, ese pedido cobra la diferencia.
           </DialogDescription>
         </DialogHeader>
         {result ? (
@@ -123,12 +133,20 @@ export function ExchangeProductDialog({
               <>
                 <div className="space-y-1">
                   {newVariant ? <p className="flex items-center gap-1.5 text-sm"><ArrowRightLeft className="h-4 w-4" aria-hidden="true" />Producto nuevo: <b>{newVariant.label}</b></p> : null}
+                  <Button type="button" variant="outline" size="sm" disabled={locked || sameProduct} onClick={pickSameProduct}>
+                    <ShieldCheck className="mr-1 h-4 w-4" aria-hidden="true" />
+                    Mismo producto (garantía)
+                  </Button>
                   <VariantSearchPicker
                     label="Producto nuevo"
-                    excludeIds={[line.variantId]}
                     disabled={locked}
                     onSelect={(picked) => setNewVariant({ id: picked.variant_id, label: searchResultLabel(picked) })}
                   />
+                  {sameProduct ? (
+                    <p className="text-xs text-muted-foreground">
+                      El cliente recibe una unidad nueva del mismo producto, sin cobro. La unidad fallada queda por recibir en Recepciones: al recibirla, elige «Merma» si no se puede vender.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="exchange-qty">Unidades</Label>
@@ -136,7 +154,7 @@ export function ExchangeProductDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="exchange-reason">Motivo <span className="text-muted-foreground">(opcional)</span></Label>
-                  <Textarea id="exchange-reason" value={reason} maxLength={MAX_REASON} disabled={locked} onChange={(event) => setReason(event.target.value)} placeholder="Ej.: talla equivocada" rows={2} />
+                  <Textarea id="exchange-reason" value={reason} maxLength={MAX_REASON} disabled={locked} onChange={(event) => setReason(event.target.value)} placeholder="Ej.: garantía por falla, talla equivocada" rows={2} />
                 </div>
               </>
             ) : null}

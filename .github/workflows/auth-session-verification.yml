@@ -26,37 +26,16 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/auth-session-verification.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'src/app/api/auth/**'
-      - 'src/lib/server/authProxy.ts'
-      - 'src/lib/axiosAuth.ts'
-      - 'src/lib/tokenStore.ts'
-      - 'src/lib/sessionRefresh.ts'
-      - 'src/lib/__tests__/axiosAuth*.test.ts'
-      - 'src/app/registrar-venta/__tests__/sessionRecovery.integration.test.tsx'
-      - 'src/contexts/AuthContext.tsx'
-      - 'src/contexts/__tests__/AuthContext*.test.tsx'
-      - 'src/components/layout/AppContainer.tsx'
-      - 'src/components/layout/__tests__/AppContainer*.test.tsx'
-      - 'src/components/auth/AuthGuard.tsx'
-      - 'src/components/advertising/__tests__/AdvertisingSessionRecovery.test.tsx'
-      - 'src/app/configuracion/integraciones/publicidad/callback/**'
-      - 'src/components/forms/LoginForm.tsx'
-      - 'src/components/forms/__tests__/LoginForm*.test.tsx'
-      - 'src/services/onboardingService.ts'
-      - 'src/services/__tests__/onboardingService.auth.test.ts'
-      - 'scripts/verify-safari-auth.mjs'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/auth-session-verification.yml'
+      - '!**.md'
+      - '!docs/**'
+      - '!evidencias/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: auth-session-${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

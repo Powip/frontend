@@ -218,6 +218,7 @@ export const WHATSAPP_TABS = {
   SCHEDULING: "programacion",
   CONVERSATIONS: "conversaciones",
   HISTORY: "historial",
+  HOURS: "horarios",
   SETTINGS: "ajustes",
 } as const;
 

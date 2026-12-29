@@ -14,4 +14,7 @@ export interface SunatDocumentSequence {
    * issuer - enforced backend-side, mirrored here read-only.
    */
   isDefault: boolean;
+
+  /** Punto de venta POS al que está asignada la serie; null = serie general. */
+  posPointId: string | null;
 }

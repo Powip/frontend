@@ -10,7 +10,16 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { usePauProviders, usePauSettings, usePauUsage, useUpdatePauSettings } from "@/hooks/useCrmPau";
-import type { ConversationChannel, PauCapability, PauChannelKey, PauConfig, PauConfigInput, PauModelTask, PauPhase } from "@/types/crm";
+import type {
+  ConversationChannel,
+  PauCapability,
+  PauChannelKey,
+  PauConfig,
+  PauConfigInput,
+  PauModelTask,
+  PauPhase,
+  SoloPauConfig,
+} from "@/types/crm";
 import ChannelBadge from "./ChannelBadge";
 import { NATIVE_SELECT_CLASS } from "./format";
 
@@ -52,6 +61,49 @@ const CAPABILITIES: Array<{ key: PauCapability; label: string; hint?: string }> 
   { key: "material", label: "Enviar fotos y testimonios" },
   { key: "discounts", label: "Dar descuentos", hint: "Apagado: si piden rebaja, pasa la conversación a una persona" },
 ];
+
+/** CRM v16 17.5: ofertas y cierre con lo mismo que usa el equipo. */
+export const OFFER_CAPABILITIES: Array<{ key: PauCapability; label: string; hint: string; fallback: boolean }> = [
+  {
+    key: "rompeVisto",
+    label: "Enviar los rompe vistos de cada producto",
+    hint: "Con su foto, video o audio, a la hora configurada en el producto",
+    fallback: true,
+  },
+  {
+    key: "rompeVistoClose",
+    label: "Cerrar la venta con el descuento",
+    hint: "Si el cliente acepta dentro de la vigencia: aplica precio, regalo y envío gratis, arma el pedido y cobra según la política",
+    fallback: true,
+  },
+  {
+    key: "rompeVistoMin",
+    label: "Negociar hasta el precio mínimo del descuento",
+    hint: "Solo si el producto permite bajar el precio; nunca por debajo del mínimo",
+    fallback: false,
+  },
+  {
+    key: "packsUpsell",
+    label: "Ofrecer packs y upsell",
+    hint: "Según «Cómo se venden los packs en el chat» y el upsell de cada producto",
+    fallback: true,
+  },
+  {
+    key: "quickReplies",
+    label: "Usar las respuestas rápidas del negocio con su adjunto",
+    hint: "Las propias de cada vendedora no las usa",
+    fallback: true,
+  },
+  {
+    key: "codConfirm",
+    label: "Confirmar pedidos COD sola",
+    hint: "Cuando pagó el adelanto y los datos y la agencia están completos; si falta algo, lo pide por WhatsApp",
+    fallback: false,
+  },
+];
+
+/** Valores del mockup 17.5 si el servidor aún no los envía. */
+export const SOLO_PAU_DEFAULT: SoloPauConfig = { rescate: "pau_avisa", reclamo: "pau_avisa", codReminders: 3, codNoAnswer: "admin" };
 
 /** Fijo de POWIP para todas las tiendas (mockup 152). */
 export const PAU_PRINCIPLES = [
@@ -373,85 +425,174 @@ export function CapabilitiesSection() {
       }}
     />
   );
+  const solo = { ...SOLO_PAU_DEFAULT, ...config.soloPau };
+  const saveSolo = (patch: Partial<SoloPauConfig>) => save({ soloPau: patch }, "Guardado");
+  const soloSelect = <K extends keyof SoloPauConfig>(
+    key: K,
+    label: string,
+    options: Array<[SoloPauConfig[K], string]>,
+    width = "w-full max-w-full sm:w-auto",
+  ) => (
+    <select
+      aria-label={label}
+      className={cn(NATIVE_SELECT_CLASS, "h-9", width)}
+      disabled={saving}
+      value={String(solo[key])}
+      onChange={(e) => {
+        const picked = options.find(([v]) => String(v) === e.target.value);
+        if (picked) saveSolo({ [key]: picked[0] } as Partial<SoloPauConfig>);
+      }}
+    >
+      {options.map(([v, n]) => (
+        <option key={String(v)} value={String(v)}>
+          {n}
+        </option>
+      ))}
+    </select>
+  );
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <Card id="pau-perm-h" title="Lo que Pau puede hacer sola">
-        <div>
-          {CAPABILITIES.map((c) => (
-            <Row key={c.key} label={c.label} hint={c.hint}>
-              <Switch
-                aria-label={c.label}
-                checked={config.capabilities[c.key]}
-                disabled={saving}
-                onCheckedChange={(v) => save({ capabilities: { [c.key]: v } }, "Permisos guardados")}
-              />
-            </Row>
-          ))}
-        </div>
-      </Card>
-      <div className="space-y-4">
-        <Card id="pau-escalera" title="Cobranza · escalera de recordatorios" subtitle="Lo que Pau envía si el cliente no paga.">
-          <ol className="space-y-2">
-            {reminders.map((r, i) => (
-              <li key={i} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2">
-                <Input
-                  aria-label={`Cuándo, paso ${i + 1}`}
-                  className="h-9 w-full"
-                  maxLength={20}
-                  value={r.after}
-                  onChange={(e) => setSteps(reminders.map((x, j) => (j === i ? { ...x, after: e.target.value } : x)))}
-                />
-                <Input
-                  aria-label={`Qué envía, paso ${i + 1}`}
-                  className="h-9"
-                  maxLength={500}
-                  value={r.text}
-                  onChange={(e) => setSteps(reminders.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-                />
-              </li>
-            ))}
-          </ol>
-          {steps && (
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setSteps(null)}>
-                Descartar
-              </Button>
-              <Button
-                size="sm"
-                disabled={saving}
-                onClick={() =>
-                  save({ reminders: steps }, "Escalera de cobranza guardada")
-                }
-              >
-                Guardar escalera
-              </Button>
-            </div>
-          )}
-        </Card>
-        <Card id="pau-handoff-h" title="Cuándo pasa a una persona" subtitle="La conversación pasa según el reparto de chats">
+    <div className="space-y-4">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Card id="pau-perm-h" title="Lo que Pau puede hacer sola">
           <div>
-            <Row label="El cliente pide hablar con alguien">
-              <Switch aria-label="Pide persona" checked={h.asksPerson} disabled={saving} onCheckedChange={(v) => save({ handoff: { asksPerson: v } })} />
+            {CAPABILITIES.map((c) => (
+              <Row key={c.key} label={c.label} hint={c.hint}>
+                <Switch
+                  aria-label={c.label}
+                  checked={config.capabilities[c.key]}
+                  disabled={saving}
+                  onCheckedChange={(v) => save({ capabilities: { [c.key]: v } }, "Permisos guardados")}
+                />
+              </Row>
+            ))}
+          </div>
+        </Card>
+        <div className="space-y-4">
+          <Card id="pau-escalera" title="Cobranza · escalera de recordatorios" subtitle="Lo que Pau envía si el cliente no paga.">
+            <ol className="space-y-2">
+              {reminders.map((r, i) => (
+                <li key={i} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2">
+                  <Input
+                    aria-label={`Cuándo, paso ${i + 1}`}
+                    className="h-9 w-full"
+                    maxLength={20}
+                    value={r.after}
+                    onChange={(e) => setSteps(reminders.map((x, j) => (j === i ? { ...x, after: e.target.value } : x)))}
+                  />
+                  <Input
+                    aria-label={`Qué envía, paso ${i + 1}`}
+                    className="h-9"
+                    maxLength={500}
+                    value={r.text}
+                    onChange={(e) => setSteps(reminders.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                  />
+                </li>
+              ))}
+            </ol>
+            {steps && (
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setSteps(null)}>
+                  Descartar
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={saving}
+                  onClick={() =>
+                    save({ reminders: steps }, "Escalera de cobranza guardada")
+                  }
+                >
+                  Guardar escalera
+                </Button>
+              </div>
+            )}
+          </Card>
+          <Card id="pau-handoff-h" title="Cuándo pasa a una persona" subtitle="La conversación pasa según el reparto de chats">
+            <div>
+              <Row label="El cliente pide hablar con alguien">
+                <Switch aria-label="Pide persona" checked={h.asksPerson} disabled={saving} onCheckedChange={(v) => save({ handoff: { asksPerson: v } })} />
+              </Row>
+              <Row label="Hay un reclamo">
+                <Switch aria-label="Reclamo" checked={h.complaint} disabled={saving} onCheckedChange={(v) => save({ handoff: { complaint: v } })} />
+              </Row>
+              <Row label="No resuelve después de">
+                {numberInput("afterFailedAttempts", "Intentos", "w-20")}
+                <span className="text-xs text-muted-foreground">intentos</span>
+              </Row>
+              <Row label="El pedido pasa de" hint="Las ventas grandes las cierra una persona">
+                <span className="text-xs text-muted-foreground">S/</span>
+                {numberInput("amountOver", "Monto", "w-28")}
+              </Row>
+              <Row label="Cliente con historial de rechazo">
+                <Switch aria-label="Riesgo" checked={h.codRisk} disabled={saving} onCheckedChange={(v) => save({ handoff: { codRisk: v } })} />
+              </Row>
+              <Row label="Compras por mayor" hint="Pasa al embudo Mayorista">
+                <Switch aria-label="Mayorista" checked={h.wholesale} disabled={saving} onCheckedChange={(v) => save({ handoff: { wholesale: v } })} />
+              </Row>
+            </div>
+            <p className="text-xs text-muted-foreground">En la bandeja verás «Pau pidió ayuda».</p>
+          </Card>
+        </div>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Card
+          id="pau-ofertas-h"
+          title="Ofertas y cierre: lo que Pau puede hacer sola"
+          subtitle="Los mismos rompe vistos, packs, upsell y respuestas que usa tu equipo"
+        >
+          <div data-testid="pau-offer-capabilities">
+            {OFFER_CAPABILITIES.map((c) => (
+              <Row key={c.key} label={c.label} hint={c.hint}>
+                <Switch
+                  aria-label={c.label}
+                  checked={config.capabilities[c.key] ?? c.fallback}
+                  disabled={saving}
+                  onCheckedChange={(v) => save({ capabilities: { [c.key]: v } }, "Permisos guardados")}
+                />
+              </Row>
+            ))}
+          </div>
+        </Card>
+        <Card
+          id="pau-solo-h"
+          title="Si la tienda vende solo con Pau"
+          subtitle="Cuando no hay vendedoras ni caller para esa tienda o cola"
+        >
+          <div data-testid="pau-solo-card">
+            <Row label="Si se cumple una regla de Rescate">
+              {soloSelect("rescate", "Si se cumple una regla de Rescate", [
+                ["pau_avisa", "Pau sigue atendiendo y avisa al administrador"],
+                ["admin", "Queda en Rescate para el administrador"],
+              ])}
             </Row>
-            <Row label="Hay un reclamo">
-              <Switch aria-label="Reclamo" checked={h.complaint} disabled={saving} onCheckedChange={(v) => save({ handoff: { complaint: v } })} />
+            <Row label="Rompe visto con «La vendedora asignada»" hint="Sin vendedora, lo envía Pau">
+              <Badge variant="secondary">Lo envía Pau</Badge>
             </Row>
-            <Row label="No resuelve después de">
-              {numberInput("afterFailedAttempts", "Intentos", "w-20")}
-              <span className="text-xs text-muted-foreground">intentos</span>
+            <Row label="Reclamos, cambios y devoluciones">
+              {soloSelect("reclamo", "Reclamos, cambios y devoluciones", [
+                ["pau_avisa", "Pau responde con la política y avisa al administrador"],
+                ["admin", "Pau toma los datos y lo deja al administrador"],
+              ])}
             </Row>
-            <Row label="El pedido pasa de" hint="Las ventas grandes las cierra una persona">
-              <span className="text-xs text-muted-foreground">S/</span>
-              {numberInput("amountOver", "Monto", "w-28")}
+            <Row
+              label="Pedidos COD sin caller"
+              hint="Pau no llama: envía la escalera de recordatorios por WhatsApp y confirma sola si tiene el permiso"
+            >
+              <span className="text-xs text-muted-foreground">tras</span>
+              {soloSelect(
+              "codReminders",
+              "Recordatorios COD",
+              [1, 2, 3, 4, 5].map((n) => [n, String(n)] as [number, string]),
+              "w-16",
+            )}
+              <span className="text-xs text-muted-foreground">recordatorios</span>
             </Row>
-            <Row label="Cliente con historial de rechazo">
-              <Switch aria-label="Riesgo" checked={h.codRisk} disabled={saving} onCheckedChange={(v) => save({ handoff: { codRisk: v } })} />
-            </Row>
-            <Row label="Compras por mayor" hint="Pasa al embudo Mayorista">
-              <Switch aria-label="Mayorista" checked={h.wholesale} disabled={saving} onCheckedChange={(v) => save({ handoff: { wholesale: v } })} />
+            <Row label="Si el COD no responde a los recordatorios">
+              {soloSelect("codNoAnswer", "Si el COD no responde a los recordatorios", [
+                ["admin", "Queda para el administrador"],
+                ["anular", "Se anula con motivo «No contesta»"],
+              ])}
             </Row>
           </div>
-          <p className="text-xs text-muted-foreground">En la bandeja verás «Pau pidió ayuda».</p>
         </Card>
       </div>
     </div>

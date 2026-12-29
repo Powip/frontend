@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ScanBarcode } from "lucide-react";
+import { Check, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +70,50 @@ type Feedback = { kind: "error" | "ok" | "queued"; text: string };
 type Outcome = { kind: "error" | "pending" | "info"; text: string };
 
 const lineName = (line: PickingLine) => line.productName || line.sku || "Producto";
+
+const unitLabel = (line: PickingLine) => (line.trackingMode === "IMEI" ? "IMEI" : "serie");
+
+/** IMEI/serie que acaba de tomar el escaneo (comparando con la vista anterior). */
+function newPickedCode(previous: PickingView | undefined, line: PickingLine): string | null {
+  const before = new Set(previous?.lines.find((candidate) => candidate.itemId === line.itemId)?.pickedCodes ?? []);
+  return (line.pickedCodes ?? []).find((code) => !before.has(code)) ?? null;
+}
+
+/**
+ * Series/IMEI: la línea se toma escaneando el IMEI o la serie de cada equipo (el SKU no cuenta). Se listan los
+ * reservados para el pedido con su check, para que el operador saque justo esos.
+ */
+function TrackedUnits({ line }: { line: PickingLine }) {
+  if (!line.trackingMode) return null;
+  const picked = new Set(line.pickedCodes ?? []);
+  const label = unitLabel(line);
+  return (
+    <div className="mt-1 space-y-1" data-testid={`picking-units-${line.itemId}`}>
+      {line.unitsMissing ? (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          Falta elegir {line.unitsMissing} {label === "IMEI" ? "IMEI" : "serie(s)"} en el pedido: no se puede tomar todavía.
+        </p>
+      ) : null}
+      {line.unitCodes?.length ? (
+        <>
+          <p className="text-xs text-muted-foreground">Escanea el {label} de cada equipo:</p>
+          <ul className="space-y-0.5" aria-label={`${label} reservados de ${lineName(line)}`}>
+            {line.unitCodes.map((code) => (
+              <li key={code} className="flex items-center gap-1.5 text-xs">
+                {picked.has(code) ? (
+                  <Check className="h-3.5 w-3.5 text-teal-700 dark:text-teal-300" aria-label="tomado" />
+                ) : (
+                  <span className="inline-block h-3.5 w-3.5 rounded-sm border border-muted-foreground/40" aria-label="por tomar" />
+                )}
+                <span className={`font-mono ${picked.has(code) ? "text-teal-700 dark:text-teal-300" : ""}`}>{code}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 export default function PickingPanel({
   orderId,
@@ -142,9 +186,12 @@ export default function PickingPanel({
         }
         const { previous, merged } = store(written.result);
         const line = pickedLine(previous, merged);
+        const unit = line?.trackingMode ? newPickedCode(previous, line) : null;
         setFeedback({
           kind: "ok",
-          text: line ? `+1: ${lineName(line)} (${line.picked} de ${line.quantity})` : `Código ${clean} registrado`,
+          text: line
+            ? `+1: ${lineName(line)}${unit ? ` · ${unitLabel(line) === "IMEI" ? "IMEI" : "Serie"} ${unit}` : ""} (${line.picked} de ${line.quantity})`
+            : `Código ${clean} registrado`,
         });
         signal("ok");
       } catch (error) {
@@ -254,7 +301,7 @@ export default function PickingPanel({
             autoFocus
             autoComplete="off"
             value={code}
-            placeholder="Escanea el SKU o el código de barras"
+            placeholder="Escanea el SKU, el código de barras o el IMEI/serie"
             onChange={(event) => setCode(event.target.value)}
           />
         </form>
@@ -286,6 +333,7 @@ export default function PickingPanel({
                   {!line.linked ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">Sin vincular al catálogo: no se puede escanear.</p>
                   ) : null}
+                  <TrackedUnits line={line} />
                 </div>
                 <div className="shrink-0 text-right text-sm">
                   <p className="tabular-nums font-semibold">
@@ -299,7 +347,7 @@ export default function PickingPanel({
                 </div>
               </div>
               {line.manual > 0 ? <p className="mt-1 text-xs text-muted-foreground">{line.manual} sin escanear</p> : null}
-              {allowManual && line.pending > 0 ? (
+              {allowManual && line.pending > 0 && !line.trackingMode ? (
                 <Button
                   size="sm"
                   variant="outline"
@@ -334,6 +382,7 @@ export default function PickingPanel({
                     {!line.linked ? (
                       <span className="block text-xs text-amber-700 dark:text-amber-300">Sin vincular al catálogo: no se puede escanear.</span>
                     ) : null}
+                    <TrackedUnits line={line} />
                   </td>
                   <td className="px-4 py-3 tabular-nums">
                     {line.picked} de {line.quantity}
@@ -347,7 +396,7 @@ export default function PickingPanel({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {allowManual && line.pending > 0 ? (
+                    {allowManual && line.pending > 0 && !line.trackingMode ? (
                       <Button
                         size="sm"
                         variant="outline"

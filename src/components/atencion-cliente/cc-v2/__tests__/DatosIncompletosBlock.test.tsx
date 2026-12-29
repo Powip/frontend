@@ -41,6 +41,29 @@ test("permite corregir y guardar el DNI importado aunque ya tenga ocho dígitos"
   expect(baseProps.onDatosCompletos).toHaveBeenCalledTimes(1);
 });
 
+test("en envío a agencia la dirección «-» no se marca como problema", () => {
+  render(<DatosIncompletosBlock {...baseProps} customer={{ ...customer, address: "-" }} addressOptional />);
+  expect(screen.queryByText(/Datos incompletos o corruptos/)).toBeNull();
+  expect(screen.queryByLabelText(/^Dirección/)).toBeNull();
+});
+
+test("a domicilio la dirección «-» sí se marca como problema", () => {
+  render(<DatosIncompletosBlock {...baseProps} customer={{ ...customer, address: "-" }} />);
+  expect(screen.getByText(/Datos incompletos o corruptos/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Dirección")).toBeInTheDocument();
+});
+
+test("en envío a agencia se puede guardar con la dirección vacía", async () => {
+  jest.mocked(updateDatosClienteCC).mockResolvedValue({} as never);
+  render(<DatosIncompletosBlock {...baseProps} customer={{ ...customer, address: "" }} addressOptional />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Editar DNI y dirección" }));
+  expect(screen.getByLabelText("Dirección (opcional)")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Actualizar Datos" }));
+
+  await waitFor(() => expect(updateDatosClienteCC).toHaveBeenCalledWith("order-1", expect.objectContaining({ address: "" })));
+});
+
 test("conserva el borrador si el cliente vuelve a renderizarse con los mismos datos", () => {
   const { rerender } = render(<DatosIncompletosBlock {...baseProps} />);
   fireEvent.click(screen.getByRole("button", { name: "Editar DNI y dirección" }));
@@ -89,9 +112,9 @@ test("permite ingresar un DNI sin campos de dirección cuando no hay cliente car
   }));
 });
 
-describe("DNI faltante: no bloquea aceptar la venta, solo el despacho", () => {
+describe("DNI faltante: aviso informativo (se exige para confirmar el despacho)", () => {
   const RED_WARNING = "Datos incompletos o corruptos — corregir antes de continuar";
-  const DNI_NOTICE = "Falta el DNI del cliente: no hace falta para confirmar la venta, pero sí para confirmar el despacho.";
+  const DNI_NOTICE = "Falta el DNI del cliente: es obligatorio para confirmar el despacho.";
 
   test.each([null, "", "   "])("con DNI vacío (%p) y dirección completa muestra un aviso informativo, no el cartel rojo", (dniCliente) => {
     render(<DatosIncompletosBlock {...baseProps} dniCliente={dniCliente} />);

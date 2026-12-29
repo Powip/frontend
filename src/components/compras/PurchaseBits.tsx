@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Building2, ClipboardList, ShoppingCart, Undo2 } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, ShoppingCart, Tags, Undo2 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   formatMoney,
@@ -28,6 +28,8 @@ export const PURCHASE_TABS = [
   { value: "/compras/sugerido", label: "Pedido sugerido", icon: ShoppingCart },
   { value: "/proveedores", label: "Proveedores", icon: Building2 },
   { value: "/compras/devoluciones", label: "Devoluciones a proveedor", icon: Undo2 },
+  // Corrección del costo de entrada de lo ya recibido, por producto o variante.
+  { value: "/compras/actualizar-costos", label: "Actualizar costos", icon: Tags },
   // FEAT-24 H10-D7: reporte de compras del periodo.
   { value: "/compras/reporte", label: "Reporte de compras", icon: BarChart3 },
 ] as const;

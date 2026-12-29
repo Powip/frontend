@@ -2,6 +2,7 @@ import type { OrderStatus } from "@/interfaces/IOrder";
 import { DELIVERY_TYPE_OPTIONS } from "@/constants/operationsDomain";
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { isCourierDelivery } from "@/utils/domain/courier-delivery";
+import { isShalomCourier } from "@/features/shipping/rules/saleShipping";
 import type { Sale } from "./types";
 
 /**
@@ -29,7 +30,8 @@ export type GuideBlockReason =
   | "STATUS_NOT_ALLOWED"
   | "PICKUP_IN_STORE"
   | "MISSING_DELIVERY_TYPE"
-  | "UNSUPPORTED_DELIVERY_TYPE";
+  | "UNSUPPORTED_DELIVERY_TYPE"
+  | "SHALOM_AGENCY_PENDING";
 
 export interface BlockedGuideSale {
   sale: Sale;
@@ -51,13 +53,27 @@ export function deliveryTypeLabel(value?: string | null): string {
   );
 }
 
+/**
+ * Venta con Shalom y «Recojo en agencia» a la que aún no se le eligió la agencia de destino («Por confirmar»).
+ * Sin agencia no se arma ni se envía la guía de Shalom.
+ */
+export function isShalomAgencyPending(
+  sale: Pick<Sale, "deliveryType" | "courier" | "deliveryAgency">,
+): boolean {
+  return (
+    normalizeDeliveryType(sale.deliveryType) === "PUNTO_EXTERNO" &&
+    isShalomCourier({ name: sale.courier }) &&
+    !(sale.deliveryAgency ?? "").trim()
+  );
+}
+
 /** `null` = elegible. El orden solo decide qué motivo se muestra cuando hay
  *  varios: estado y guía primero, porque editar la entrega no los resuelve. */
 export function getGuideBlockReason(sale: Sale): GuideBlockReason | null {
   if (sale.guideNumber) return "HAS_GUIDE";
   if (!GUIDE_ELIGIBLE_STATUSES.includes(sale.status))
     return "STATUS_NOT_ALLOWED";
-  if (isCourierDelivery(sale)) return null;
+  if (isCourierDelivery(sale)) return isShalomAgencyPending(sale) ? "SHALOM_AGENCY_PENDING" : null;
   const normalized = normalizeDeliveryType(sale.deliveryType);
   if (normalized === "RETIRO_TIENDA") return "PICKUP_IN_STORE";
   if (!normalized) return "MISSING_DELIVERY_TYPE";
@@ -79,6 +95,8 @@ export function guideBlockReasonLabel(
       return "No tiene tipo de entrega configurado";
     case "UNSUPPORTED_DELIVERY_TYPE":
       return `Tipo de entrega «${deliveryTypeLabel(sale.deliveryType)}» no admite guía`;
+    case "SHALOM_AGENCY_PENDING":
+      return "Falta confirmar la agencia de Shalom de destino";
   }
 }
 

@@ -96,6 +96,8 @@ export type UpdateClientPayload = Partial<{
   latitude: number | null;
   longitude: number | null;
   googleMapsUrl: string | null;
+  /** Los pedidos sin dirección propia se quedan con la que tenía la ficha antes de este cambio. */
+  keepOrderAddresses: boolean;
 }>;
 
 export async function updateClient(

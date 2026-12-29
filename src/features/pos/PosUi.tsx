@@ -12,18 +12,10 @@ import {
   Store,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorTexto, Pastilla } from "@/features/equipo/EquipoUi";
 import { exportToExcel } from "@/lib/excel";
@@ -325,73 +317,6 @@ export function FiltroRango({ f }: { f: ReturnType<typeof useRango> }) {
         </>
       )}
     </div>
-  );
-}
-
-interface PinProps {
-  open: boolean;
-  titulo?: string;
-  detalle?: string;
-  onClose: () => void;
-  /** Recibe el PIN ya validado; quien llama lo manda al servidor con la acción. */
-  onOk: (pin: string, supervisor: string) => void;
-}
-
-/** «Autorización de supervisor» del mockup: valida el PIN con el servidor antes de seguir. */
-export function PinDialog({
-  open,
-  titulo = "Autorización de supervisor",
-  detalle,
-  onClose,
-  onOk,
-}: PinProps) {
-  const [pin, setPin] = useState("");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: se limpia cada vez que se abre
-  useEffect(() => setPin(""), [open]);
-  const validar = useMutation({
-    mutationFn: () => posApi.validarPin(pin),
-    onSuccess: (r) => onOk(pin, r.supervisor),
-    onError: (e) => toast.error(errorTexto(e, "PIN incorrecto.")),
-  });
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="font-montserrat">{titulo}</DialogTitle>
-          <DialogDescription>
-            {detalle ?? "Esta acción necesita el PIN de un supervisor."}
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (pin.length >= 4) validar.mutate();
-          }}
-          className="space-y-4"
-        >
-          <input
-            autoFocus
-            type="password"
-            inputMode="numeric"
-            autoComplete="off"
-            aria-label="PIN de supervisor"
-            placeholder="PIN"
-            maxLength={8}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-            className={cn(inputCls, "h-12 text-center text-xl tracking-[0.5em]")}
-          />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={pin.length < 4 || validar.isPending}>
-              {validar.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Autorizar
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 

@@ -3,6 +3,7 @@ import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import { useAuth } from "@/contexts/AuthContext";
 import { API } from "@/lib/api";
 import axiosAuth from "@/lib/axiosAuth";
+import { asShippingRecipient } from "@/utils/shippingRecipient";
 
 const READ_CONCURRENCY = 5;
 const MISMATCH_MESSAGE = "El comprobante no corresponde al pedido solicitado";
@@ -41,7 +42,7 @@ export function useOlvaBulkOrders({ open, companyId, orderIds }: UseOlvaBulkOrde
           throw new Error(MISMATCH_MESSAGE);
         }
 
-        return { ...data, id };
+        return { ...asShippingRecipient(data), id };
       };
 
       const orders: OrderDetail[] = [];

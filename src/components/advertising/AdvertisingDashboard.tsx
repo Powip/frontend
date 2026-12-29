@@ -159,7 +159,7 @@ export function AdvertisingConnections({
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   {connection.available
-                    ? `${enabled.length} ${enabled.length === 1 ? "cuenta activa" : "cuentas activas"} · ${accounts.length} con datos guardados`
+                    ? `${enabled.length} ${enabled.length === 1 ? "cuenta activa" : "cuentas activas"} · ${accounts.length} ${accounts.length === 1 ? "guardada" : "guardadas"}`
                     : "Consulta el gasto de tus anuncios en Powip."}
                 </p>
                 {!showAccounts &&

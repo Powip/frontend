@@ -21,6 +21,7 @@ import {
   listPurchasableProducts,
   listPurchaseSuppliers,
   placePurchaseOrder,
+  searchProductIdsByVariant,
   updatePurchaseOrder,
   type PurchaseOrder,
 } from "@/services/purchasesService";
@@ -37,6 +38,7 @@ jest.mock("@/services/purchasesService", () => ({
   listProductVariants: jest.fn(),
   listPurchasableProducts: jest.fn(),
   listPurchaseSuppliers: jest.fn(),
+  searchProductIdsByVariant: jest.fn(),
 }));
 jest.mock("@/services/warehousesService", () => ({ listWarehouses: jest.fn(), getInventoryRules: jest.fn() }));
 jest.mock("@/services/suggestedPurchaseService", () => ({ getSupplierPrices: jest.fn() }));
@@ -101,6 +103,7 @@ beforeEach(() => {
   ]);
   jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "v-1", averageCost: 10 }]);
   jest.mocked(getSupplierPrices).mockResolvedValue({ items: [], total: 0, truncated: false });
+  jest.mocked(searchProductIdsByVariant).mockResolvedValue([]);
 });
 
 async function fillHeaderAndAddPolo(user: ReturnType<typeof userEvent.setup>) {
@@ -166,17 +169,37 @@ describe("formulario de la OC", () => {
     const price = screen.getByLabelText("Precio: Polo · Talla: M");
     await user.clear(price);
     await user.type(price, "118");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
+    expect(screen.getByRole("radio", { name: "Con IGV" })).toBeChecked();
+    expect(screen.getByText("Los precios ya incluyen IGV: se separa el 18 %")).toBeInTheDocument();
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent(/100\.00/);
     expect(screen.getByTestId("oc-igv")).toHaveTextContent(/18\.00/);
     expect(screen.getByTestId("oc-total")).toHaveTextContent(/118\.00/);
+  });
+
+  it("IGV mezclado: al cambiar el interruptor con un precio escrito a mano avisa que no se convierte", async () => {
+    const user = userEvent.setup();
+    await fillHeaderAndAddPolo(user);
+    // Sin precio escrito a mano el cambio es seguro: no hay aviso.
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
+    expect(screen.queryByTestId("oc-igv-notice")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
+    const price = screen.getByLabelText("Precio: Polo · Talla: M");
+    await user.clear(price);
+    await user.type(price, "118");
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/CON IGV/);
+    expect(price).toHaveValue("118");
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/SIN IGV/);
   });
 
   it("empresa no afecta al IGV: el interruptor queda apagado y no hay IGV", async () => {
     rules(false);
     const user = userEvent.setup();
     await fillHeaderAndAddPolo(user);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Incluyen IGV" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Con IGV" })).toBeDisabled());
+    expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeChecked();
     expect(screen.getByText(/no está afecta al IGV/)).toBeInTheDocument();
     expect(screen.getByText("IGV (no afecta)")).toBeInTheDocument();
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent(/120\.00/);
@@ -218,6 +241,52 @@ describe("formulario de la OC", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ status: "PEDIDA" })));
     expect(createPurchaseOrder).toHaveBeenCalledTimes(1);
     expect(updatePurchaseOrder).toHaveBeenCalledWith("oc-9", expect.objectContaining({ supplierId: "s-1" }));
+  });
+});
+
+describe("acciones sobre las elegidas con filtro puesto", () => {
+  async function addThreeSizesAndFilter(user: ReturnType<typeof userEvent.setup>) {
+    jest.mocked(listProductVariants).mockResolvedValue(
+      ["M", "L", "XL"].map((size) => ({
+        id: `v-${size}`,
+        sku: `POLO-${size}`,
+        companySku: null,
+        attributeValues: { Talla: size },
+        isActive: true,
+        mergedInto: null,
+      })),
+    );
+    await fillHeaderAndAddPolo(user);
+    await user.click(screen.getByRole("checkbox", { name: "Seleccionar todas" }));
+    await user.type(screen.getByLabelText("Filtrar las variantes de la compra"), "xl");
+  }
+
+  it("«Quitar elegidas» solo quita las que se ven; las ocultas siguen en la compra y elegidas", async () => {
+    const user = userEvent.setup();
+    await addThreeSizesAndFilter(user);
+    expect(screen.getByTestId("oc-lines-count")).toHaveTextContent("3 de 3 elegidas · se ven 1");
+
+    await user.click(screen.getByRole("button", { name: "Quitar elegidas (1)" }));
+
+    expect(screen.getByTestId("oc-lines-count")).toHaveTextContent("2 de 2 elegidas · se ven 0");
+    // Las ocultas siguen elegidas, pero no hay nada a la vista que quitar.
+    expect(screen.getByRole("button", { name: "Quitar elegidas" })).toBeDisabled();
+    await user.clear(screen.getByLabelText("Filtrar las variantes de la compra"));
+    expect(screen.getByRole("checkbox", { name: "Elegir Polo · Talla: M" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Elegir Polo · Talla: L" })).toBeChecked();
+    expect(screen.queryByText("Polo · Talla: XL")).not.toBeInTheDocument();
+  });
+
+  it("«Precio por unidad para todas» solo cambia las que se ven", async () => {
+    const user = userEvent.setup();
+    await addThreeSizesAndFilter(user);
+    await user.type(screen.getByLabelText("Precio por unidad para todas"), "25");
+    await user.click(screen.getByRole("button", { name: "Aplicar a 1 elegida" }));
+
+    await user.clear(screen.getByLabelText("Filtrar las variantes de la compra"));
+    expect(screen.getByLabelText("Precio: Polo · Talla: XL")).toHaveValue("25");
+    expect(screen.getByLabelText("Precio: Polo · Talla: M")).toHaveValue("0");
+    expect(screen.getByLabelText("Precio: Polo · Talla: L")).toHaveValue("0");
   });
 });
 
@@ -301,11 +370,11 @@ describe("precio por proveedor como sugerencia (FEAT-24 H13-D4)", () => {
     await fillHeaderAndAddPolo(user);
     const price = screen.getByLabelText("Precio: Polo · Talla: M");
     await waitFor(() => expect(price).toHaveValue("108"));
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
     await waitFor(() => expect(price).toHaveValue("127.44"));
     await user.clear(price);
     await user.type(price, "100");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
     await user.selectOptions(screen.getByLabelText("Proveedor"), "s-2");
     await user.selectOptions(screen.getByLabelText("Proveedor"), "s-1");
     await screen.findByTestId("last-price-v-1");

@@ -23,6 +23,8 @@ export interface IssuedLink {
   kind: "INVITE" | "RESET";
   url: string;
   expiresAt: string;
+  /** Lo que respondió el servidor sobre el correo; sin dato = no salió. */
+  emailSent?: boolean;
 }
 
 const STATUS: Record<string, { label: string; className: string }> = {
@@ -47,8 +49,9 @@ const when = (iso: string) =>
   });
 
 /**
- * FEAT-33 L5b: «Accesos al portal de creadoras». El negocio crea cada acceso; hasta que haya proveedor de
- * correo, el enlace (invitación 7 días, restablecer 1 hora) se copia y se manda por WhatsApp.
+ * FEAT-33 L5b: «Accesos al portal de creadoras». El negocio crea cada acceso; el servidor manda el correo
+ * si hay proveedor configurado y, de todos modos, el enlace (invitación 7 días, restablecer 1 hora) se puede copiar
+ * o mandar por WhatsApp.
  */
 export default function LiveSellerAccessCard({
   storeId,
@@ -85,7 +88,10 @@ export default function LiveSellerAccessCard({
           pendingLink: { kind: link.kind, expiresAt: link.expiresAt },
         },
       });
-      onIssued({ seller, kind: link.kind, url: links.portalAccessUrl(link.token), expiresAt: link.expiresAt });
+      onIssued({ seller, kind: link.kind, url: links.portalAccessUrl(link.token),
+        expiresAt: link.expiresAt,
+        emailSent: link.email?.sent === true,
+      });
     });
   const change = (seller: LiveSeller, action: "pause" | "resume" | "unlock", message: string) =>
     act(seller, action, async () => {
@@ -362,8 +368,11 @@ export function IssuedLinkDialog({
             {link.kind === "INVITE" ? `Invitación para ${link.seller.name}` : `Nueva contraseña para ${link.seller.name}`}
           </DialogTitle>
           <DialogDescription>
-            Mándale este enlace. Es de un solo uso y vence {link.kind === "INVITE" ? "en 7 días" : "en 1 hora"}. Por
-            seguridad no se vuelve a mostrar: si se pierde, genera otro.
+            {link.emailSent
+              ? `Le enviamos un correo a ${link.seller.email} con este enlace. Si no le llega, mándaselo tú. `
+              : "No se envió ningún correo: mándale este enlace tú. "}
+            Es de un solo uso y vence {link.kind === "INVITE" ? "en 7 días" : "en 1 hora"}. Por seguridad no se vuelve
+            a mostrar: si se pierde, genera otro.
           </DialogDescription>
         </DialogHeader>
         <p className="break-all rounded-xl bg-muted/60 px-3 py-2 text-sm" data-testid="issued-link">

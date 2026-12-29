@@ -5,6 +5,7 @@ import type { OrderStatus } from "@/interfaces/IOrder";
 import { AtencionTab } from "../AtencionTab";
 import type { PedidosActions, Sale } from "../types";
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 
 function makeSale(overrides: Partial<Sale> = {}): Sale {
@@ -42,7 +43,7 @@ describe("Devoluciones de Operaciones (FEAT-24 H2-F)", () => {
   it("ofrece «Devuelto por courier» en lugar de «Reingresar a stock» y «Marcar merma»", async () => {
     const user = userEvent.setup();
     const onCourierReturn = jest.fn();
-    const actions = { onCourierReturn, onWhatsApp: jest.fn(), onDeliveryReschedule: jest.fn() } as unknown as PedidosActions;
+    const actions = { can: () => true, onCourierReturn, onWhatsApp: jest.fn(), onDeliveryReschedule: jest.fn() } as unknown as PedidosActions;
     render(
       <OrderDetailModalProvider>
         <AtencionTab sales={[makeSale()]} actions={actions} initialQf="fallidos" />

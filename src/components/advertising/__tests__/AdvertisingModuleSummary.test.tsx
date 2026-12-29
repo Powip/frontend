@@ -172,3 +172,12 @@ it("loads manual review only when the user opens it", async () => {
   await userEvent.setup().click(screen.getByText("Consumo total y gastos manuales"));
   expect(await screen.findByText("Revisión manual disponible")).toBeVisible();
 });
+
+it("says saved accounts, not saved data, before anything is imported", () => {
+  const data = snapshot();
+  data.accounts = data.accounts.map((account) => ({ ...account, historyImport: null }));
+  data.days = [];
+  render(<AdvertisingConnections snapshot={data} showAccounts from="2026-01-01" to="2026-01-02" />);
+  expect(screen.getByText("1 cuenta activa · 1 guardada")).toBeVisible();
+  expect(screen.queryByText(/con datos guardados/)).not.toBeInTheDocument();
+});

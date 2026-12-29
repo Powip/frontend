@@ -125,10 +125,17 @@ export interface DinsidesShipmentInput {
   contenido: string;
   metodoCobro: DinsidesPaymentMethod;
   montoCobro: number;
+  /** Quién paga el envío de la venta y cuánto (ya sumado en `montoCobro`). */
+  pagaEnvio?: "comprador" | "tienda";
+  cobroEnvio?: number;
+  /** Por qué se cobra algo distinto de lo que falta pagar. Solo queda en Powip. */
+  motivoCobro?: string;
   fechaEnvio: string;
   observaciones?: string;
   recojoDireccion?: string;
   recojoTurno?: "manana" | "tarde";
+  /** Registrar aunque Dinsides vea otro envío igual (`ENVIO_DUPLICADO`). Solo si la persona lo confirmó. */
+  permitirDuplicado?: boolean;
 }
 
 export interface DinsidesShipmentData {
@@ -158,6 +165,8 @@ export interface DinsidesShipmentData {
     } | null;
   } | null;
   linea_de_tiempo?: unknown;
+  /** Avisos sobre un envío aceptado: cambió la fecha, flete por confirmar… */
+  avisos?: unknown;
   /** Modo de prueba: Dinsides no da el detalle y Powip muestra su copia. */
   copiaLocal?: boolean;
   valido?: boolean;
@@ -188,8 +197,12 @@ export interface DinsidesShipmentRow {
   paymentMethod: string | null;
   collectAmount: number | string | null;
   shippingCost: number | string | null;
+  /** `registro`: precio que Dinsides dio al registrar. `cotizado`: cotizado al «Traer de Dinsides» (su detalle no trae precio). */
+  shippingCostSource?: "registro" | "cotizado" | null;
   agencyNumber: number | null;
   cancelReason: string | null;
+  /** La venta se anuló en Powip y el envío sigue vigente: la tienda decide si lo anula. */
+  saleVoided?: boolean;
   mode: string | null;
   source: string | null;
   createdAt: string | null;
@@ -208,9 +221,16 @@ export interface DinsidesTimelineStep {
   at: string | null;
 }
 
-export interface DinsidesCancelReason {
-  code: string;
-  name: string;
+/** Qué pasa si se anula ahora (lo decide Dinsides según el estado del envío). */
+export interface DinsidesCancellation {
+  trackingCode: string;
+  cancellable: boolean;
+  /** `true` si Dinsides cobra por anular. */
+  charged: boolean;
+  requiresNote: boolean;
+  minNoteLength: number;
+  /** Por qué no se puede anular, si no se puede. */
+  reason: string | null;
 }
 
 // ─── NOMBRES ────────────────────────────────────────────
@@ -333,6 +353,24 @@ export interface DinsidesUiError {
   existingTrackingCode: string | null;
 }
 
+/** Nombres internos que Dinsides a veces pone dentro del mensaje → palabras simples. */
+const FIELD_WORDS: [RegExp, string][] = [
+  [/\brecojo\.(direccion|turno)\b/gi, "la dirección o el turno de recojo"],
+  [/\bdireccion\.linea\b/gi, "la dirección"],
+  [/\bdireccion\.distrito\b/gi, "el distrito"],
+  [/\bdestinatario\.nombre\b/gi, "el nombre"],
+  [/\bdestinatario\.telefono\b/gi, "el celular"],
+  [/\bdestinatario\.documento\b/gi, "el documento"],
+  [/\bcobro\.(monto|metodo)\b/gi, "el cobro"],
+  [/\bfecha_envio\b/gi, "la fecha de envío"],
+  [/\breferencia_externa\b/gi, "el número de pedido"],
+  [/\bagencia\.shalom\.clave_recojo\b/gi, "la clave de recojo"],
+  [/\bagencia\.(shalom\.)?agencia_destino\b/gi, "la agencia de destino"],
+];
+
+export const plainDinsidesMessage = (message: string): string =>
+  FIELD_WORDS.reduce((text, [pattern, words]) => text.replace(pattern, words), message);
+
 /** Convierte cualquier fallo en un mensaje simple. Los códigos `reconnect_required` piden volver a conectar. */
 export function toDinsidesUiError(error: unknown, fallback: string): DinsidesUiError {
   const empty: DinsidesUiError = {
@@ -359,14 +397,15 @@ export function toDinsidesUiError(error: unknown, fallback: string): DinsidesUiE
   for (const field of list(body.fields)) {
     const name = text(field.campo);
     const fieldMessage = text(field.mensaje);
-    if (name && fieldMessage) fields[name] = [...(fields[name] ?? []), fieldMessage];
+    if (name && fieldMessage)
+      fields[name] = [...(fields[name] ?? []), plainDinsidesMessage(fieldMessage)];
   }
   const retry = Number(
     body.retryAfterSeconds ?? (error.response.headers as Json | undefined)?.["retry-after"],
   );
   return {
     code: text(body.code),
-    message,
+    message: plainDinsidesMessage(message),
     fields,
     retryAfterSeconds: Number.isFinite(retry) && retry > 0 ? retry : null,
     existingTrackingCode: text(body.existingTrackingCode),
@@ -431,15 +470,6 @@ export async function getDinsidesAgencies(departamento?: string): Promise<Dinsid
     .filter((row): row is DinsidesAgency => row !== null);
 }
 
-export async function getDinsidesCancelReasons(): Promise<DinsidesCancelReason[]> {
-  return list((await axiosAuth.get<unknown>(`${BASE}/catalog/cancel-reasons`)).data)
-    .map((row) => {
-      const code = text(row.codigo);
-      return code ? { code, name: text(row.nombre) ?? code } : null;
-    })
-    .filter((row): row is DinsidesCancelReason => row !== null);
-}
-
 export async function quoteDinsides(input: DinsidesQuoteInput): Promise<number | null> {
   return dinsidesPrice((await axiosAuth.post<DinsidesShipmentData>(`${BASE}/quote`, input)).data);
 }
@@ -477,6 +507,38 @@ export async function listDinsidesShipments(params: {
   return (await axiosAuth.get<DinsidesShipmentList>(`${BASE}/shipments`, { params: query })).data;
 }
 
+export type DinsidesPullOutcome =
+  | "enlazado"
+  | "actualizado"
+  | "sin_envio"
+  | "ambiguo"
+  | "ya_enlazado"
+  | "otro_numero"
+  | "venta_no_disponible";
+
+export interface DinsidesPullItem {
+  orderId: string;
+  outcome: DinsidesPullOutcome;
+  trackingCode?: string;
+  status?: string;
+  shippingCost?: number | null;
+  costSource?: "registro" | "cotizado" | null;
+}
+
+/** «Traer de Dinsides»: enlaza a cada venta su envío de Dinsides (también los del portal) y trae estado y costo. */
+/**
+ * «Traer de Dinsides». `contextOrderIds`: otras ventas de la guía con el mismo celular que no se traen; Dinsides las usa
+ * para no enlazar un envío del portal a la venta equivocada. Solo se manda si hay alguna.
+ */
+export async function pullDinsidesShipments(
+  orderIds: string[],
+  contextOrderIds: string[] = [],
+): Promise<DinsidesPullItem[]> {
+  const body = contextOrderIds.length > 0 ? { orderIds, contextOrderIds } : { orderIds };
+  return (await axiosAuth.post<{ results: DinsidesPullItem[] }>(`${BASE}/shipments/pull`, body)).data
+    .results;
+}
+
 export async function getDinsidesShipment(trackingCode: string): Promise<DinsidesShipmentData> {
   return (
     await axiosAuth.get<DinsidesShipmentData>(
@@ -487,7 +549,11 @@ export async function getDinsidesShipment(trackingCode: string): Promise<Dinside
 
 export type DinsidesLabelKind = "label" | "agency-label" | "agency-ticket";
 
-/** Etiqueta en PDF. Pasa por Powip: el token de la tienda nunca llega al navegador. */
+export type DinsidesLabelFormat = "a4_6" | "a4_9" | "ticket";
+
+/** Máximo de etiquetas por PDF en Dinsides. */
+export const DINSIDES_LABELS_MAX = 50;
+
 /** Texto de un Blob. `Blob.text()` no existe en navegadores viejos: se usa FileReader en ese caso. */
 function readBlobText(blob: Blob): Promise<string> {
   if (typeof blob.text === "function") return blob.text();
@@ -499,22 +565,11 @@ function readBlobText(blob: Blob): Promise<string> {
   });
 }
 
-export async function getDinsidesLabel(
-  trackingCode: string,
-  kind: DinsidesLabelKind = "label",
-  formato?: "a4_6" | "a4_9" | "ticket",
-): Promise<Blob> {
+/** Pide un PDF. Con `responseType: blob` el error también llega como Blob: se lee como JSON para mostrar el mensaje. */
+async function fetchPdf(request: () => Promise<{ data: Blob }>): Promise<Blob> {
   try {
-    const response = await axiosAuth.get<Blob>(
-      `${BASE}/shipments/${encodeURIComponent(trackingCode)}/${kind}`,
-      {
-        params: kind === "label" && formato ? { formato } : undefined,
-        responseType: "blob",
-      },
-    );
-    return response.data;
+    return (await request()).data;
   } catch (error) {
-    // Con `responseType: blob` el error también llega como Blob: se lee como JSON para mostrar el mensaje.
     const data: unknown = axios.isAxiosError(error) ? error.response?.data : null;
     if (axios.isAxiosError(error) && error.response && data instanceof Blob) {
       try {
@@ -527,18 +582,52 @@ export async function getDinsidesLabel(
   }
 }
 
+/** Etiqueta en PDF. Pasa por Powip: el token de la tienda nunca llega al navegador. */
+export function getDinsidesLabel(
+  trackingCode: string,
+  kind: DinsidesLabelKind = "label",
+  formato?: DinsidesLabelFormat,
+): Promise<Blob> {
+  return fetchPdf(() =>
+    axiosAuth.get<Blob>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/${kind}`, {
+      params: kind === "label" && formato ? { formato } : undefined,
+      responseType: "blob",
+    }),
+  );
+}
+
+/** Etiquetas de hasta 50 envíos en un PDF, acomodadas en la hoja. Todo o nada: si una no se puede, no sale ninguna. */
+export function getDinsidesLabels(
+  codigos: string[],
+  formato?: DinsidesLabelFormat,
+): Promise<Blob> {
+  return fetchPdf(() =>
+    axiosAuth.post<Blob>(
+      `${BASE}/labels`,
+      { codigos, ...(formato ? { formato } : {}) },
+      { responseType: "blob" },
+    ),
+  );
+}
+
+/** Antes de anular: si se puede y si tiene costo. No anula nada. */
+export async function getDinsidesCancellation(trackingCode: string): Promise<DinsidesCancellation> {
+  return (
+    await axiosAuth.get<DinsidesCancellation>(
+      `${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancellation`,
+    )
+  ).data;
+}
+
+/** Anula el envío. La nota se manda solo si anular tiene costo: mandarla es aceptar el cobro. */
 export async function cancelDinsidesShipment(
   trackingCode: string,
-  motivo: string,
-  detalle?: string,
+  nota?: string,
 ): Promise<DinsidesShipmentData> {
   return (
     await axiosAuth.post<DinsidesShipmentData>(
       `${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancel`,
-      {
-        motivo,
-        ...(detalle?.trim() ? { detalle: detalle.trim() } : {}),
-      },
+      nota?.trim() ? { nota: nota.trim() } : {},
     )
   ).data;
 }

@@ -104,6 +104,12 @@ export interface SunatDocumentResponseDto {
   voidDeadline: string;
   /** "Dar de baja" can be offered today (backend rule). */
   voidable: boolean;
+  /** PENDING waiting for an automatic retry (list only). */
+  pendingRetry?: {
+    nextAttemptAt: string;
+    failedAttempts: number;
+    reason: string | null;
+  } | null;
 
   createdAt: string;
   updatedAt: string;

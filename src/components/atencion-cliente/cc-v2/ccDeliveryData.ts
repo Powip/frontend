@@ -23,8 +23,22 @@ type LocationCustomer = {
 
 type LocationOrder = {
   customer?: LocationCustomer | null;
-  deliverySnapshot?: Pick<OrderDeliverySnapshot, "department" | "province" | "district" | "address"> | null;
+  deliveryType?: string | null;
+  deliverySnapshot?: Pick<OrderDeliverySnapshot, "department" | "province" | "district" | "address"> & {
+    type?: OrderDeliverySnapshot["type"];
+  } | null;
 };
+
+/**
+ * ¿El pedido va a una agencia (Shalom...)? Ahí el cliente recoge en la oficina: la dirección de calle
+ * es opcional, pero la ciudad (departamento, provincia y distrito) sigue siendo necesaria.
+ */
+export function isAgencyDelivery(order: LocationOrder | null | undefined): boolean {
+  if (!order) return false;
+  return order.deliverySnapshot?.type
+    ? order.deliverySnapshot.type === "AGENCY"
+    : order.deliveryType === "PUNTO_EXTERNO";
+}
 
 /**
  * ¿La dirección de entrega está completa? Misma regla que el backend (`hasCompleteCcCustomerData`,
@@ -41,9 +55,10 @@ export function hasCompleteDeliveryLocation(order: LocationOrder | null | undefi
   const place: LocationCustomer = snapshot
     ? { province: snapshot.province, city: snapshot.department, district: snapshot.district, address: snapshot.address }
     : order.customer;
-  return (["province", "city", "district", "address"] as const).every(
-    (field) => !isJunkLocationValue(place[field]),
-  );
+  const fields = isAgencyDelivery(order)
+    ? (["province", "city", "district"] as const)
+    : (["province", "city", "district", "address"] as const);
+  return fields.every((field) => !isJunkLocationValue(place[field]));
 }
 
 type AgencyOrder = LocationOrder & {
@@ -68,6 +83,7 @@ export function shalomAgencyOptions(order: AgencyOrder | null | undefined): CcSh
       district: clean(place.district),
     },
     current: snapshot?.agency ?? null,
-    editable: !!snapshot,
+    // Un pedido importado (Shopify, hojas) no tiene entrega propia todavía: el backend la crea al guardar la agencia.
+    editable: !!snapshot || !!order.customer,
   };
 }

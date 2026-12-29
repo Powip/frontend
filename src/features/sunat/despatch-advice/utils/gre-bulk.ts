@@ -140,7 +140,7 @@ export interface GreBulkPrepared {
 const statusText = (status: string) => status.toUpperCase().replace(/_/g, " ").toLowerCase();
 
 export function describeExisting(existing: DespatchAdvice[]): string {
-  const live = existing.filter((advice) => isLiveDespatchAdvice(advice.status));
+  const live = existing.filter((advice) => isLiveDespatchAdvice(advice));
   const list = live
     .map((advice) => `${advice.number} (${GRE_STATUS_LABEL[advice.status].toLowerCase()})`)
     .join(", ");
@@ -166,7 +166,7 @@ export function planGreBulkOrder(
       code: "LOAD_ERROR",
       reason: "No se pudo leer el pedido. Vuelve a intentarlo.",
     };
-  if (prepared.existing.some((advice) => isLiveDespatchAdvice(advice.status)))
+  if (prepared.existing.some((advice) => isLiveDespatchAdvice(advice)))
     return { kind: "skip", code: "EXISTING", reason: describeExisting(prepared.existing) };
   if (!isGreEligibleOrderStatus(prepared.status))
     return {

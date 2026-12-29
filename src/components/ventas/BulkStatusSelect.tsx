@@ -25,6 +25,8 @@ interface BulkStatusSelectProps {
   isLoading?: boolean;
   extraActions?: BulkExtraAction[];
   onExtraAction?: (actionValue: string) => void;
+  /** Por qué no se puede cambiar el estado de los elegidos. */
+  blockedReason?: string;
 }
 
 export function BulkStatusSelect({
@@ -35,13 +37,14 @@ export function BulkStatusSelect({
   isLoading = false,
   extraActions,
   onExtraAction,
+  blockedReason,
 }: BulkStatusSelectProps) {
   const hasActions =
     availableStatuses.length > 0 ||
     (extraActions !== undefined && extraActions.length > 0);
 
   const isSelectDisabled =
-    disabled || isLoading || selectedCount === 0 || !hasActions;
+    disabled || isLoading || selectedCount === 0 || !hasActions || !!blockedReason;
 
   const handleValueChange = (value: string) => {
     const isExtra = extraActions?.some((a) => a.value === value);
@@ -53,7 +56,7 @@ export function BulkStatusSelect({
   };
 
   return (
-    <div className="flex min-w-0 w-full items-center gap-2 sm:w-auto">
+    <div className="flex min-w-0 w-full flex-wrap items-center gap-2 sm:w-auto">
       <Select onValueChange={handleValueChange} disabled={isSelectDisabled}>
         <SelectTrigger
           size="sm"
@@ -103,6 +106,7 @@ export function BulkStatusSelect({
           )}
         </SelectContent>
       </Select>
+      {blockedReason && <p className="text-xs text-muted-foreground">{blockedReason}</p>}
     </div>
   );
 }
