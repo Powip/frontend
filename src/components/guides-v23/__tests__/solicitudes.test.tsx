@@ -5,8 +5,26 @@ import type { ReactElement } from "react";
 import { NuevaSolicitudDialog } from "../NuevaSolicitudDialog";
 import { QueResponderPanel } from "../QueResponderPanel";
 import { claveValida, faltaElegirAgencia, leerCosto, mensajeCambio, pedidoCerrado, yaSalio } from "../solicitudes";
+import { agenciaParaCliente, buscarAgencias, zonaDeAgencia } from "../agenciasShalom";
 import { SolicitudesTab } from "../SolicitudesTab";
 
+global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+const mockAgencias = jest.fn();
+const agencia = (id: string, nombre: string) => {
+  const [departamento, provincia, , api_name] = nombre.split(" / ");
+  return { id_agencia: id, nombre_agencia: nombre, api_name, direccion: "", ter_aereo: 0, departamento, provincia };
+};
+const AGENCIAS = [
+  agencia("11", "PIURA / PIURA / PIURA / PIURA CENTRO"),
+  agencia("22", "AREQUIPA / AREQUIPA / AREQUIPA / AREQUIPA CERCADO"),
+  agencia("33", "HUÁNUCO / LEONCIO PRADO / JOSE CRESPO Y CASTIL / AUCAYACU"),
+  agencia("44", "TUMBES / CONTRALMIRANTE VILLA / ZORRITOS / ZORRITOS"),
+];
+const elegirAgencia = async (nombre: RegExp) => {
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Agencia correcta" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("combobox", { name: "Agencia correcta" }));
+  await userEvent.click(await screen.findByText(nombre));
+};
 const api = {
   getSolicitudes: jest.fn(), getSolicitudesResumen: jest.fn(), resolverSolicitud: jest.fn(), crearSolicitud: jest.fn(),
   getSolicitudContexto: jest.fn(), getSolicitudClaves: jest.fn(), getQueResponder: jest.fn(),
@@ -17,15 +35,7 @@ jest.mock("@/services/solicitudesService", () => new Proxy({ __esModule: true },
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1" } } }) }));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["s1"], scopeKey: "k" }) }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
-jest.mock("@/components/shalom/ShalomAgencyField", () => ({ 
-  ShalomAgencyField: ({ onSelect, excludeId }: { onSelect: (a: unknown) => void; excludeId?: string | null }) => (
-    <>
-      <p>Lista de Shalom</p>
-      <p>Sin la agencia {excludeId ?? "ninguna"}</p>
-      <button type="button" onClick={() => onSelect({ id_agencia: 22, nombre_agencia: "Arequipa Cercado", api_name: "AQP" })}>Agencia Arequipa</button>
-    </>
-  ),
-}));
+jest.mock("@/services/shalomService", () => ({ fetchShalomAgencyOptions: (...a: unknown[]) => mockAgencias(...a) }));
 jest.mock("../AgenciaOlvaField", () => ({
   AgenciaOlvaField: ({ onElegir }: { onElegir: (a: { codigo: string; nombre: string }) => void }) => (
     <button type="button" onClick={() => onElegir({ codigo: "7", nombre: "Olva — ATE" })}>Agencia Olva Ate</button>
@@ -39,9 +49,10 @@ const solicitud = (cambios = {}) => ({
   motivo: "No le abre", respuesta: null, datos: {}, tieneCaptura: false, mia: false, costoExtra: 0, conGuia: true, tracking: null,
   creadoNombre: "Vendedora", resueltoNombre: null, createdAt: "2026-12-24T15:00:00Z", resueltoEn: null, acciones: ["clave_cambiada", "no_procede"], ...cambios,
 });
-const mostrar = (ui: ReactElement) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+const mostrar = (ui: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retryDelay: 1 } } })}>{ui}</QueryClientProvider>);
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAgencias.mockResolvedValue(AGENCIAS);
   api.getSolicitudContexto.mockResolvedValue({ saldo: 0 });
   api.getSolicitudesResumen.mockResolvedValue({ porRevisar: 1, enProceso: 0, destinosNegocioMes: 0, costoExtraMes: null, puedeResolver: true });
   api.getSolicitudes.mockResolvedValue({ puedeResolver: true, segundoContacto: null, items: [] });
@@ -109,14 +120,13 @@ it("destino en Shalom: «mantuvo los mismos» no pide la clave, y otra agencia s
   await userEvent.click(await resolverBtn());
   await userEvent.click(await screen.findByRole("button", { name: "Shalom mantuvo los mismos" }));
   await userEvent.click(screen.getByRole("button", { name: "Elegir otra agencia" }));
-  expect(screen.getByText("Sin la agencia 11")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Ya se hizo/ }));
   expect(screen.getByText("Elige la agencia correcta.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Agencia Arequipa" }));
+  await elegirAgencia(/AREQUIPA CERCADO/);
   await userEvent.click(screen.getByRole("button", { name: "Guardar y confirmar el cambio" }));
   await waitFor(() => expect(api.resolverSolicitud).toHaveBeenCalledWith("x1", {
     accion: "reenviado", tracking: "96118320", codigo: "K7RT",
-    destino: { department: "Arequipa", province: "Arequipa", district: "Arequipa", agency: "Shalom — Arequipa Cercado", agencyId: "22", courier: "shalom" },
+    destino: { department: "Arequipa", province: "Arequipa", district: "Arequipa", agency: "Shalom — AREQUIPA / AREQUIPA / AREQUIPA / AREQUIPA CERCADO", agencyId: "22", courier: "shalom" },
   }));
 });
 
@@ -237,7 +247,7 @@ it("a agencia: elige Shalom u Olva, muestra cómo queda y avisa que cambia el co
   api.crearSolicitud.mockResolvedValue({ id: "x", estado: "resuelta" });
   mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
   await userEvent.click(await screen.findByRole("button", { name: "Recoge en agencia" }));
-  expect(screen.getByText("Lista de Shalom")).toBeInTheDocument();
+  expect(screen.getByText("Agencia correcta")).toBeInTheDocument();
   expect(screen.getByRole("group", { name: "Hoy va a" })).toHaveTextContent("Calle 1");
   await userEvent.click(screen.getByRole("button", { name: "Olva" }));
   await userEvent.click(screen.getByRole("button", { name: "Agencia Olva Ate" }));
@@ -253,7 +263,7 @@ it("con la agencia escrita como dirección se abre en la lista de ese courier", 
   const con = (address: string, extra = {}) => ({ ...conIndriver, courier: "OTROS", destino: { ...conIndriver.destino, address }, ...extra });
   api.getSolicitudContexto.mockResolvedValue(con("AGENCIA SHALOM MAZUKO"));
   const { unmount } = mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
-  expect(await screen.findByText("Lista de Shalom")).toBeInTheDocument();
+  expect(await screen.findByText("Agencia correcta")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "A domicilio" }));
   expect(screen.getByLabelText("Dirección correcta")).toHaveValue("AGENCIA SHALOM MAZUKO");
   unmount();
@@ -347,9 +357,37 @@ it("Ventas no ve «ya la cambié», y una repetida abre la que está en curso", 
 it("un pedido de Shalom que ya salió elige solo de la lista, sin la agencia errada", async () => {
   api.getSolicitudContexto.mockResolvedValue({ ...ctxShalom, destino: { type: "AGENCY", department: "Piura", province: "Piura", district: "Piura", agency: "Piura", agencyId: "11" } });
   mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
-  expect(await screen.findByText("Sin la agencia 11")).toBeInTheDocument();
+  expect(await screen.findByText("Guía 96118320 · código K7RT · En destino")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Otra agencia" })).not.toBeInTheDocument();
   expect(screen.getByText("Busca y elige la agencia correcta.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Agencia correcta" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("combobox", { name: "Agencia correcta" }));
+  expect(screen.queryByText(/PIURA CENTRO/)).not.toBeInTheDocument();
+  await userEvent.type(screen.getByPlaceholderText(/Agencia, distrito/), "huanuco");
+  await userEvent.click(await screen.findByText(/AUCAYACU/));
+  expect(screen.getByRole("group", { name: "Debe ir a" })).toHaveTextContent("Jose Crespo Y Castillo, Leoncio Prado");
+  expect(screen.getByText("Indica qué pasó.")).toBeInTheDocument();
+});
+
+it("si la lista de Shalom no carga, se reintenta: no se escribe a mano", async () => {
+  mockAgencias.mockRejectedValue(new Error("502"));
+  api.getSolicitudContexto.mockResolvedValue({ ...ctxShalom, destino: { type: "AGENCY", department: "Piura", province: "Piura", district: "Piura", agency: "Piura", agencyId: "11" } });
+  mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByText("No se pudo cargar la lista de agencias de Shalom.", {}, { timeout: 4000 })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Agencia correcta")).not.toBeInTheDocument();
+  mockAgencias.mockResolvedValue(AGENCIAS);
+  await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Agencia correcta" })).toBeEnabled());
+});
+
+it("agencias: busca sin tildes por zona, llena el distrito y nombra corto para el cliente", () => {
+  expect(buscarAgencias(AGENCIAS, "arequípa cercado").map((a) => a.id_agencia)).toEqual(["22"]);
+  expect(zonaDeAgencia(AGENCIAS[1])).toEqual({ department: "Arequipa", province: "Arequipa", district: "Arequipa" });
+  expect(zonaDeAgencia(agencia("5", "LIMA / LIMA / ATE-VITARTE / SANTA CLARA")).district).toBe("Ate");
+  expect(zonaDeAgencia(agencia("6", "PIURA / PIURA / 26 DE OCTUBRE / PARQUE")).district).toBe("");
+  expect(zonaDeAgencia(AGENCIAS[3]).province).toMatch(/^Contralmirante Villar/i);
+  expect(agenciaParaCliente("Shalom — AREQUIPA / ISLAY / MOLLENDO / MOLLENDO CO")).toBe("Shalom MOLLENDO CO");
+  expect(agenciaParaCliente("Shalom Mazuko")).toBe("Shalom Mazuko");
 });
 
 it("al recibir el retorno se elige volver a enviar o anular", async () => {

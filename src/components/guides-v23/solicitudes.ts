@@ -1,4 +1,5 @@
 import type { AccionSolicitud, DestinoSolicitud, EstadoSolicitud, MetodoDestino, Solicitud, SolicitudContexto, TipoSolicitud } from "@/services/solicitudesService";
+import { agenciaParaCliente } from "./agenciasShalom";
 import type { Tono } from "./piezas";
 
 // FEAT-43 T4 — textos y reglas de las solicitudes de cambio, sin pantalla.
@@ -86,7 +87,7 @@ export function mensajeCambio(s: Solicitud, clave: string | null, saldo: string 
   const nombre = s.cliente?.trim().split(/\s+/)[0];
   const hola = nombre ? `Hola ${nombre}` : "Hola";
   const ahora = s.cambio?.ahora;
-  const donde = ahora?.agencia ? (/^shalom\b/i.test(ahora.agencia) ? ahora.agencia : `Shalom ${ahora.agencia}`) : "Shalom";
+  const donde = agenciaParaCliente(ahora?.agencia);
   const espera = saldo ? `apenas validemos tu saldo de ${saldo}` : "apenas validemos tu pago";
   const guia = ahora?.tracking ?? s.tracking;
   if (s.tipo === "clave")

@@ -24,7 +24,8 @@ import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { AgenciaOlvaField } from "./AgenciaOlvaField";
-import { type AgenciaElegida, AgenciaShalomCorrecta } from "./AgenciaShalomCorrecta";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { type AgenciaElegida, AgenciaShalomCorrecta, SIN_AGENCIA } from "./AgenciaShalomCorrecta";
 import { DestinoVista } from "./DestinoVista";
 import { Opcion } from "./piezas";
 import { SolicitudDialog } from "./SolicitudDialog";
@@ -130,7 +131,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
   const [enAgencia, setEnAgencia] = useState(
     ctx.destino?.type === "AGENCY" || (escrita !== null && (ctx.alInstante || escrita === delPedido)),
   );
-  const [agencia, setAgencia] = useState<AgenciaElegida>({ nombre: "", id: "", api: "" });
+  const [agencia, setAgencia] = useState<AgenciaElegida>(SIN_AGENCIA);
   const [olvaCaido, setOlvaCaido] = useState(false);
   // Sin un courier con lista, un pedido que ya recoge en agencia sigue con su agencia escrita (Marvisur, Flores...).
   const [agenciaDe, setAgenciaDe] = useState<AgenciaDe>(delPedido ?? escrita ?? (ctx.destino?.type === "AGENCY" ? "otra" : "shalom"));
@@ -144,6 +145,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
   const [problema, setProblema] = useState<ProblemaClave | null>(null);
   const [yaCambiada, setYaCambiada] = useState(false);
   const [clave, setClave] = useState("");
+  const [claveActual, setClaveActual] = useState("");
   const [captura, setCaptura] = useState<File | null>(null);
   const [guardando, setGuardando] = useState(false);
 
@@ -151,6 +153,8 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
   const enCurso = ctx.abiertas?.find((s) => s.tipo === tipo)?.id ?? previas?.items?.find((s) => s.tipo === tipo && abierta(s))?.id;
   const sinClave = tipo === "clave" ? motivoSinClave(ctx) : "";
   const confirma = tipo === "clave" && yaCambiada && !!ctx.puedeResolver;
+  /** Agencia de Shalom: se elige de la lista y la zona se llena sola. */
+  const deLista = enAgencia && agenciaDe === "shalom";
   const texto = (enAgencia ? agencia.nombre : direccion).trim();
   const antes = quotationLocation(ctx.destino);
   const igual = (a: string, b?: string | null) => a.trim().toLowerCase() === (b ?? "").trim().toLowerCase();
@@ -179,7 +183,8 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
   /** Lo primero que falta para poder guardar. */
   const falta =
     tipo === "destino"
-      ? !isCompleteQuotationLocation(zona) ? "Elige departamento, provincia y distrito."
+      ? deLista && !agencia.id ? "Busca y elige la agencia correcta."
+        : !isCompleteQuotationLocation(zona) ? "Elige departamento, provincia y distrito."
         : texto === "" ? (enAgencia ? "Busca y elige la agencia correcta." : "Escribe la dirección correcta.")
         : mismo ? "Es el mismo destino que ya tiene."
         : !enAgencia && !mapaOk ? "Revisa el enlace de Google Maps."
@@ -195,7 +200,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
   const bloqueada = ctx.cerrado || !!enCurso || !!sinClave;
   const listo = !bloqueada && !falta;
 
-  const cambiarZona = (z: typeof zona) => { setZona(z); setAgencia({ nombre: "", id: "", api: "" }); };
+  const cambiarZona = (z: typeof zona) => { setZona(z); setAgencia(SIN_AGENCIA); };
 
   const guardar = async (resolverAhora = false) => {
     if (!listo || guardando) return;
@@ -259,8 +264,14 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
         <>
           {tipo === "destino" && (
             <div className="space-y-3">
-              <DestinoVista titulo="Hoy va a" courier={ctx.courier} destino={ctx.destino} />
-              <ZonaSelects id="sol" zona={zona} onCambio={cambiarZona} />
+              <div className="space-y-1">
+                <DestinoVista titulo={!alInstante && ctx.envio?.tracking ? "Agencia errada" : "Hoy va a"} courier={ctx.courier} destino={ctx.destino} />
+                {!alInstante && ctx.envio?.tracking && (
+                  <p className="px-1 text-xs text-muted-foreground">
+                    {[`Guía ${ctx.envio.tracking}`, ctx.envio.codigo && `código ${ctx.envio.codigo}`, ctx.envio.estado && (SHALOM_STATUS_LABELS[ctx.envio.estado] ?? ctx.envio.estado)].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+              </div>
               <div className="flex gap-2" role="group" aria-label="Cómo lo recibe">
                 <Button type="button" size="sm" variant={enAgencia ? "default" : "outline"} aria-pressed={enAgencia} onClick={() => setEnAgencia(true)}>Recoge en agencia</Button>
                 <Button type="button" size="sm" variant={enAgencia ? "outline" : "default"} aria-pressed={!enAgencia} onClick={() => setEnAgencia(false)}>A domicilio</Button>
@@ -269,27 +280,29 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
                 <div className="flex flex-wrap gap-2" role="group" aria-label="De qué courier es la agencia">
                   {deCourier.map(([id, nombre]) => (
                     <Button key={id} type="button" size="sm" variant={agenciaDe === id ? "default" : "outline"} aria-pressed={agenciaDe === id}
-                      onClick={() => { if (agenciaDe !== id) { setAgenciaDe(id); setAgencia({ nombre: "", id: "", api: "" }); } }}>
+                      onClick={() => { if (agenciaDe !== id) { setAgenciaDe(id); setAgencia(SIN_AGENCIA); } }}>
                       {nombre}
                     </Button>
                   ))}
                 </div>
               )}
+              {!deLista && <ZonaSelects id="sol" zona={zona} onCambio={cambiarZona} />}
               {enAgencia && agenciaDe === "olva" && !olvaCaido ? (
                 <AgenciaOlvaField
                   key={`${zona.department}|${zona.province}|${zona.district}`}
                   zona={zona}
                   elegida={agencia.id}
-                  onElegir={(a) => setAgencia({ nombre: a.nombre, id: a.codigo, api: "" })}
+                  onElegir={(a) => setAgencia({ nombre: a.nombre, id: a.codigo })}
                   onSinCatalogo={() => setOlvaCaido(true)}
                 />
-              ) : enAgencia && agenciaDe === "shalom" ? (
-                <AgenciaShalomCorrecta zona={zona} elegida={agencia} excluir={alInstante ? null : ctx.destino?.agencyId} onElegir={setAgencia} />
+              ) : deLista ? (
+                <AgenciaShalomCorrecta zona={zona} elegida={agencia} excluir={alInstante ? null : ctx.destino?.agencyId}
+                  onZona={setZona} onElegir={(a, z) => { setAgencia(a); setZona(z); }} />
               ) : (
                 <div className="space-y-1">
                   <Label htmlFor="sol-lugar">{enAgencia ? "Agencia correcta" : "Dirección correcta"}</Label>
                   <Input id="sol-lugar" maxLength={150} value={enAgencia ? agencia.nombre : direccion}
-                    onChange={(e) => (enAgencia ? setAgencia({ nombre: e.target.value, id: "", api: "" }) : setDireccion(e.target.value))} />
+                    onChange={(e) => (enAgencia ? setAgencia({ nombre: e.target.value, id: "" }) : setDireccion(e.target.value))} />
                 </div>
               )}
               {!enAgencia && (
@@ -374,6 +387,10 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada, onAbrir }: {
               )}
               {confirma && (
                 <div className="max-w-xs space-y-1">
+                  <div className="flex items-center gap-3 pb-1 text-sm">
+                    Clave actual en el pedido
+                    {claveActual ? <b>{claveActual}</b> : <ShippingKeyPadlock orderId={orderId} orderNumber={ctx.orderNumber} onRevealed={setClaveActual} />}
+                  </div>
                   <Label htmlFor="sol-clave">Clave nueva (4 dígitos)</Label>
                   <Input id="sol-clave" inputMode="numeric" autoComplete="off" maxLength={4} value={clave} onChange={(e) => setClave(e.target.value.replace(/\D/g, ""))} />
                   <p className="text-xs text-muted-foreground">Debe ser la misma que pusiste en Shalom Pro.</p>

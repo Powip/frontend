@@ -16,7 +16,7 @@ export interface AgencyLocationFilter {
 }
 
 /** Sin tildes ni mayúsculas, y con cualquier signo como separador de palabras. */
-const words = (value?: string | null): string =>
+export const words = (value?: string | null): string =>
   (value ?? "")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

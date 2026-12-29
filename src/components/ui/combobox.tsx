@@ -26,6 +26,7 @@ interface ComboboxProps {
   hasMore?: boolean;
   isLoading?: boolean;
   className?: string;
+  ariaLabel?: string;
 }
 
 export function Combobox({
@@ -42,6 +43,7 @@ export function Combobox({
   hasMore = false,
   isLoading = false,
   className,
+  ariaLabel,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -110,6 +112,7 @@ export function Combobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-label={ariaLabel}
           className={cn(
             "w-full justify-between font-normal h-9 px-3 py-2 text-sm",
             !value && "text-muted-foreground",

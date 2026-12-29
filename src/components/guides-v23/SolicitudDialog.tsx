@@ -17,7 +17,7 @@ import { apiErrorMessage } from "@/lib/orderStock";
 import {
   type DestinoSolicitud, getSolicitudCaptura, getSolicitudClaves, getSolicitudContexto, type MetodoDestino, type ResolverSolicitud, type Solicitud,
 } from "@/services/solicitudesService";
-import { type AgenciaElegida, AgenciaShalomCorrecta } from "./AgenciaShalomCorrecta";
+import { type AgenciaElegida, AgenciaShalomCorrecta, SIN_AGENCIA } from "./AgenciaShalomCorrecta";
 import { DestinoVista } from "./DestinoVista";
 import { Opcion, Pildora } from "./piezas";
 import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
@@ -25,7 +25,6 @@ import {
   abierta, accionHecha, codigoValido, courierDeAgencias, ESTADOS, leerCosto, lugar, mensajeCambio, METODOS, puede, revisarClaveNueva, TIPOS, trackingValido,
 } from "./solicitudes";
 import { useResolverSolicitud } from "./useResolverSolicitud";
-import { ZonaSelects } from "./ZonaSelects";
 
 const nota = "rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200";
 const info = "rounded-lg bg-muted/60 px-4 py-3 text-sm";
@@ -140,9 +139,10 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
   const [motivo, setMotivo] = useState("");
   const [recibir, setRecibir] = useState(false);
   const pedida = s.datos.destino;
+  const errada = s.datos.antes?.agencyId;
   const [otra, setOtra] = useState(deShalom && !pedida?.agencyId);
   const [zona, setZona] = useState(() => quotationLocation(pedida));
-  const [agencia, setAgencia] = useState<AgenciaElegida>({ nombre: "", id: "", api: "" });
+  const [agencia, setAgencia] = useState<AgenciaElegida>(SIN_AGENCIA);
 
   const accion = accionHecha(s, metodo);
   const conGuiaNueva = deShalom && metodo === "reenvia";
@@ -227,10 +227,9 @@ function Resolver({ s, onClose, onClave }: { s: Solicitud; onClose: () => void; 
           )}
           {deShalom && metodo !== "recoge" && otra && (
             <div className="space-y-3">
-              <ZonaSelects id="res" zona={zona} onCambio={(z) => { setZona(z); setAgencia({ nombre: "", id: "", api: "" }); }} />
-              <AgenciaShalomCorrecta zona={zona} elegida={agencia} excluir={s.datos.antes?.agencyId} onElegir={setAgencia} />
+              <AgenciaShalomCorrecta zona={zona} elegida={agencia} excluir={errada} onZona={setZona} onElegir={(a, z) => { setAgencia(a); setZona(z); }} />
               {!!pedida?.agencyId && (
-                <Button type="button" size="sm" variant="link" className="h-auto p-0" onClick={() => { setOtra(false); setAgencia({ nombre: "", id: "", api: "" }); }}>Dejar la que pidió Ventas</Button>
+                <Button type="button" size="sm" variant="link" className="h-auto p-0" onClick={() => { setOtra(false); setAgencia(SIN_AGENCIA); }}>Dejar la que pidió Ventas</Button>
               )}
             </div>
           )}
