@@ -52,12 +52,16 @@ export const declaracionJuradaErrorHint = (message: string | null | undefined): 
 export interface ShalomPackageType {
   label: string;
   value: string;
-  /** Medidas en cm; «Mercadería General» no tiene medidas fijas. */
+  /** Medidas en cm. */
   h?: number;
   w?: number;
   l?: number;
 }
 
+/**
+ * Los únicos tipos con los que Shalom Pro registra un envío. «Caja», «Bulto» y «Mercadería General» se ofrecían acá,
+ * pero Shalom no los acepta: la guía salía como «PAQUETE XS» sin avisar.
+ */
 export const SHALOM_PACKAGE_TYPES: readonly ShalomPackageType[] = [
   { label: "SOBRE (5x30x20 cm)", value: "SOBRE", h: 5, w: 30, l: 20 },
   { label: "PAQUETE XXS (10x15x10 cm)", value: "PAQUETE XXS", h: 10, w: 15, l: 10 },
@@ -65,9 +69,6 @@ export const SHALOM_PACKAGE_TYPES: readonly ShalomPackageType[] = [
   { label: "PAQUETE S (20x30x12 cm)", value: "PAQUETE S", h: 20, w: 30, l: 12 },
   { label: "PAQUETE M (24x30x20 cm)", value: "PAQUETE M", h: 24, w: 30, l: 20 },
   { label: "PAQUETE L (30x42x23 cm)", value: "PAQUETE L", h: 30, w: 42, l: 23 },
-  { label: "CAJA (30x30x30 cm)", value: "CAJA", h: 30, w: 30, l: 30 },
-  { label: "BULTO (40x40x40 cm)", value: "BULTO", h: 40, w: 40, l: 40 },
-  { label: "Mercadería General (Manual)", value: "MERCADERIA" },
 ];
 
 /** El tipo de paquete de Shalom que corresponde a un texto (sin importar espacios ni mayúsculas). */

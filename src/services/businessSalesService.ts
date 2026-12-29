@@ -1,3 +1,4 @@
+import type { FiltroTipo } from "@/components/guides-v23/cambios";
 import axiosAuth from "@/lib/axiosAuth";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import type { SalesFilters } from "@/components/ventas/SalesTableFilters";
@@ -20,6 +21,8 @@ export interface BusinessSalesQuery extends Partial<SalesFilters> {
   checkStock?: boolean;
   /** FEAT-43: por salir, en camino, en agencia, en reparto, entregados o con problema. */
   situacion?: SituacionVenta;
+  /** FEAT-44: solo ventas, con un caso abierto o de un tipo. */
+  tipo?: Exclude<FiltroTipo, "">;
   sort?: "created_desc" | "updated_asc";
 }
 

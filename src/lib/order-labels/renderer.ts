@@ -215,6 +215,15 @@ function identDate(c: Ctx, field: "fecha" | "entrega"): string | null {
   return value === null ? null : `${title(c, `ident.${field}`)}: <b>${value}</b>`;
 }
 
+/** FEAT-44: «CAMBIO de ORD-xxxx» en el pedido vinculado y, si hay recojo, qué se entrega y qué se recoge. No depende de la plantilla: quien reparte tiene que verlo. */
+function cambioLine(c: Ctx): string {
+  const x = c.o.cambio;
+  if (!x) return "";
+  const lado = (titulo: string, productos?: string[]) => (productos?.length ? `<div class="t2">${titulo}: <b>${esc(productos.join(", "))}</b></div>` : "");
+  const lados = x.recoge?.length ? lado("Entrega", x.entrega) + lado("Recoge", x.recoge) : "";
+  return `<div class="t2"><b>${esc(x.tipo)}</b> de ${esc(x.origen)}</div>${lados}`;
+}
+
 function ident(c: Ctx): string {
   if (!c.first) return "";
   const w = c.size.w_mm;
@@ -222,6 +231,8 @@ function ident(c: Ctx): string {
   const bc = on(c, "ident", "barras") ? barcodeSvg(c.numero, Math.min(60, w * 0.62), Math.min(8, w * 0.08)) : "";
   const info: string[] = [];
   if (on(c, "ident", "numero") && c.numero) info.push(`<div class="num">${esc(c.numero)}</div>`);
+  const cambio = cambioLine(c);
+  if (cambio) info.push(cambio);
   // La entrega programada va junto a «Creado», en la misma línea (como la etiqueta de hoy).
   const fechas = [identDate(c, "fecha"), identDate(c, "entrega")].filter(isString).join(" · ");
   if (fechas) info.push(`<div class="t2">${fechas}</div>`);
@@ -493,6 +504,8 @@ function despIdent(c: Ctx): string {
     const numero = shown(c, c.numero);
     if (numero !== null) info.push(`<div class="k">${title(c, "ident.numero")}</div><div class="num">${numero}</div>`);
   }
+  const cambio = cambioLine(c);
+  if (cambio) info.push(cambio);
   if (on(c, "ident", "guia")) {
     const guia = hasText(c.o.guia) ? esc(c.o.guia.trim()) : c.hideEmpty ? null : "— (aún sin guía)";
     if (guia !== null) info.push(strong(`${title(c, "ident.guia")} ${guia}`));
@@ -500,7 +513,12 @@ function despIdent(c: Ctx): string {
   if (on(c, "ident", "items")) info.push(strong(`${itemCount(c.o.items.length)} · ${esc(unitCount(c.o))} und`));
   if (on(c, "ident", "tracking")) {
     const tracking = shown(c, c.o.tracking);
-    if (tracking !== null) info.push(strong(`${title(c, "ident.tracking")} ${tracking}`));
+    if (tracking !== null) {
+      // «Tracking grande» (apagado por defecto): el tracking como el Nº de pedido, para el courier que lee ese dato.
+      info.push(on(c, "ident", "tracking_grande")
+        ? `<div class="k">${title(c, "ident.tracking")}</div><div class="num" style="overflow-wrap:anywhere">${tracking}</div>`
+        : strong(`${title(c, "ident.tracking")} ${tracking}`));
+    }
   }
   return identBlock(c, qr, bc, info);
 }

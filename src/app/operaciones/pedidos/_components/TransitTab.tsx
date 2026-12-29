@@ -1,5 +1,7 @@
 "use client";
 
+import { accionCambio } from "@/components/guides-v23/cambios";
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
@@ -377,6 +379,7 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
                     <TableCell className="font-medium">
                       {sale.orderNumber}
                       <OrderOriginLabel {...sale} />
+                      <EtiquetasPedido pedido={sale} conProductos onVer={(id) => actions.onCambio?.(sale.id, id)} />
                       <StockStateBadge state={sale.stockState} className="mt-1 flex w-fit" />
                     </TableCell>
                     {showExternalCol && <ExternalOrderNumberCell value={sale.externalOrderNumber} />}
@@ -428,7 +431,7 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
                           <WhatsAppIcon className="h-3.5 w-3.5" />
                           <WhatsAppLastNoticeIndicator notice={sale.waLastNotice} orderId={sale.id} />
                         </Button>
-                        {isCamino && sale.status === "EN_ENVIO" && canChangeStatus && (
+                        {((isCamino && sale.status === "EN_ENVIO" && canChangeStatus) || (actions.onCambio && accionCambio(sale))) && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Más acciones de ${sale.orderNumber}`}>
@@ -436,10 +439,13 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => run(sale.id, "ENTREGADO")}>
-                                <CheckCircle2 className="mr-2 h-3.5 w-3.5 text-green-600" />
-                                Entregado
-                              </DropdownMenuItem>
+                              {isCamino && sale.status === "EN_ENVIO" && canChangeStatus && (
+                                <DropdownMenuItem onClick={() => run(sale.id, "ENTREGADO")}>
+                                  <CheckCircle2 className="mr-2 h-3.5 w-3.5 text-green-600" />
+                                  Entregado
+                                </DropdownMenuItem>
+                              )}
+                              <ItemCambio pedido={sale} onCambio={actions.onCambio} />
                             </DropdownMenuContent>
                           </DropdownMenu>
                         )}

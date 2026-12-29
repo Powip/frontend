@@ -16,6 +16,7 @@ let mockOrders: unknown[] = [];
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn(), promise: jest.fn() } }));
 jest.mock("@/hooks/useOperationsPedidos", () => ({
@@ -33,6 +34,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   },
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
 jest.mock("@/hooks/useOrderLabels", () => ({

@@ -96,6 +96,7 @@ export interface LabelOrderMontos {     // TODOS en céntimos enteros
 export interface LabelOrder {
   id: string;
   numero: string;               // orderNumber
+  cambio?: { tipo: "CAMBIO" | "FALTANTE" | "RECOJO" | "CANCELACION"; origen: string; entrega?: string[]; recoge?: string[] } | null; // FEAT-44: pedido vinculado; un ms-ventas viejo no lo manda
   fecha: string;                // "dd/mm/aa", created_at en America/Lima
   entrega: string | null;       // "dd/mm/aa", callbackAt (entrega programada) en America/Lima; null si no hay fecha
   estado: string;               // estado operativo (código, p. ej. "PENDIENTE"); el renderer lo rotula

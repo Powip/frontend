@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { reportCurrencyLabel } from "@/components/dashboard/ReportCurrencySelector";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { useMetricOrders } from "@/hooks/useMetricOrders";
 import type { PedidoParaReporte } from "./ventasPorProducto";
@@ -43,7 +44,7 @@ export function VentasPorModeloPanel({
   const { currency = "PEN" } = useDashboardScope();
   const pedidos = useMemo(
     () =>
-      (orders as PedidoConTienda[]).filter(
+      (orders as PedidoConTienda[]).filter(esVentaPropia).filter(
         (o) => !tiendaId || !o.storeId || o.storeId === tiendaId,
       ),
     [orders, tiendaId],

@@ -73,6 +73,8 @@ export interface MercourierShipmentInput {
   pickupBranchId?: number;
   recipientReference?: string;
   packageNotes?: string;
+  /** Entrega uno y recoge otro en la misma visita. */
+  isExchange?: boolean;
   /** Venta de Powip: MERCourier queda enlazado a ella (número, estado y anulación). */
   orderId?: string;
 }

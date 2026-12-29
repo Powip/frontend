@@ -1,5 +1,6 @@
 "use client";
 
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
@@ -412,6 +413,7 @@ export function PreparadosTab({
                     {sale.orderNumber}
                     <OrderOriginLabel {...sale} />
                   </div>
+                  <EtiquetasPedido pedido={sale} conProductos onVer={(id) => actions.onCambio?.(sale.id, id)} />
                   <StockStateBadge state={sale.stockState} className="mt-1 flex w-fit" />
                   {(sale.storeName || sale.stockStoreName) && (
                     <div className="truncate text-[11px] font-normal text-muted-foreground">
@@ -500,6 +502,7 @@ export function PreparadosTab({
                         {actions.onPedirLlamada && (
                           <DropdownMenuItem onClick={() => actions.onPedirLlamada?.(sale)}>Pedir llamada al cliente</DropdownMenuItem>
                         )}
+                        <ItemCambio pedido={sale} onCambio={actions.onCambio} />
                         {canChangeStatus && (
                           <>
                             <DropdownMenuSeparator />

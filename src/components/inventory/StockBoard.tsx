@@ -77,8 +77,8 @@ function StatusBadge({ status }: { status: StockStatus }) {
 }
 
 function InactiveBadge({ item }: { item: BusinessInventoryItem }) {
-  if (item.isActive !== false) return null;
-  return <span className="ml-2 rounded border px-1.5 py-0.5 text-xs text-muted-foreground">{item.mergedInto ? "Unificada" : "Inactiva"}</span>;
+  if (item.isActive !== false && !item.productArchived) return null;
+  return <span className="ml-2 rounded border px-1.5 py-0.5 text-xs text-muted-foreground">{item.mergedInto ? "Unificada" : item.productArchived ? "Archivado" : "Inactiva"}</span>;
 }
 
 /** Acciones de UNA posición (variante en un almacén): son las mismas que tenía la tabla anterior. */

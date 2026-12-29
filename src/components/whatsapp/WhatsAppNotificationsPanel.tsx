@@ -49,6 +49,8 @@ export function buildWhatsAppTabHref(relatedTab: string | null): string | null {
 interface WhatsAppNotificationsListProps {
   feed: ResourceState<WhatsAppNotificationsFeed>;
   now: Date;
+  /** Avisos que siguen hasta que se resuelven: no se marcan como leídos. */
+  fixed?: Array<{ id: string; message: string; href: string }>;
   onMarkAllRead?: () => Promise<void>;
   onRetry?: () => void;
   /** Al abrir «Ver» de una alerta sin leer: se marca como leída. */
@@ -58,6 +60,7 @@ interface WhatsAppNotificationsListProps {
 export function WhatsAppNotificationsList({
   feed,
   now,
+  fixed,
   onMarkAllRead,
   onRetry,
   onItemOpen,
@@ -108,6 +111,16 @@ export function WhatsAppNotificationsList({
         <p role="alert" className="text-xs text-red-700 dark:text-red-300">
           {state.message}
         </p>
+      )}
+      {!!fixed?.length && (
+        <ul className="space-y-2">
+          {fixed.map((item) => (
+            <li key={item.id} className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+              {item.message}
+              <Link href={item.href} className="shrink-0 underline">Resolver<span className="sr-only">: {item.message}</span></Link>
+            </li>
+          ))}
+        </ul>
       )}
       <WhatsAppResourceState
         state={feed}
@@ -174,7 +187,8 @@ export function WhatsAppNotificationsList({
 }
 
 export function WhatsAppNotificationsButton(props: WhatsAppNotificationsListProps) {
-  const unread = props.feed.kind === "ready" ? props.feed.data.unreadTotal : null;
+  const read = props.feed.kind === "ready" ? props.feed.data.unreadTotal : null;
+  const unread = props.fixed?.length ? (read ?? 0) + props.fixed.length : read;
   return (
     <Popover>
       <PopoverTrigger asChild>

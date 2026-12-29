@@ -289,6 +289,18 @@ export async function updateLiveSuggestedAgreement(
     )
   ).data;
 }
+/** Punto 17: quién arma los packs de las creadoras (y, con límites, cuánto pueden bajar del precio live). */
+export async function updateLiveCreatorPacks(
+  storeId: string,
+  config: import("./types").LiveCreatorPacksConfig,
+) {
+  return (
+    await axiosAuth.put<{ creatorPacks: import("./types").LiveCreatorPacksConfig }>(
+      `${sellersPath(storeId)}/creator-packs`,
+      config,
+    )
+  ).data;
+}
 /**
  * FEAT-32 M7 — detalle del producto en la vitrina (fotos, descripciones y características), al abrir «Ver
  * detalle»; nunca en el polling. 404 si no está en la vitrina, 503 si ms-products no responde.

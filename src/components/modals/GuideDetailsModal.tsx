@@ -1,5 +1,7 @@
 "use client";
 
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { MarcaVinculado } from "@/components/guides-v23/EtiquetasPedido";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
 import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
@@ -158,6 +160,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
   status: string;
   grandTotal: number;
   salesChannel?: string;
+  /** FEAT-44: faltantes y cambios; solo empresas con v2.3. */
+  cambios?: EtiquetaCambio[];
   delivery?: OrderDeliveryDetails;
   /** Segundo contacto del pedido cuando es quien recibe. */
   pickupContact?: OrderPickupContact | null;
@@ -190,6 +194,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** FEAT-44: lo que se cobra en su pedido vinculado. */
+    saldoVinculado?: number;
     /** Envío ya sumado en `grandTotal`. */
     shippingTotal?: number;
     /** FEAT-43 T2: null = sin definir (lo paga el negocio). */
@@ -1660,7 +1666,7 @@ export default function GuideDetailsModal({
                               className="cursor-pointer"
                               onClick={() => toggleOrderExpand(order.id)}
                             >
-                              <p className="font-medium">{order.orderNumber}</p>
+                              <p className="flex flex-wrap items-center gap-2 font-medium">{order.orderNumber}<MarcaVinculado cambios={order.cambios} /></p>
                               <p className="text-sm text-muted-foreground">
                                 {order.customer.fullName} •{" "}
                                 {order.customer.district || "-"}

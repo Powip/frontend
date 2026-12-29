@@ -66,7 +66,7 @@ export function buildNotaVentaHtml(
   // sumando `receipt.payments` sin filtrar por status (mismo criterio que ya
   // usa la vista en pantalla del modal de éxito, OrderReceiptView).
   const totalPaid = receipt.payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
-  const pendingAmount = Math.max(receipt.totals.grandTotal - totalPaid, 0);
+  const pendingAmount = Math.max(receipt.totals.grandTotal - (receipt.totals.saldoVinculado ?? 0) - totalPaid, 0);
 
   const hasTrackedItems = receipt.items.some(
     (item) => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI",

@@ -6,6 +6,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { AtencionTab } from "../AtencionTab";
 import type { PedidosActions, Sale } from "../types";
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), patch: jest.fn(), post: jest.fn() } }));
 jest.mock("@/lib/api", () => ({ API: { courier: "", ventas: "" } }));

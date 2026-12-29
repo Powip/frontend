@@ -13,7 +13,7 @@
  * - En tránsito = ASIGNADO_A_GUIA + EN_ENVIO + DESPACHADO (antes solo DESPACHADO).
  */
 
-import { isCommercialSale } from "@/utils/commercialOrderReporting";
+import { esVentaPropia, isCommercialSale } from "@/utils/commercialOrderReporting";
 import { canalDePedido } from "./canales";
 import { type DiaKey, diaLima } from "./periodo";
 
@@ -60,7 +60,7 @@ export function num(valor: Numerico): number {
 }
 
 export function esVenta(pedido: PedidoAdmin | null | undefined): boolean {
-  return !!pedido && isCommercialSale(pedido) && pedido.status === "ENTREGADO";
+  return !!pedido && esVentaPropia(pedido) && pedido.status === "ENTREGADO";
 }
 
 export function soloVentas<T extends PedidoAdmin>(pedidos: T[] | null | undefined): T[] {
