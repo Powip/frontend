@@ -41,8 +41,9 @@ export function ShippingKeyPadlock({
       const key = await revealShippingKey(orderId);
       setOpen(false);
       onRevealed(key ?? "");
-    } catch {
-      toast.error("No se pudo abrir la clave");
+    } catch (error) {
+      const data = (error as { response?: { data?: { code?: string; message?: string } } })?.response?.data;
+      toast.error((data?.code === "CLAVE_SOLO_ENVIAR" && data.message) || "No se pudo abrir la clave");
     } finally {
       setBusy(false);
     }

@@ -387,3 +387,20 @@ describe('useShalomLiveStatuses', () => {
     expect(mockTrack).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("reachedShalomStep", () => {
+  const { reachedShalomStep, shalomStepDone } = jest.requireActual("../useShalomLiveStatus") as typeof import("../useShalomLiveStatus");
+  it("cuenta un paso completo aunque Shalom lo mande sin fecha", () => {
+    const data = {
+      registrado: { fecha: "2026-12-18 19:46:17" },
+      origen: { fecha: "2026-12-18 19:46:17" },
+      transito: { fecha: "2026-12-19 19:46:17", completo: true },
+      destino: { fecha: null, completo: true },
+      reparto: null,
+      entregado: null,
+    };
+    expect(reachedShalomStep(data)).toBe(3);
+    expect(shalomStepDone(data.reparto)).toBe(false);
+    expect(reachedShalomStep({ destino: { fecha: null, completo: false } })).toBe(-1);
+  });
+});

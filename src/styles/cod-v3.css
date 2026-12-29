@@ -103,6 +103,12 @@
   .f label { display: block; font-size: 11.5px; color: var(--mut); margin-bottom: 3px; }
   .f :is(input, select, textarea) { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: var(--sup); color: var(--ink); }
   .f .e { color: var(--bad); font-size: 11px; margin-top: 2px; }
+  .elegir { position: relative; } .elegir input { text-overflow: ellipsis; padding-right: 24px; cursor: pointer; } .elegir input[aria-expanded="true"] { cursor: text; }
+  .elegir::after { content: ""; position: absolute; right: 10px; top: 29px; width: 6px; height: 6px; border: solid var(--mut); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+  .opciones { position: absolute; z-index: 7; left: 0; right: 0; top: 54px; max-height: 280px; overflow: auto; overscroll-behavior: contain; background: var(--sup); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); padding: 4px; }
+  .opciones.ancha { left: auto; width: 460px; } .opciones > p { padding: 8px; }
+  .opciones .op { padding: 7px 8px; border-radius: 7px; cursor: pointer; overflow-wrap: anywhere; } .opciones .op > span { display: block; } .opciones .op:hover, .opciones .op.on { background: var(--p50); } .opciones .op[aria-selected="true"] { font-weight: 600; color: var(--p); }
+  .opciones .grupo { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--mut); }
   .wa-lista { max-height: 50vh; overflow: auto; } .wa-lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--line); }
 
   /* Ficha del lead */
@@ -230,7 +236,7 @@
   .cod-v3 .head, .cod-v3 .view { padding-left: 14px; padding-right: 14px; }
   .cod-v3 .seg:not(.tag) { max-width: 100%; overflow-x: auto; } .cod-v3 .seg button { white-space: nowrap; } .cod-v3 .search { min-width: 0; flex: 1 1 100%; }
   .cod-v3.drawer { width: 100vw; } .cod-v3 .dh, .cod-v3 .df { flex-wrap: wrap; padding: 12px 14px; } .cod-v3 .db { padding: 12px 14px; } .cod-v3 .df .btn { flex: 1 1 100%; }
-  .cod-v3 .grid3 { grid-template-columns: minmax(0, 1fr); } .cod-v3 .span2 { grid-column: auto; } .cod-v3 .montos { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cod-v3 .sh { flex-wrap: wrap; }
+  .cod-v3 .grid3 { grid-template-columns: minmax(0, 1fr); } .cod-v3 .opciones.ancha { left: 0; width: auto; } .cod-v3 .span2 { grid-column: auto; } .cod-v3 .montos { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cod-v3 .sh { flex-wrap: wrap; }
   .cod-v3 .precios .fila { flex: 1 1 100%; } .cod-v3 .precios .num { flex: 1; width: 0; } .cod-v3 .precios .btn { width: 116px; } .cod-v3 .precios > .btn { width: 100%; }
   .cod-v3 .items .it { grid-template-columns: minmax(0, 1fr) auto auto auto; } .cod-v3 .items .it > div:first-child { grid-column: 1 / -1; }
 }

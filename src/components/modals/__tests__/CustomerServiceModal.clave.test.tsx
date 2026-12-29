@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/components/guides-v23/NuevaSolicitudDialog", () => ({ NuevaSolicitudDialog: ({ orderId }: { orderId: string }) => <p>Cambiar datos de {orderId}</p> }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -34,9 +38,11 @@ jest.mock('next/navigation', () => ({
 }));
 
 let mockOwner = true;
+let mockRole: string | undefined;
+jest.mock('@/hooks/useGuiasV23', () => ({ useGuiasV23: () => true }));
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    auth: { accessToken: 'token', user: { id: 'u-1' }, company: { stores: [], userId: mockOwner ? 'u-1' : 'u-dueno' } },
+    auth: { accessToken: 'token', user: { id: 'u-1', role: mockRole }, company: { stores: [], userId: mockOwner ? 'u-1' : 'u-dueno' } },
     hasPermission: () => false,
   }),
 }));
@@ -128,6 +134,35 @@ describe('CustomerServiceModal — visibilidad de la clave', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockOwner = true;
+    mockRole = undefined;
+  });
+
+  it('«Más acciones» ofrece cambiar destino, contacto o clave (FEAT-44)', async () => {
+    mockApi(0);
+    renderModal(false);
+    await userEvent.click(await screen.findByRole('button', { name: /Más acciones/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cambiar destino, contacto o clave' }));
+    expect(await screen.findByText('Cambiar datos de order-1')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Ventas', 'VENTAS', true],
+    ['otro rol', 'OPERACIONES', false],
+  ])('pedido que ya salió, %s: enviar en vez del candado', async (_n, role, envia) => {
+    mockOwner = false;
+    mockRole = role;
+    const impl = (url: string) => {
+      if (url.endsWith('/receipt')) return Promise.resolve({ data: { ...buildReceipt(0, ''), status: 'EN_ENVIO', shippingKey: null, hasShippingKey: true } });
+      if (url.endsWith('/evidence') || url.includes('/log-ventas/')) return Promise.resolve({ data: [] });
+      if (url.includes('/order-header/')) return Promise.resolve({ data: { id: 'order-1', status: 'EN_ENVIO', payments: [] } });
+      return Promise.reject(new Error('not found'));
+    };
+    axios.get.mockImplementation(impl);
+    axios.default.get.mockImplementation(impl);
+    renderModal(false);
+    expect(await screen.findByText('TRK-1')).toBeInTheDocument();
+    expect(screen.queryAllByText('Enviar clave')).toHaveLength(envia ? 1 : 0);
+    expect(screen.queryAllByText('Ver clave')).toHaveLength(envia ? 0 : 1);
   });
 
   it('no dueño, sin saldo, la API manda la clave oculta: muestra el candado y no la clave', async () => {

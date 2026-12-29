@@ -1,4 +1,10 @@
 ﻿"use client";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { CambiosDeProductos, EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
+import { NuevaSolicitudDialog } from "@/components/guides-v23/NuevaSolicitudDialog";
+import { SolicitudesPedido } from "@/components/guides-v23/SolicitudesPedido";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { faltaElegirAgencia, pedidoCerrado, yaSalio } from "@/components/guides-v23/solicitudes";
 import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCcConfirmableCod, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { useCcPurchaseConfirmationAccess } from "@/hooks/useCcPurchaseConfirmationAccess";
@@ -28,7 +34,7 @@ import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelec
 import { CcFlujosAviso } from "@/components/atencion-cliente/cc-v2/CcFlujosAviso";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
 import { assignmentBlockReason, requiresAuthenticatedSaleMutation, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useMemo, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -68,7 +74,7 @@ import {
 import OrderChatConversation, { useOrderConversation } from "@/components/orders/OrderChatConversation";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { ShalomStatusBadge } from "@/components/tracking/ShalomStatusBadge";
-import { SHALOM_STEPS, SHALOM_STEP_ICONS } from "@/components/tracking/useShalomLiveStatus";
+import { SHALOM_STEPS, SHALOM_STEP_ICONS, reachedShalomStep, shalomStepDone, type ShalomStepData } from "@/components/tracking/useShalomLiveStatus";
 import AliclikStatusBadge from "@/components/aliclik/AliclikStatusBadge";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
 import { isShalomCourier, isAliclikCourier, isEvaCourier, isMercourierCourier } from "@/utils/courierNormalizer";
@@ -112,7 +118,7 @@ import { hasPaymentProof, trackingUrlFor } from "@/app/centro-envios/components/
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
-import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { ClaveOculta, ClaveOEnviar, EnviarClaveButton } from "@/components/guides-v23/EnviarClave";
 import ScheduledDeliverySection from "./ScheduledDeliverySection";
 import { trackShalomGuide } from "@/services/shalomService";
 import { DatosIncompletosBlock } from "@/components/atencion-cliente/cc-v2/DatosIncompletosBlock";
@@ -129,7 +135,7 @@ import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { OrderEvidenceSection } from "@/components/orders/OrderEvidenceSection";
 import { OrderWhatsAppMessages } from "@/components/whatsapp/OrderWhatsAppMessages";
-import { channelLabel, saleOriginLabel } from "@/utils/saleLabels";
+import { channelLabel, orderOriginLabel, saleOriginLabel } from "@/utils/saleLabels";
 import { historyActor, historyAuthor, isRawHistoryCode } from "@/lib/orderHistory";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
@@ -255,6 +261,9 @@ export default function CustomerServiceModal({
   const { auth, hasPermission } = useAuth();
   const routeSaleLifecycle = useSaleLifecycleRouting();
   const [loading, setLoading] = useState(false);
+  const guiasV23 = useGuiasV23(open);
+  const [cambiarDatos, setCambiarDatos] = useState(false);
+  const [cambio, setCambio] = useState<{ cambioId?: string } | null>(null);
   const receiptKey = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}:${orderId}`;
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
@@ -499,7 +508,7 @@ export default function CustomerServiceModal({
         chargeType: guide.chargeType,
         amountToCollect: guide.amountToCollect,
         scheduledDate: guide.scheduledDate?.toString() || null,
-        deliveryZone: guide.deliveryZone,
+        deliveryZone: guide.deliveryZone ?? (guide.deliveryZones ?? []).join(", "),
         deliveryType: guide.deliveryType,
         deliveryAddress: guide.deliveryAddress,
         notes: guide.notes,
@@ -676,6 +685,17 @@ export default function CustomerServiceModal({
       shippingKey: receipt?.shippingKey || shippingGuide?.shippingKey,
       hasShippingKey: receiptHasKey,
     });
+  // FEAT-43 C1: con el pedido en camino, Ventas no ve la clave; la envía.
+  const keyOrder = {
+    id: keyOrderId,
+    orderNumber: receipt?.orderNumber ?? "",
+    status: orderHeader?.status ?? receipt?.status ?? "",
+    guideNumber: orderHeader?.guideNumber ?? shippingGuide?.guideNumber,
+    externalTrackingNumber: receipt?.externalTrackingNumber,
+    shalomStatus: orderHeader?.shalomStatus,
+    customerName: receipt?.customer.fullName ?? null,
+    phone: receipt?.customer.phoneNumber ?? null,
+  };
   const shownShippingKey = keyRevealed ?? receipt?.shippingKey ?? shippingGuide?.shippingKey ?? "";
   // Si la clave llegó oculta (candado sin abrir) no se manda en el PATCH: guardaría vacío y borraría la clave.
   const keyMasked = !keyGate.isOwner && keyRevealed === undefined && !receipt?.shippingKey && receiptHasKey;
@@ -937,6 +957,17 @@ export default function CustomerServiceModal({
     unknown
   > | null>(null);
 
+  // Entregado: la cuenta se detiene en la fecha de entrega de Shalom; si no la hay, no se inventan días.
+  const transitDaysLabel = useMemo(() => {
+    if (orderHeader?.status !== "ENTREGADO") return `${shippingGuide?.daysSinceCreated || 0} días`;
+    const delivered = (shalomTrackResult?.statuses as { data?: Record<string, ShalomStepData | null> } | undefined)
+      ?.data?.entregado?.fecha;
+    const end = delivered ? new Date(delivered.replace(" ", "T")).getTime() : NaN;
+    const start = shippingGuide?.created_at ? new Date(shippingGuide.created_at).getTime() : NaN;
+    if (Number.isNaN(end) || Number.isNaN(start)) return "Entregado";
+    return `${Math.max(0, Math.ceil((end - start) / 86_400_000))} días`;
+  }, [orderHeader?.status, shalomTrackResult, shippingGuide?.daysSinceCreated, shippingGuide?.created_at]);
+
   const syncShalomTracking = useCallback(
     async (options?: { silent?: boolean }) => {
       const silent = options?.silent ?? false;
@@ -1169,12 +1200,14 @@ export default function CustomerServiceModal({
                       <DialogTitle className="text-lg">
                         Pedido {receipt.orderNumber} · {receipt.customer.fullName}
                       </DialogTitle>
-                      {orderHeader?.id === orderId ? <ExchangeOrderTag order={orderHeader} className="mt-1" /> : null}
+                      {orderHeader?.id !== orderId ? null : orderHeader.cambios
+                        ? <EtiquetasPedido pedido={orderHeader} conProductos onVer={(cambioId) => setCambio({ cambioId })} className="mt-1" />
+                        : <ExchangeOrderTag order={orderHeader} className="mt-1" />}
                       <div className="text-sm text-muted-foreground mt-1">
                         Vendedor: {orderHeader?.sellerName || "—"}
                       </div>
                       <div className="text-sm text-muted-foreground">
-                        Origen: {saleOriginLabel(receipt) ?? channelLabel(receipt.salesChannel)}
+                        Origen: {orderOriginLabel(receipt, orderHeader) ?? channelLabel(receipt.salesChannel)}
                         {storeName ? ` · ${storeName}` : ""}
                       </div>
                     </div>
@@ -1229,6 +1262,17 @@ export default function CustomerServiceModal({
 
                   <TabsContent value="resumen" className="pt-3 space-y-4">
               {renderGestion?.({ anular: () => void handleChangeStatus("ANULADO") })}
+              {orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
+                <SolicitudesPedido
+                  orderId={orderId}
+                  pedido={orderHeader}
+                  cerrado={pedidoCerrado(orderHeader)}
+                  sale={yaSalio(orderHeader)}
+                  faltaAgencia={faltaElegirAgencia(orderHeader)}
+                  onCambio={(cambioId) => setCambio({ cambioId })}
+                  onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }}
+                />
+              )}
               {enMesaCod && orderHeader?.id === orderId && orderHeader.storeId ? (
                 <MesaOrderBanner
                   orderId={orderId}
@@ -1344,11 +1388,14 @@ export default function CustomerServiceModal({
                     </div>
                   </div>
 
+                  {guiasV23 && orderHeader?.id === orderId && !!orderHeader.cambios?.length && <CambiosDeProductos orderId={orderId} />}
+
                   {/* FEAT-24 H12: cambio de producto (despachado o entregado) e historial de cambios */}
                   {orderHeader && orderHeader.id === orderId && !isPendingPurchase ? (
                     <OrderExchangeSection
                       order={orderHeader}
                       canManage={orderStockAccess(hasPermission).customer}
+                      soloHistorial={guiasV23}
                       onChanged={() => {
                         void fetchReceipt();
                         onOrderUpdated?.();
@@ -1836,9 +1883,9 @@ export default function CustomerServiceModal({
                             </>
                           ) : keyPadlocked ? (
                             <div className="mt-3">
-                              <ShippingKeyPadlock
-                                orderId={keyOrderId}
-                                orderNumber={receipt.orderNumber ?? ""}
+                              <ClaveOEnviar
+                                order={keyOrder}
+                                listo={isDebtFree}
                                 onRevealed={(key) => {
                                   keyGate.markRevealed(keyOrderId, key);
                                   updateTrackingField("shippingKey", key);
@@ -1928,9 +1975,9 @@ export default function CustomerServiceModal({
                                     Clave
                                   </span>
                                   {keyPadlocked ? (
-                                    <ShippingKeyPadlock
-                                      orderId={keyOrderId}
-                                      orderNumber={receipt.orderNumber ?? ""}
+                                    <ClaveOEnviar
+                                      order={keyOrder}
+                                      listo={isDebtFree}
                                       onRevealed={(key) => {
                                         keyGate.markRevealed(keyOrderId, key);
                                         updateTrackingField("shippingKey", key);
@@ -2415,6 +2462,12 @@ export default function CustomerServiceModal({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          {guiasV23 && orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
+                            <DropdownMenuItem onClick={() => setCambiarDatos(true)}>Cambiar destino, contacto o clave</DropdownMenuItem>
+                          )}
+                          {guiasV23 && orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && (
+                            <ItemCambio pedido={orderHeader} onCambio={(_id, cambioId) => setCambio({ cambioId })} />
+                          )}
                           <DropdownMenuItem
                             className="text-red-600"
                             onClick={() => { void handleChangeStatus("ANULADO"); }}
@@ -2601,7 +2654,8 @@ export default function CustomerServiceModal({
                                 Pago Pendiente
                               </span>
                             )}
-                          {shippingGuide.daysSinceCreated !== undefined &&
+                          {orderHeader?.status !== "ENTREGADO" &&
+                            shippingGuide.daysSinceCreated !== undefined &&
                             shippingGuide.daysSinceCreated >= 25 && (
                               <span
                                 className={`px-2 py-1 rounded text-xs font-medium ${
@@ -2620,18 +2674,18 @@ export default function CustomerServiceModal({
 
                       {/* Resumen tipo "dl" — calca el layout del mockup de
                           seguimiento (label a la izq., valor en negrita a la
-                          der.). N° de orden usa shalomSerie (equivalente real
-                          a la "N° de orden" de Shalom); Código se bloquea sin
+                          der.). N° de orden es el número de la guía de Shalom, el
+                          mismo del comprobante (la serie va en Estado Shalom); Código se bloquea sin
                           comprobante, Clave se bloquea mientras haya deuda
                           (ver isDebtFree). */}
                       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] mb-3">
-                        {orderHeader?.shalomSerie && (
+                        {orderHeader?.shalomSerie && orderHeader.externalTrackingNumber && (
                           <>
                             <dt className="text-muted-foreground font-medium">
                               N° de orden
                             </dt>
                             <dd className="text-right font-bold font-mono">
-                              {orderHeader.shalomSerie}
+                              {orderHeader.externalTrackingNumber}
                             </dd>
                           </>
                         )}
@@ -2668,7 +2722,7 @@ export default function CustomerServiceModal({
                             </dt>
                             <dd className="text-right font-bold font-mono tracking-widest">
                               {isDebtFree
-                                ? shippingGuide.shippingKey
+                                ? <ClaveOculta order={keyOrder} oculto="••••">{shippingGuide.shippingKey}</ClaveOculta>
                                 : "••••"}
                             </dd>
                           </>
@@ -2695,7 +2749,7 @@ export default function CustomerServiceModal({
                         <div>
                           <span className="text-muted-foreground">Zona: </span>
                           <span className="font-medium">
-                            {shippingGuide.deliveryZone}
+                            {shippingGuide.deliveryZone || "-"}
                           </span>
                         </div>
                         <div>
@@ -2723,14 +2777,16 @@ export default function CustomerServiceModal({
                           </span>
                           <span
                             className={`font-medium ${
-                              (shippingGuide.daysSinceCreated || 0) >= 30
+                              orderHeader?.status === "ENTREGADO"
+                                ? ""
+                                : (shippingGuide.daysSinceCreated || 0) >= 30
                                 ? "text-red-600"
                                 : (shippingGuide.daysSinceCreated || 0) >= 25
                                   ? "text-amber-600"
                                   : ""
                             }`}
                           >
-                            {shippingGuide.daysSinceCreated || 0} días
+                            {transitDaysLabel}
                           </span>
                         </div>
                         <div>
@@ -2833,7 +2889,7 @@ export default function CustomerServiceModal({
                           }`}
                         >
                           {isDebtFree
-                            ? shippingGuide.shippingKey
+                            ? <ClaveOculta order={keyOrder} oculto={<EnviarClaveButton order={keyOrder} listo />}>{shippingGuide.shippingKey}</ClaveOculta>
                             : "••••"}
                         </div>
                       </div>
@@ -3020,25 +3076,26 @@ export default function CustomerServiceModal({
                               {(() => {
                                 const statusesData = (
                                   shalomTrackResult?.statuses as
-                                    | { data?: Record<string, { fecha?: string }> }
+                                    | { data?: Record<string, ShalomStepData | null> }
                                     | undefined
                                 )?.data;
                                 if (!statusesData) return null;
-                                const reachedIdx = SHALOM_STEPS.reduce(
-                                  (acc, step, idx) =>
-                                    statusesData[step.key]?.fecha ? idx : acc,
-                                  -1,
-                                );
+                                const reachedIdx = reachedShalomStep(statusesData);
                                 if (reachedIdx === -1) return null;
                                 return (
                                   <div className="border rounded-lg p-4">
                                     <div className="text-sm font-bold mb-3">
                                       🕑 Línea de tiempo · estados de Shalom
                                     </div>
+                                    {orderHeader?.status === "ENTREGADO" && SHALOM_STEPS[reachedIdx].key !== "entregado" && (
+                                      <p className="mb-3 text-xs text-muted-foreground">
+                                        {`El pedido está marcado como entregado en Powip. Lo último que informó Shalom es «${SHALOM_STEPS[reachedIdx].label}».`}
+                                      </p>
+                                    )}
                                     <div className="space-y-0">
                                       {SHALOM_STEPS.map((step, idx) => {
                                         const stepData = statusesData[step.key];
-                                        const done = !!stepData?.fecha;
+                                        const done = shalomStepDone(stepData);
                                         const isLast = idx === SHALOM_STEPS.length - 1;
                                         return (
                                           <div
@@ -3217,6 +3274,7 @@ export default function CustomerServiceModal({
                             : ""}
                         </button>
                         {shippingGuide.shippingKey && (
+                          <ClaveOculta order={keyOrder}>
                           <button
                             type="button"
                             disabled={!isDebtFree}
@@ -3235,6 +3293,7 @@ export default function CustomerServiceModal({
                             <Pencil className="h-4 w-4" />
                             Copiar código de recojo
                           </button>
+                          </ClaveOculta>
                         )}
                         {receipt && (
                           <button
@@ -3273,7 +3332,8 @@ export default function CustomerServiceModal({
                           size="sm"
                           variant="outline"
                           className="text-sm justify-start"
-                          disabled={releasingGuide}
+                          disabled={releasingGuide || orderHeader.status === "ENTREGADO"}
+                          title={orderHeader.status === "ENTREGADO" ? "El pedido ya fue entregado: no se puede liberar de su guía." : undefined}
                           onClick={handleReleaseFromGuide}
                         >
                           <Unlink className="h-4 w-4 mr-1.5" />
@@ -3585,6 +3645,16 @@ export default function CustomerServiceModal({
         />
       )}
 
+      {open && cambio && (
+        <CambioDialog orderId={orderId} {...cambio} onClose={() => setCambio(null)} onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }} />
+      )}
+      {open && cambiarDatos && (
+        <NuevaSolicitudDialog
+          orderId={orderId}
+          onClose={() => setCambiarDatos(false)}
+          onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }}
+        />
+      )}
       {greOpen && orderHeader ? (
         <GreIssueDialog source={{ kind: "order", orderId: orderHeader.id }} onClose={() => setGreOpen(false)} />
       ) : null}

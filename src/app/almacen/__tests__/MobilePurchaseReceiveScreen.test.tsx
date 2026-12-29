@@ -165,7 +165,7 @@ describe("Recibir órdenes de compra (modo almacén)", () => {
     expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1].lines).toEqual([{ itemId: "item-1", quantity: 2 }]);
   });
 
-  it("FEAT-24 H5-L: sin señal, un producto con lotes pide lote y vencimiento y la cola los envía", async () => {
+  it("FEAT-24 H5-L: sin señal, un producto con lotes lleva lote y vencimiento (opcionales, juntos) y la cola los envía", async () => {
     const user = userEvent.setup();
     jest.mocked(fetchVariantsByIds).mockResolvedValue([
       { id: "v-1", sku: "POLO-M", companySku: null, barcode: "7750001", powipEan: null, attributeValues: { Talla: "M" }, productName: "Polo", tracksLots: true },
@@ -180,8 +180,10 @@ describe("Recibir órdenes de compra (modo almacén)", () => {
     expect(units).toHaveValue(0);
     await user.type(screen.getByLabelText("Escanear (suma 1 a lo recibido)"), "7750001{Enter}");
     await waitFor(() => expect(units).toHaveValue(1));
-    expect(screen.getByRole("button", { name: "Confirmar recepción (1)" })).toBeDisabled();
+    // El lote es opcional (vacío = sin lote), pero a medias no deja.
+    expect(screen.getByRole("button", { name: "Confirmar recepción (1)" })).toBeEnabled();
     await user.type(within(lots).getByLabelText("Lote: Polo · Talla: M"), "L2410");
+    expect(screen.getByRole("button", { name: "Confirmar recepción (1)" })).toBeDisabled();
     fireEvent.change(within(lots).getByLabelText("Vencimiento: Polo · Talla: M"), { target: { value: "2027-10-31" } });
     await user.click(screen.getByRole("button", { name: "Confirmar recepción (1)" }));
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/^Sin señal: la recepción quedó/)));

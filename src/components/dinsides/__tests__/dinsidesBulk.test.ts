@@ -12,6 +12,7 @@ import {
   runInBatches,
   summarize,
 } from "@/components/dinsides/dinsidesBulk";
+import { PAYER_MESSAGE } from "@/components/dinsides/dinsidesCharge";
 import { downloadMergedLabels } from "@/components/dinsides/dinsidesLabels";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import type { DinsidesDistrict, DinsidesUiError } from "@/services/dinsidesService";
@@ -60,6 +61,11 @@ const baseRow = (patch: Partial<BulkRow> = {}): BulkRow => ({
   telefono: "987654321",
   distrito: "Miraflores",
   linea: "Jr. Sol 123, frente al parque",
+  saldo: 0,
+  envioEnVenta: 0,
+  pagaEnvio: "tienda",
+  envio: "",
+  motivo: "",
   metodoCobro: "no_cobrar",
   montoCobro: "",
   ventaLinea: "Jr. Sol 123, frente al parque",
@@ -90,7 +96,7 @@ describe("filas del registro masivo", () => {
     );
     expect(row.telefono).toBe("987654321");
     expect(row.distrito).toBe("Ancón");
-    expect(localProblems(row, shared, districts, TODAY)).toEqual({});
+    expect(localProblems(row, shared, districts, TODAY)).toEqual({ paga: PAYER_MESSAGE });
   });
 
   it("distrito mal escrito: se explica cuál era y que hay que elegir otro", () => {
@@ -199,7 +205,7 @@ describe("revisión local (sin llamar a Dinsides)", () => {
   });
 
   it("cobro contra entrega con monto 0 o vacío es error; con monto está bien", () => {
-    const cod = baseRow({ metodoCobro: "efectivo", montoCobro: "0" });
+    const cod = baseRow({ saldo: 89.9, metodoCobro: "efectivo", montoCobro: "0" });
     expect(localProblems(cod, shared, districts, TODAY).monto).toMatch(/monto es 0/);
     expect(localProblems({ ...cod, montoCobro: "" }, shared, districts, TODAY).monto).toBeDefined();
     expect(localProblems({ ...cod, montoCobro: "89.90" }, shared, districts, TODAY)).toEqual({});

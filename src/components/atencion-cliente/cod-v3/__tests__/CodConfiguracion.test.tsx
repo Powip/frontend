@@ -9,6 +9,7 @@ import { asesora, CONFIG, contexto, ficha, NICOL, promo, resumen, T1, T2 } from 
 /** Toda acción lleva un tiempo límite. */
 const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
 
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));

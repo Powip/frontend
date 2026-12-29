@@ -23,8 +23,8 @@ const pedido = (n: number, saldo: number, pendiente = 0) => ({
 async function hastaDatos(marcar: string[]) {
   render(<RegistrarPago abierto onCerrar={jest.fn()} isAdmin usuario="Ana" rol="Administrador" cuentas={[]} onRegistrado={jest.fn()} />);
   const file = new File(["x"], "v.png", { type: "image/png" });
-  URL.createObjectURL = jest.fn(() => "blob:v");
-  fireEvent.change(screen.getByTestId("input-archivo"), { target: { files: [file] } });
+  URL.createObjectURL = jest.fn(() => "blob:v"); URL.revokeObjectURL = jest.fn();
+  fireEvent.change(screen.getByTestId("zona-comprobante-input"), { target: { files: [file] } });
   fireEvent.click(screen.getByTestId("siguiente-1"));
   await screen.findByText("Cliente 1", { exact: false });
   for (const n of marcar) fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(n) }));
@@ -85,9 +85,9 @@ it("agruparVouchers deja una sola fila por voucher con el total", () => {
 it("al cerrar y volver a abrir es otro voucher, aunque los datos sean iguales", async () => {
   const props = { onCerrar: jest.fn(), isAdmin: true, usuario: "Ana", rol: "Administrador", cuentas: [], onRegistrado: jest.fn() };
   const { rerender } = render(<RegistrarPago abierto {...props} />);
-  URL.createObjectURL = jest.fn(() => "blob:v");
+  URL.createObjectURL = jest.fn(() => "blob:v"); URL.revokeObjectURL = jest.fn();
   const llenar = async () => {
-    fireEvent.change(screen.getByTestId("input-archivo"), { target: { files: [new File(["x"], "v.png", { type: "image/png" })] } });
+    fireEvent.change(screen.getByTestId("zona-comprobante-input"), { target: { files: [new File(["x"], "v.png", { type: "image/png" })] } });
     fireEvent.click(screen.getByTestId("siguiente-1"));
     await screen.findByText("Cliente 1", { exact: false });
     for (const n of ["ORD-1", "ORD-2"]) fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(n) }));

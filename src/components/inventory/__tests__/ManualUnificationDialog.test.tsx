@@ -113,6 +113,20 @@ describe("ManualUnificationDialog (FEAT-24 H11)", () => {
     expect(axiosAuth.get).not.toHaveBeenCalled();
   });
 
+  it("con un texto parcial pide tocar la variante; con el SKU completo la elige sola", async () => {
+    mockSearch.mockImplementation(async (q) => (q.toLowerCase().includes("shp") ? [OTRA] : [MADRE]));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(screen.getByLabelText("Buscar Variante madre (se queda)"), "pol");
+    expect(await screen.findByText("Toca la variante en la lista para elegirla.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cambiar Variante madre (se queda)" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Buscar Variante madre (se queda)"), "-m");
+    expect(await screen.findByRole("button", { name: "Cambiar Variante madre (se queda)" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Buscar Variante que se une"), "SHP-M");
+    expect(await screen.findByRole("button", { name: "Cambiar Variante que se une" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continuar/ })).toBeEnabled();
+  });
+
   it("si el buscador no trae foto, tipo, canal ni seguimiento (backend viejo) muestra «—» y no avisa por eso", async () => {
     const old = (result: VariantSearchResult): VariantSearchResult => ({
       variant_id: result.variant_id, product_name: result.product_name, sku: result.sku, company_sku: result.company_sku, attribute_values: result.attribute_values,

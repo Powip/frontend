@@ -45,6 +45,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { OrderHeader } from "@/interfaces/IOrder";
@@ -64,6 +65,7 @@ import { ShalomStatusBadge } from "./ShalomStatusBadge";
 import { useShalomLiveStatuses, SHALOM_STEP_STYLES, SHALOM_STEP_ICONS } from "./useShalomLiveStatus";
 import { formatShalomSyncedAt } from "./shalomSyncedAt";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 interface ShippingGuide {
   id: string;
@@ -78,15 +80,7 @@ interface EnvioItem {
   guide?: ShippingGuide | null;
 }
 
-const calculatePendingPayment = (order: OrderHeader): number => {
-  if (!order) return 0;
-  const grandTotal = parseFloat(order.grandTotal) || 0;
-  if (!order.payments) return grandTotal;
-  const totalPaid = order.payments
-    .filter((p) => p && p.status === "PAID")
-    .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-  return grandTotal - totalPaid;
-};
+const calculatePendingPayment = (order: OrderHeader): number => (order ? guideOrderBalance(order).pending : 0);
 
 const ITEMS_PER_PAGE = 15;
 
@@ -115,6 +109,7 @@ const SHALOM_STATUS_FILTER_OPTIONS: {
 
 export default function ShalomOrderTrackingView() {
   const { auth } = useAuth();
+  const canExport = useCanExportGuides();
   const orderQuery = useBusinessOrders();
   const guideQuery = useBusinessGuides<ShippingGuide>();
   const loading = orderQuery.loading || guideQuery.loading;
@@ -591,16 +586,18 @@ export default function ShalomOrderTrackingView() {
               <RefreshCw className={`h-4 w-4 ${loadingLiveStatuses ? "animate-spin" : ""}`} />
               Actualizar estados
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleExportExcel}
-              disabled={filteredOrders.length === 0}
-              className="gap-2 text-green-700 border-green-200 hover:bg-green-50"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Exportar Excel
-            </Button>
+            {canExport && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleExportExcel}
+                disabled={filteredOrders.length === 0}
+                className="gap-2 text-green-700 border-green-200 hover:bg-green-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Exportar Excel
+              </Button>
+            )}
           </div>
         </div>
 

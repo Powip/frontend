@@ -93,7 +93,7 @@ export default function OperacionesTableroPage() {
     let atencionEnJuego = 0;
     for (const o of shippingOrders) {
       const tab = getOperationsTab(o);
-      const pending = Number(o.grandTotal || 0) - paidAmount(o);
+      const pending = Number(o.grandTotal || 0) - Number(o.saldoVinculado || 0) - paidAmount(o);
       if (tab === "preparados") {
         counts.preparados++;
         porDespacharPendiente += pending;
@@ -117,7 +117,7 @@ export default function OperacionesTableroPage() {
     // backend, sección Liquidaciones.
     return shippingOrders
       .filter((o) => o.status === "ENTREGADO")
-      .reduce((sum, o) => sum + Math.max(0, Number(o.grandTotal || 0) - paidAmount(o)), 0);
+      .reduce((sum, o) => sum + Math.max(0, Number(o.grandTotal || 0) - Number(o.saldoVinculado || 0) - paidAmount(o)), 0);
   }, [shippingOrders]);
 
   const bandeja = useMemo(() => {
@@ -179,7 +179,7 @@ export default function OperacionesTableroPage() {
     const byReason = new Map<string, { count: number; monto: number }>();
     for (const o of failed) {
       const reason = guessFailureReason(o);
-      const pending = Math.max(0, Number(o.grandTotal || 0) - paidAmount(o));
+      const pending = Math.max(0, Number(o.grandTotal || 0) - Number(o.saldoVinculado || 0) - paidAmount(o));
       const entry = byReason.get(reason) ?? { count: 0, monto: 0 };
       entry.count++;
       entry.monto += pending;

@@ -35,8 +35,11 @@ function formatShippingCost(cost: number): string {
 export function ShippingCostCell({
   order,
   onSaved,
+  readOnly = false,
 }: {
   order: OrderHeader;
+  /** FEAT-43: el costo de un courier integrado lo trae su API. Mientras no haya costo se puede seguir cargando. */
+  readOnly?: boolean;
   onSaved: (orderId: string, patch: { carrierShippingCost: number }) => void;
 }) {
   const current = Number(order.carrierShippingCost) || 0;
@@ -74,6 +77,14 @@ export function ShippingCostCell({
       setSaving(false);
     }
   };
+
+  if (readOnly && current > 0) {
+    return (
+      <TableCell className="px-4 py-2 text-right text-xs tabular-nums" title="Lo informa la API de Shalom.">
+        {current.toFixed(2)}
+      </TableCell>
+    );
+  }
 
   return (
     <TableCell className="px-2 py-2 text-right">

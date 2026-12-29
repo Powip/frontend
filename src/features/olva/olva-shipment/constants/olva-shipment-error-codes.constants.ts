@@ -13,6 +13,8 @@ export const OLVA_SHIPMENT_ERROR_CODES = {
   ORIGIN_DOES_NOT_ACCEPT_PAYMENT: "SHIPMENT_ORIGIN_DOES_NOT_ACCEPT_PAYMENT",
   /** The destination ubigeo code of a home delivery is not in Olva's ubigeo catalog. */
   DESTINATION_UBIGEO_NOT_FOUND: "SHIPMENT_DESTINATION_UBIGEO_NOT_FOUND",
+  /** The destination agency is no longer in Olva's catalog (FEAT-43). */
+  DESTINATION_AGENCY_NOT_FOUND: "SHIPMENT_DESTINATION_AGENCY_NOT_FOUND",
   /**
    * The payment provider (e.g. PagoEfectivo) is down, so no payment could be created. The API
    * answers 503 with this code; the user can retry later or, for a pickup at an agency, pick

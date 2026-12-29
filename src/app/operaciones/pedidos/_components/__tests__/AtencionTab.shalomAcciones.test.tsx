@@ -5,8 +5,10 @@ import type { OrderStatus } from "@/interfaces/IOrder";
 import { AtencionTab } from "../AtencionTab";
 import type { PedidosActions, Sale } from "../types";
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 jest.mock("@/lib/axiosAuth", () => ({

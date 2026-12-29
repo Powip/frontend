@@ -8,6 +8,7 @@ import {
   addContentPhoto,
   getEffectiveContent,
   getProductContent,
+  saveProductContent,
   type ContentMedia,
   type ProductContentView,
 } from "@/services/productContentService";
@@ -18,6 +19,7 @@ jest.mock("@/services/productContentService", () => ({
   getProductContent: jest.fn(),
   getEffectiveContent: jest.fn(),
   addContentPhoto: jest.fn(),
+  saveProductContent: jest.fn(),
 }));
 jest.mock("@/services/uploadService", () => ({ uploadImage: jest.fn() }));
 
@@ -60,17 +62,16 @@ const chosenUrls = () =>
 beforeEach(() => jest.clearAllMocks());
 
 describe("Fotos que se ven en el live (FEAT-32 M7, spec §7.13)", () => {
-  it("sin elección muestra las 3 primeras; con 3 elegidas el resto se deshabilita", async () => {
+  it("sin elección muestra las 3 primeras; el resto de la galería se puede elegir (más de 3)", async () => {
     const { last } = renderPhotos();
     expect(await screen.findByText("Sin elegir: se ven las 3 primeras")).toBeInTheDocument();
     expect(getEffectiveContent).toHaveBeenCalledWith("p1", STORE, "POWIP_LIVE", expect.anything());
     expect(chosenUrls()).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/1.jpg", "https://cdn.test/2.jpg"]);
     expect(screen.getByText("Principal")).toBeInTheDocument();
     expect(screen.getByText("Fotos del producto (4)")).toBeInTheDocument();
-    const fourth = screen.getByRole("button", { name: "Elegir la foto 4 del producto para el live" });
-    expect(fourth).toBeDisabled();
-    expect(fourth).toHaveAttribute("title", "Quita una para elegir otra");
-    expect(screen.getByText("Quita una para elegir otra.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Fotos que se ven en el live (elige hasta 12)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Elegir la foto 4 del producto para el live" })).toBeEnabled();
+    expect(screen.queryByText("Quita una para elegir otra.")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Editar en la ficha del producto ↗" })).toHaveAttribute("href", "/productos/p1?tab=contenido");
     expect(last()).toEqual({ photos: null, uploading: false });
   });
@@ -130,10 +131,21 @@ describe("Fotos que se ven en el live (FEAT-32 M7, spec §7.13)", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("La galería ya tiene 12 fotos: quita una en la ficha del producto."));
   });
 
+  it("con el tope de fotos elegidas el resto se deshabilita y avisa", async () => {
+    const many = Array.from({ length: 12 }, (_, n) => photo(n));
+    const ids = many.map((item) => item.id as string);
+    renderPhotos({ ...VIEW, media: many, livePhotos: [{ storeId: STORE, mediaIds: ids }] }, many);
+    await screen.findByText("Fotos del producto (12)");
+    expect(chosenUrls()).toHaveLength(12);
+    expect(screen.getByText("Quita una para elegir otra.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Subir nueva foto")).not.toBeInTheDocument(); // la galería también está llena
+  });
+
   it("sin permiso se ve en solo lectura", async () => {
     renderPhotos({ ...VIEW, canEdit: false });
     expect(await screen.findByText("Solo el Administrador u Operaciones pueden cambiar las fotos del live.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Quitar la foto/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Eliminar la foto/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Subir nueva foto")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Elegir la foto 4 del producto para el live" })).toBeDisabled();
   });
@@ -161,7 +173,7 @@ describe("«＋ Subir nueva» con varias fotos", () => {
     jest.mocked(addContentPhoto).mockImplementation(async (_id, body) => ({ ...photo(20, body.fileName), url: body.url }));
   });
 
-  it("sube todas, una tras otra, muestra el avance y elige hasta 3", async () => {
+  it("sube todas, una tras otra, muestra el avance y las elige todas", async () => {
     const user = userEvent.setup();
     let release = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -181,7 +193,7 @@ describe("«＋ Subir nueva» con varias fotos", () => {
     await screen.findByText("Fotos del producto (4)");
     await waitFor(() => expect(last().uploading).toBe(false));
     expect(jest.mocked(addContentPhoto).mock.calls.map((call) => call[1].fileName)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
-    expect(chosenUrls()).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/a.jpg", "https://cdn.test/b.jpg"]);
+    expect(chosenUrls()).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/a.jpg", "https://cdn.test/b.jpg", "https://cdn.test/c.jpg"]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledWith("3 fotos guardadas en la galería del producto.");
   });
@@ -210,5 +222,64 @@ describe("«＋ Subir nueva» con varias fotos", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("«x.gif» no es JPG, PNG ni WebP.");
     expect(screen.getByRole("alert")).toHaveTextContent("«b.jpg»:");
     expect(screen.getByRole("alert")).not.toHaveTextContent("quedaron fuera");
+  });
+});
+
+describe("Eliminar una foto del producto desde la ventana del live", () => {
+  const without = (view: ProductContentView, id: string): ProductContentView => ({ ...view, media: view.media.filter((item) => item.id !== id) });
+
+  it("pide confirmación, la borra del producto con el mismo guardado de la ficha y sale de las elegidas", async () => {
+    const user = userEvent.setup();
+    jest.mocked(saveProductContent).mockResolvedValue(without(VIEW, "m1"));
+    const { last } = renderPhotos();
+    await screen.findByText("Fotos del producto (4)");
+    await user.click(screen.getByRole("button", { name: "Eliminar la foto 2 del producto" }));
+    expect(screen.getByRole("group", { name: "Confirmar eliminar foto" })).toHaveTextContent("Se ve en el live: también se quita de ahí.");
+    expect(saveProductContent).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+    await screen.findByText("Fotos del producto (3)");
+    const body = jest.mocked(saveProductContent).mock.calls[0][1];
+    expect(jest.mocked(saveProductContent).mock.calls[0][0]).toBe("p1");
+    expect(body.media.map((item) => item.url)).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/2.jpg", "https://cdn.test/3.jpg"]);
+    expect(toast.success).toHaveBeenCalledWith("Foto eliminada del producto.");
+    // sin elección propia: las 3 por defecto se recalculan y no hace falta guardar el live
+    expect(chosenUrls()).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/2.jpg", "https://cdn.test/3.jpg"]);
+    expect(screen.queryByRole("group", { name: "Confirmar eliminar foto" })).not.toBeInTheDocument();
+    await waitFor(() => expect(last()).toEqual({ photos: null, uploading: false }));
+  });
+
+  it("Cancelar no borra nada", async () => {
+    const user = userEvent.setup();
+    renderPhotos();
+    await screen.findByText("Fotos del producto (4)");
+    await user.click(screen.getByRole("button", { name: "Eliminar la foto 4 del producto" }));
+    expect(screen.getByRole("group", { name: "Confirmar eliminar foto" })).not.toHaveTextContent("Se ve en el live");
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("group", { name: "Confirmar eliminar foto" })).not.toBeInTheDocument();
+    expect(saveProductContent).not.toHaveBeenCalled();
+    expect(screen.getByText("Fotos del producto (4)")).toBeInTheDocument();
+  });
+
+  it("con elección propia, la foto eliminada sale de las elegidas y el resto sigue", async () => {
+    const user = userEvent.setup();
+    jest.mocked(saveProductContent).mockResolvedValue(without(VIEW, "m2"));
+    const { last } = renderPhotos({ ...VIEW, livePhotos: [{ storeId: STORE, mediaIds: ["m3", "m2", "m0"] }] }, [photo(3), photo(2), photo(0)]);
+    await screen.findByText("Fotos del producto (4)");
+    await user.click(screen.getByRole("button", { name: "Eliminar la foto 3 del producto" }));
+    await user.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+    await screen.findByText("Fotos del producto (3)");
+    expect(chosenUrls()).toEqual(["https://cdn.test/3.jpg", "https://cdn.test/0.jpg"]);
+    await waitFor(() => expect(last().photos).toBeNull());
+  });
+
+  it("si el guardado falla muestra el motivo y la foto sigue", async () => {
+    const user = userEvent.setup();
+    jest.mocked(saveProductContent).mockRejectedValue(badRequest("No se pudo guardar el contenido."));
+    renderPhotos();
+    await screen.findByText("Fotos del producto (4)");
+    await user.click(screen.getByRole("button", { name: "Eliminar la foto 1 del producto" }));
+    await user.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No se pudo guardar el contenido."));
+    expect(screen.getByText("Fotos del producto (4)")).toBeInTheDocument();
   });
 });

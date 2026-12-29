@@ -1,3 +1,4 @@
+import type { EtiquetaCambio } from "@/services/cambiosService";
 import type { InventoryUnit, TrackingMode } from "@/services/inventoryTrackingService";
 import type { UnitAssignmentState } from "@/services/saleTrackingService";
 import type { Client } from "./ICliente";
@@ -309,6 +310,10 @@ export interface OrderHeader extends UnitAssignmentState {
   /** FEAT-24 H12: pedido original si este es un pedido de cambio (`orderType` CAMBIO). */
   parentOrderId?: string | null;
   parentOrderNumber?: string | null;
+  /** FEAT-44: faltantes y cambios del pedido. Sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
+  /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+  saldoVinculado?: number | string | null;
   /** FEAT-31: N° con el que el cliente identifica el pedido fuera de Powip (Shopify, Excel o API). */
   externalOrderNumber?: string | null;
   storeId: string;
@@ -333,6 +338,8 @@ export interface OrderHeader extends UnitAssignmentState {
   paymentCondition?: "COD" | "PREPAID" | null;
   /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
   shippingRule?: string | null;
+  /** FEAT-43 T2: quién paga el flete; null = sin definir (el negocio). */
+  fletePaga?: "negocio" | "cliente" | null;
   guideNumber?: string | null;
   subtotal: string;
   taxTotal: string;
@@ -421,6 +428,8 @@ export interface OrderHeader extends UnitAssignmentState {
   syncErrors?: Record<string, string> | null;
   externalData?: Record<string, unknown> | null;
   deliverySnapshot?: OrderDeliverySnapshot | null;
+  /** Agencia de Shalom elegida del catálogo; null = no se eligió. */
+  shalomAgencyId?: string | null;
   pickupContact?: OrderPickupContact | null;
   created_at: string;
   updated_at: string;

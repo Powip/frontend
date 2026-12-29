@@ -75,10 +75,16 @@ export function csvDownload(blob: Blob, nombre: string) {
   URL.revokeObjectURL(url);
 }
 
-/** Mismo criterio que el backend (normalizeOperation): 4 a 24 caracteres útiles. */
+/** Mismo criterio que el backend (isValidOperationNumber): 3 a 24 caracteres contando los ceros de la izquierda (Yape da códigos de 3 dígitos). */
+export const NRO_OPERACION_MIN = 3;
 export function nroOperacionValido(value: string): boolean {
-  const key = value.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[A-Z]+/, "").replace(/^0+/, "");
-  return key.length >= 4 && key.length <= 24;
+  const key = value.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[A-Z]+/, "");
+  return key.length >= NRO_OPERACION_MIN && key.length <= 24 && /[1-9A-Z]/.test(key);
+}
+
+/** Pago que no es efectivo y quedó sin captura (lo permite el ajuste «comprobante por perfil»). */
+export function sinComprobante(p: { comprobanteUrl: string | null; metodo: string }): boolean {
+  return !p.comprobanteUrl && p.metodo !== "EFECTIVO";
 }
 
 /** Mismos métodos que el backend (ENTIDADES): todo menos efectivo, contraentrega y POS exige Nº de operación y captura. */
@@ -121,4 +127,9 @@ export function agruparVouchers<T extends PagoFinanzas>(items: T[]): T[] {
       return true;
     })
     .map(comoVoucher);
+}
+
+/** El pedido Live lleva IMEI o serie: se aprueba desde POWIP Live, donde se elige la unidad. */
+export function pideUnidadesLive(e: unknown): boolean {
+  return (e as { response?: { data?: { code?: string } } })?.response?.data?.code === "LIVE_UNITS_REQUIRED";
 }

@@ -1,4 +1,5 @@
 import type { DinsidesDraft } from "@/app/configuracion/integraciones/dinsides/_components/DinsidesShipmentForm";
+import { indicacionRecojo, recojoDe } from "@/components/guides-v23/cambios";
 import { pendingAmount } from "@/components/mercourier/mercourierGuide";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import type {
@@ -35,6 +36,7 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   surco: ["santiago surco"],
   smp: ["san martin porres"],
   sjl: ["san juan lurigancho"],
+  chosica: ["lurigancho chosica", "lurigancho"],
   sjm: ["san juan miraflores"],
   ves: ["villa salvador"],
   vmt: ["villa maria triunfo"],
@@ -42,6 +44,8 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   "cercado lima": ["lima"],
   "lima cercado": ["cercado lima", "lima"],
   "callao cercado": ["callao"],
+  lurigancho: ["lurigancho chosica", "chosica"],
+  "lurigancho chosica": ["lurigancho", "chosica"],
 };
 
 /** «Lima» sola es la ciudad, no un distrito: no se adivina cuál es. */
@@ -49,6 +53,13 @@ export const isGenericLima = (district: string | null | undefined): boolean => {
   const words = districtWords(district);
   return words.length === 1 && words[0] === "lima";
 };
+
+/** Distrito que se ofrece con un clic cuando la venta dice solo «Lima». "" si Dinsides no llega ahí. */
+export const limaSuggestion = (districts: DinsidesDistrict[]): string =>
+  matchDinsidesDistrict(
+    districts.filter((item) => item.hasCoverage),
+    "Cercado de Lima",
+  );
 
 /** Palabras de relleno que los clientes agregan detrás del distrito («Miraflores, Lima, Perú»). */
 const TRAILING_NOISE = new Set(["lima", "peru", "provincia", "distrito"]);
@@ -109,10 +120,13 @@ export function dinsidesPhone(phone: string | null | undefined): string {
   return digits.length > 9 && digits.startsWith("51") ? digits.slice(-9) : digits;
 }
 
-/**
- * Datos del envío a partir de la venta. Si a la venta le falta pagar algo, Dinsides lo cobra en efectivo al entregar
- * (la tienda puede cambiarlo); si está pagada, no cobra.
- */
+/** FEAT-44 §5: un cambio con recojo va con el servicio de Dinsides para eso y la indicación en observaciones. */
+export function recojoDinsides(order: Pick<OrderDetail, "cambios">): Pick<DinsidesDraft, "servicio" | "observaciones"> {
+  const r = recojoDe(order.cambios);
+  return r ? { servicio: r.entrega.length ? "cambio" : "recojo", observaciones: indicacionRecojo(order.cambios, 200) } : {};
+}
+
+/** Datos del envío a partir de la venta. Cuánto se cobra se decide con quién paga el envío (`dinsidesCharge`). */
 export function buildDinsidesDraft(
   order: OrderDetail,
   districts: DinsidesDistrict[],
@@ -126,7 +140,11 @@ export function buildDinsidesDraft(
     documento: order.customer?.dni?.trim() ?? "",
     linea: order.customer?.address?.trim() ?? "",
     distrito: matchDinsidesDistrict(districts, order.customer?.district),
-    ...(pending !== null && pending > 0 ? { montoCobro: pending } : {}),
+    saldo: pending,
+    envioEnVenta: Number(order.totals?.shippingTotal ?? 0) || 0,
+    fletePaga: order.totals?.fletePaga ?? null,
+    esLima: isGenericLima(order.customer?.district),
+    ...recojoDinsides(order),
   };
 }
 

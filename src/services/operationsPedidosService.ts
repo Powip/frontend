@@ -1,3 +1,4 @@
+import type { FiltroTipo } from "@/components/guides-v23/cambios";
 import axiosAuth from "@/lib/axiosAuth";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import type { SalesFilters } from "@/components/ventas/SalesTableFilters";
@@ -68,7 +69,8 @@ export interface OperationsPedidosPage {
   metadata?: { couriers: string[]; channels: string[]; products: { value: string; label: string }[] };
 }
 
-export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar" | "en-agencia";
+/** `retornos-shalom`: pedidos de Shalom en tránsito con retorno iniciado o devueltos, hasta que llegan al almacén. */
+export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar" | "en-agencia" | "retornos-shalom";
 
 export interface OperationsPedidosQuery {
   tab: OperationsServerTab;
@@ -77,6 +79,8 @@ export interface OperationsPedidosQuery {
   view?: "pedido" | "guia";
   minAgeDays?: 7 | 15;
   quick?: OperationsQuickFilter;
+  /** FEAT-44: solo ventas, con un caso abierto o de un tipo. */
+  tipo?: Exclude<FiltroTipo, "">;
   /** Solo estos pedidos (máx. 100), siempre que cumplan la pestaña y los filtros. */
   ids?: string[];
   page: number;
@@ -103,7 +107,7 @@ export function buildOperationsPedidosParams(storeIds: readonly string[], query:
     throw new Error("La página solicitada no es válida.");
   }
   const params = new URLSearchParams({ storeIds: ids.join(","), tab: query.tab, page: String(query.page), limit: String(query.limit) });
-  for (const key of ["sub", "view", "minAgeDays", "quick"] as const) {
+  for (const key of ["sub", "view", "minAgeDays", "quick", "tipo"] as const) {
     const value = query[key];
     if (value !== undefined) params.set(key, String(value));
   }

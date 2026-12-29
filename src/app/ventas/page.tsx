@@ -1,4 +1,8 @@
 "use client";
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { accionCambio, columnasCambio, FILTRO_TIPO, type FiltroTipo } from "@/components/guides-v23/cambios";
+import { CambioDialog } from "@/components/guides-v23/CambioDialog";
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExchangeOrderTag } from "@/components/orders/exchange/ExchangeOrderTag";
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
@@ -10,7 +14,7 @@ import { formatSalesMoney } from "@/utils/salesMoney";
 import { operationalStatus, orderFinancialState } from "@/utils/orderState";
 import { shouldShowReprogramado } from "@/utils/domain/reprogramado";
 import { SaleAmounts } from "@/components/shared/SaleAmounts";
-import { deliveryLabel, saleSourceKey } from "@/utils/saleLabels";
+import { channelChipLabel, deliveryLabel, saleSourceKey } from "@/utils/saleLabels";
 import { paymentAttention, pendingApprovalSummary, type PendingApprovalSummary } from "@/utils/pendingApproval";
 import { StockStateBadge } from "@/components/orders/StockStateBadge";
 
@@ -32,6 +36,7 @@ import {
   Loader2,
   UploadCloud,
   MapPin,
+  MessageSquareWarning,
   Clock,
   Ban,
   CheckCircle2,
@@ -75,7 +80,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import axiosAuth from "@/lib/axiosAuth";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useBusinessSalesPage } from "@/hooks/useBusinessSalesPage";
-import { getBusinessSalesExport, type BusinessSalesOrder, type BusinessSalesQuery, type BusinessSalesTab } from "@/services/businessSalesService";
+import { getBusinessSalesExport, type BusinessSalesOrder, type BusinessSalesQuery, type BusinessSalesTab, type SituacionVenta } from "@/services/businessSalesService";
 import {
   daysWithoutMovement,
   isPendienteStatus,
@@ -83,6 +88,12 @@ import {
 } from "./ventasTabs";
 import { todayInPeru, type DateWindow } from "@/lib/peruDate";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
+import { NuevaSolicitudDialog } from "@/components/guides-v23/NuevaSolicitudDialog";
+import { Chip, Pildora } from "@/components/guides-v23/piezas";
+import { QueResponderPanel } from "@/components/guides-v23/QueResponderPanel";
+import { faltaElegirAgencia, pedidoCerrado, TIPOS, yaSalio } from "@/components/guides-v23/solicitudes";
+import { useSolicitudesAbiertas } from "@/hooks/useGuiasT4";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { hasAdminAccess, isSuperadmin } from "@/config/permissions.config";
 import ImportSalesModal from "@/components/modals/ImportSalesModal";
@@ -99,7 +110,7 @@ import CreateGuideModal, {
   CreateGuideData,
 } from "@/components/modals/CreateGuideModal";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Pagination } from "@/components/ui/pagination";
 import {
   SalesTableFilters,
@@ -201,11 +212,18 @@ export interface Sale extends UnitAssignmentState {
   stockStoreId?: string | null;
   customerId: string;
   orderNumber: string;
+  /** FEAT-43: con guía o registro en un courier; y el texto escrito donde falta elegir la agencia. */
+  yaSalio?: boolean;
+  /** FEAT-43: ya no admite pedir un cambio (anulado o entregado de verdad). */
+  cerrado?: boolean;
+  faltaAgencia?: string | null;
   externalOrderNumber?: string | null;
   /** FEAT-24 H12: pedido de cambio («Cambio de ORD-xxxx»). */
   orderType?: string | null;
   parentOrderId?: string | null;
   parentOrderNumber?: string | null;
+  /** FEAT-44: faltantes y cambios; sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
   clientName: string;
   phoneNumber: string;
   documentType?: string | null;
@@ -307,21 +325,10 @@ function ReprogramadoChip({ sale }: { sale: Pick<Sale, "status" | "callStatus" |
    Mapper
 ----------------------------------------- */
 
-const CHANNEL_LABELS: Record<string, string> = {
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  FACEBOOK: "Facebook",
-  TIENDA_FISICA: "Tienda física",
-  MARKETPLACE: "Marketplace",
-  MERCADOLIBRE: "Mercado Libre",
-  WEB: "Web",
-  OTRO: "Otro",
-};
-
 /** Origen de la venta como en el mockup: icono del canal + nombre. Ventas del chat se marcan en verde. */
 function OrigenChip({ sale }: { sale: Sale }) {
   const key = (sale.salesChannel ?? "").toUpperCase();
-  const label = CHANNEL_LABELS[key] ?? (key ? key : "—");
+  const label = channelChipLabel(sale.salesChannel);
   const Icon = key === "WHATSAPP" ? MessageCircle : key === "INSTAGRAM" ? Instagram : key === "FACEBOOK" ? Facebook : MessageSquare;
   const fromChat = Boolean(sale.conversationId);
   return (
@@ -368,6 +375,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     orderType: order.orderType ?? null,
     parentOrderId: order.parentOrderId ?? null,
     parentOrderNumber: order.parentOrderNumber ?? null,
+    cambios: order.cambios,
     clientName: order.customer.fullName,
     phoneNumber: order.customer.phoneNumber ?? "999",
     documentType: order.customer.documentType ?? null,
@@ -412,6 +420,9 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     shopifyCancelledAt: order.shopifyCancelledAt ?? null,
     shopifyCancelReason: order.shopifyCancelReason ?? null,
     externalId: order.externalId ?? null,
+    yaSalio: yaSalio(order),
+    cerrado: pedidoCerrado({ status: operationalStatus(order.status), shalomStatus: order.shalomStatus, olvaStatus: order.olvaStatus }),
+    faltaAgencia: faltaElegirAgencia(order),
     aliclikDispatchStatus: order.aliclikDispatchStatus ?? null,
     aliclikSyncedAt: order.aliclikSyncedAt ?? null,
     callStatus: order.callStatus ?? null,
@@ -425,7 +436,35 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
    Page
 ----------------------------------------- */
 
+const SITUACIONES: Array<[SituacionVenta | "", string]> = [
+  ["", "Todos"], ["s", "Por salir"], ["c", "En camino"], ["a", "En agencia"], ["r", "En reparto"], ["e", "Entregados"], ["x", "Con problema"],
+];
+
+/** `/ventas?search=ORD-…` (el aviso de una solicitud): aparte para que solo esto espere los parámetros de la URL. */
+function BusquedaDeUrl({ onBuscar }: { onBuscar: (texto: string) => void }) {
+  const texto = useSearchParams()?.get("search")?.trim() ?? "";
+  const buscar = useRef(onBuscar);
+  buscar.current = onBuscar;
+  useEffect(() => {
+    if (texto) buscar.current(texto);
+  }, [texto]);
+  return null;
+}
+
 function VentasContent() {
+  // FEAT-43 T4: consulta de Ventas, «Qué responder» y solicitudes de cambio.
+  const v23 = useGuiasV23();
+  const [situacion, setSituacion] = useState<SituacionVenta | "">("");
+  const [tipo, setTipo] = useState<FiltroTipo>("");
+  const [cambio, setCambio] = useState<{ orderId: string; cambioId?: string } | null>(null);
+  const [respondiendo, setRespondiendo] = useState<Record<string, boolean>>({});
+  const [pedirCambio, setPedirCambio] = useState<string | null>(null);
+  const { data: solicitudesAbiertas } = useSolicitudesAbiertas();
+  const solicitudesPorPedido = useMemo(() => {
+    const mapa = new Map<string, NonNullable<typeof solicitudesAbiertas>["items"]>();
+    for (const s of solicitudesAbiertas?.items ?? []) mapa.set(s.orderId, [...(mapa.get(s.orderId) ?? []), s]);
+    return mapa;
+  }, [solicitudesAbiertas]);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [detailOrderScope, setDetailOrderScope] = useState("");
   const [salesState, setSales] = useState<Sale[]>([]);
@@ -601,12 +640,18 @@ function VentasContent() {
     kpiDateFrom: period.fromDate, kpiDateTo: period.toDate,
     ...(activeTab === "todas" && todasExcludeCancelled ? { excludeCancelled: "yes" as const } : {}),
     ...(chatFilter.active ? { crmOnly: "yes" as const } : {}),
+    ...(v23 && activeTab === "todas" && situacion ? { situacion } : {}),
+    ...(v23 && activeTab === "todas" && tipo ? { tipo } : {}),
   };
   const salesScope = JSON.stringify([scopeKey, salesQuery]);
   const pageSessionScope = `${printScope}:${salesScope}`;
   const sales = loadedSalesScope === salesScope ? salesState : NO_SALES;
   const { data: salesPage, isFetching, isDebouncing, isError: salesError, refetch: refetchPage } = useBusinessSalesPage(storeIds, salesQuery);
   const ordersData = salesPage?.data;
+  // El rol Ventas no ve los montos del negocio ni cambia varios pedidos a la vez (lo decide ms-ventas). Se recuerda
+  // mientras carga otra página para que las tarjetas no aparezcan y desaparezcan.
+  const [totalsHidden, setTotalsHidden] = useState(false);
+  if (salesPage && !!salesPage.totalsHidden !== totalsHidden) setTotalsHidden(!!salesPage.totalsHidden);
   const queryReady = !!salesPage && !isFetching && !isDebouncing && !salesError;
   const queryState = { loading: isFetching || isDebouncing, error: salesError, retry: () => { void refetchPage(); }, ready: queryReady };
   // Números de las pestañas: los mismos del período de las tarjetas.
@@ -653,9 +698,12 @@ function VentasContent() {
   const invalidateBusinessData = useInvalidateBusinessData();
   const refetchOrders = useCallback(() => { void invalidateBusinessData(); }, [invalidateBusinessData]);
   const importStore = auth?.company?.stores?.find((store) => store.id === selectedStoreId);
+  // Buscar y encontrar un solo pedido abre su «Qué responder», salvo que se haya ocultado.
+  const unicoEncontrado = v23 && queryReady && !!activeFilters.search.trim() && salesPage?.total === 1 ? salesPage.data[0]?.id : undefined;
+  const respuestaAbierta = (id: string) => v23 && (respondiendo[id] ?? id === unicoEncontrado);
   const canExport = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   useEffect(() => {
-    setSelectedPendientesIds(new Set()); setSelectedAnuladosIds(new Set()); setSelectedTodasIds(new Set()); setExpandedRows(new Set());
+    setSelectedPendientesIds(new Set()); setSelectedAnuladosIds(new Set()); setSelectedTodasIds(new Set()); setExpandedRows(new Set()); setRespondiendo({});
   }, [salesScope]);
 
   useEffect(() => {
@@ -957,6 +1005,7 @@ Estado: ${sale.status}
     const exportData: SaleExportData[] = salesList.map((s) => ({
       commercialStage:s.commercialStage, commercialLeadId:s.commercialLeadId, currency:s.currency,
       orderNumber: s.orderNumber,
+      ...columnasCambio(s),
       externalOrderNumber: s.externalOrderNumber,
       storeId: s.storeId,
       storeName: auth?.company?.stores?.find((store) => store.id === s.storeId)?.name,
@@ -1188,6 +1237,10 @@ Estado: ${sale.status}
   };
   const handleChangeStatus = (saleId: string, newStatus: OrderStatus, cancellationReason?: CancellationReason) =>
     guardDispatchChange([saleId], newStatus, () => changeStatusNow(saleId, newStatus, cancellationReason));
+  const bulkBlockedReason =
+    totalsHidden && selectedSaleIds.size > 1
+      ? "Solo el administrador puede cambiar el estado de varios pedidos a la vez."
+      : undefined;
   const handleBulkStatusChange = (newStatus: OrderStatus) =>
     guardDispatchChange(Array.from(selectedSaleIds), newStatus, () => bulkStatusChangeNow(newStatus));
 
@@ -1427,6 +1480,9 @@ Estado: ${sale.status}
   // Tabla para Pendientes (sin delete)
   const PENDIENTES_COLSPAN = 13 + (showExternalCol ? 1 : 0);
 
+  // El rol Ventas consulta lo que ya salió, pero no edita su destino ni su tracking: lo pide al administrador.
+  const soloConsulta = (sale: Sale) => v23 && totalsHidden && !!sale.yaSalio;
+
   const renderPendientesTable = (
     data: Sale[],
     showTracking: boolean = false,
@@ -1541,7 +1597,7 @@ Estado: ${sale.status}
                       )}
                       {sale.orderNumber}
                     </div>
-                    <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />
+                    {sale.cambios ? <EtiquetasPedido pedido={sale} onVer={(id) => setCambio({ orderId: sale.id, cambioId: id })} /> : <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />}
                   </TableCell>
                   {showExternalCol && (
                     <ExternalOrderNumberCell
@@ -1685,6 +1741,12 @@ Estado: ${sale.status}
                     {salesPhysicalOperationBlockReason(sale) && <p className="mt-1 max-w-[150px] whitespace-normal text-[10px] text-muted-foreground">{salesPhysicalOperationBlockReason(sale)}{sale.commercialLeadId && sale.commercialStockState === "DEFERRED" && !canPrepareDeferredManualOrder(sale) && <Link className="ml-1 font-semibold text-primary underline" href={commercialLeadHref(sale.commercialLeadId)}>Preparar reserva de stock</Link>}</p>}
                     <ReprogramadoChip sale={sale} />
                     <StockStateBadge state={sale.stockState} className="mt-1" />
+                    {v23 && (
+                      <div className="mt-1 flex max-w-[150px] flex-col items-start gap-1 whitespace-normal">
+                        {solicitudesPorPedido.get(sale.id)?.map((s) => <Pildora key={s.id} tono="morado">{TIPOS[s.tipo].titulo}</Pildora>)}
+                        {sale.faltaAgencia && <Pildora tono="naranja">⚠️ Falta elegir agencia</Pildora>}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background">
                       <Button
@@ -1697,6 +1759,16 @@ Estado: ${sale.status}
                         <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                         Ver
                       </Button>
+                      {v23 && (
+                        <button
+                          type="button"
+                          className="mt-1.5 block text-xs font-semibold text-primary underline-offset-2 hover:underline"
+                          aria-expanded={respuestaAbierta(sale.id)}
+                          onClick={() => { const abierta = respuestaAbierta(sale.id); setRespondiendo((prev) => ({ ...prev, [sale.id]: !abierta })); }}
+                        >
+                          {respuestaAbierta(sale.id) ? "Ocultar" : "Qué responder"}
+                        </button>
+                      )}
                   </TableCell>
                   <TableCell className="2xl:sticky w-[140px] min-w-[140px] 2xl:z-10 bg-background text-right">
                     <div className="flex gap-1 justify-end">
@@ -1743,13 +1815,32 @@ Estado: ${sale.status}
                         <WhatsAppIcon className="h-4 w-4" />
                         <WhatsAppLastNoticeIndicator notice={sale.waLastNotice} orderId={sale.id} />
                       </Button>
+                      {v23 && (!sale.cerrado || accionCambio(sale)) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              size="icon"
+                              className="bg-[#3f2aa5] text-white hover:bg-[#34228a]"
+                              title={`Pedir un cambio de ${sale.orderNumber}`}
+                              aria-label={`Pedir un cambio de ${sale.orderNumber}`}
+                            >
+                              <MessageSquareWarning className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {!sale.cerrado && <DropdownMenuItem onSelect={() => setPedirCambio(sale.id)}>Cambiar destino, contacto o clave</DropdownMenuItem>}
+                            <ItemCambio pedido={sale} onCambio={(orderId, cambioId) => setCambio({ orderId, cambioId })} />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                       <Button
                         size="icon"
                         variant="outline"
+                        disabled={soloConsulta(sale)}
                         onClick={() =>
                           router.push(`/registrar-venta?orderId=${sale.id}`)
                         }
-                        title="Editar"
+                        title={soloConsulta(sale) ? "🔒 Ya salió: solo el administrador cambia estos datos. Tú los pides con «Pedir un cambio»." : "Editar"}
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -1772,12 +1863,19 @@ Estado: ${sale.status}
                     </div>
                   </TableCell>
                 </TableRow>
+                {respuestaAbierta(sale.id) && (
+                  <TableRow className="bg-muted/30 hover:bg-muted/30">
+                    <TableCell colSpan={PENDIENTES_COLSPAN} className="whitespace-normal p-0">
+                      <QueResponderPanel orderId={sale.id} />
+                    </TableCell>
+                  </TableRow>
+                )}
                 {isExpanded && (
                   <SaleSecondaryDetails
                     key={`${sale.id}-details`}
                     sale={sale}
                     colSpan={PENDIENTES_COLSPAN}
-                    showTracking={showTracking}
+                    showTracking={showTracking && !soloConsulta(sale)}
                     trackingEdits={trackingEdits}
                     savingOrderId={savingOrderId}
                     updateTrackingField={updateTrackingField}
@@ -1903,7 +2001,7 @@ Estado: ${sale.status}
                   </TableCell>
                   <TableCell className="font-medium 2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
                     {sale.orderNumber}
-                    <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />
+                    {sale.cambios ? <EtiquetasPedido pedido={sale} onVer={(id) => setCambio({ orderId: sale.id, cambioId: id })} /> : <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />}
                   </TableCell>
                   {showExternalCol && (
                     <ExternalOrderNumberCell
@@ -2088,6 +2186,7 @@ Estado: ${sale.status}
   const pendientes = allPendientes;
   const anulados = allAnulados;
   const todasLasVentas = allTodas;
+  const unicoMarcado = selectedTodasIds.size === 1 ? todasLasVentas.find((s) => selectedTodasIds.has(s.id)) : undefined;
   const productOptionsPendientes = salesPage?.metadata?.products ?? [];
   const productOptionsAnulados = productOptionsPendientes;
   const productOptionsAll = productOptionsPendientes;
@@ -2156,6 +2255,11 @@ Estado: ${sale.status}
   return (
       <div className="flex h-screen min-w-0 w-full bg-slate-100 dark:bg-background">
         <main className="min-w-0 flex-1 p-3 sm:p-6 space-y-6 overflow-auto">
+          <Suspense fallback={null}>
+            <BusquedaDeUrl onBuscar={(search) => { setActiveTab("todas"); setSituacion(""); setTipo(""); setPageAll(1); setTodasExcludeCancelled(false); setFiltersAll({ ...emptySalesFilters, search }); }} />
+          </Suspense>
+          {pedirCambio && <NuevaSolicitudDialog orderId={pedirCambio} onClose={() => setPedirCambio(null)} />}
+          {cambio && <CambioDialog {...cambio} onClose={() => setCambio(null)} />}
           <HeaderConfig
             title="Ventas"
             description="Gestión de ventas pendientes y anuladas — todo en un solo panel."
@@ -2182,6 +2286,7 @@ Estado: ${sale.status}
 
           {/* KPIs */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            {totalsHidden ? <div /> : (
             <div>
               <h2 className="text-sm font-bold text-muted-foreground">
                 Estadísticas
@@ -2190,13 +2295,14 @@ Estado: ${sale.status}
                 Corresponden a los pedidos pendientes por procesar.
               </p>
             </div>
+            )}
             <PeriodSelector
               allowAll
               value={periodSelectorValue}
               onPeriodChange={(from, to) => changePeriod({ fromDate: from, toDate: to })}
             />
           </div>
-          {!ventas.kpis.loading && ventas.kpis.error && (
+          {!totalsHidden && !ventas.kpis.loading && ventas.kpis.error && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               No se pudieron calcular las estadísticas.
               <Button variant="outline" size="sm" onClick={ventas.kpis.retry}>
@@ -2204,6 +2310,7 @@ Estado: ${sale.status}
               </Button>
             </div>
           )}
+          {!totalsHidden && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
             <Card className="transition-all duration-200 hover:shadow-md hover:-translate-y-1 border-muted">
               <CardContent className="p-5">
@@ -2306,6 +2413,7 @@ Estado: ${sale.status}
               </CardContent>
             </Card>
           </div>
+          )}
 
           {/* Tabs para Ventas */}
           <Tabs value={activeTab} className="min-w-0 w-full" onValueChange={setActiveTab}>
@@ -2352,6 +2460,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"
@@ -2466,6 +2575,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"
@@ -2556,6 +2666,21 @@ Estado: ${sale.status}
                   </div>
                   {chatFilter.hasCrm && chatSalesNote}
                   <div className="flex min-w-0 w-full flex-wrap items-center gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:whitespace-normal">
+                    {v23 && (
+                      <Button
+                        className="w-full sm:w-auto"
+                        disabled={!unicoMarcado || unicoMarcado.cerrado}
+                        title={
+                          selectedTodasIds.size > 1 ? "Para pedir un cambio, marca un solo pedido."
+                          : unicoMarcado?.cerrado ? "Ese pedido ya está cerrado. Si faltó algo o hay que cambiarlo, usa «Faltante o cambio» en su fila."
+                          : unicoMarcado ? undefined
+                          : "Marca un pedido para pedir un cambio de destino, segundo contacto o clave."
+                        }
+                        onClick={() => { if (unicoMarcado) setPedirCambio(unicoMarcado.id); }}
+                      >
+                        Pedir un cambio
+                      </Button>
+                    )}
                     <BulkStatusSelect
                       disabled={!ventas.todas.ready}
                       selectedCount={selectedSaleIds.size}
@@ -2564,6 +2689,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"
@@ -2648,8 +2774,20 @@ Estado: ${sale.status}
                       </button>
                     </div>
                   )}
+                  {v23 && (
+                    <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Situación del pedido">
+                      {SITUACIONES.map(([clave, texto]) => (
+                        <Chip key={clave} activo={situacion === clave} onClick={() => { setSituacion(clave); setPageAll(1); }}>{texto}</Chip>
+                      ))}
+                      <select aria-label="Tipo" value={tipo} onChange={(e) => { setTipo(e.target.value as FiltroTipo); setPageAll(1); }}
+                        className="h-9 rounded-md border bg-background px-2.5 text-xs">
+                        {FILTRO_TIPO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+                      </select>
+                    </div>
+                  )}
                   <SalesTableFilters
                     filters={filtersAll}
+                    searchLabel={v23 ? "Teléfono, nombre, DNI, orden o tracking" : undefined}
                     onFiltersChange={(newFilters) => {
                       setFiltersAll(newFilters);
                       setPageAll(1); // Reset page when filters change

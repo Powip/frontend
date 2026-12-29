@@ -24,6 +24,8 @@ export interface Conversation {
   /** Teléfono real del cliente cuando el canal no lo da (null = aún no se conoce). */
   customerPhone: string | null;
   contactName: string | null;
+  /** Foto del contacto de Messenger/Instagram (ruta de ms-crm con sesión); null = se muestran las iniciales. */
+  contactPhotoUrl?: string | null;
   status: ConversationStatus;
   assignedUserId: string | null;
   assignedUserName: string | null;

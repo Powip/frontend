@@ -11,6 +11,17 @@ export const nombreMetodo = (metodo: string) => METODOS[metodo.toUpperCase()] ??
 
 const unir = (...partes: (string | false | null | undefined)[]) => partes.filter(Boolean).join(" · ");
 
+/** FEAT-43: «Gratis → Lo paga al recibir». */
+function textoEnvio(envio: unknown): string | null {
+  const cambio = envio as { antes: Record<string, unknown>; despues: Record<string, unknown> } | undefined;
+  if (!cambio?.antes || !cambio.despues) return null;
+  const texto = ({ paga, monto }: Record<string, unknown>) => {
+    const cobrado = Number(monto) > 0 ? soles(Number(monto)) : "";
+    return paga === "cliente" ? `lo paga al recibir${cobrado ? ` ${cobrado}` : ""}` : cobrado || (paga === "negocio" ? "gratis" : "sin definir");
+  };
+  return `${texto(cambio.antes)} → ${texto(cambio.despues)}`;
+}
+
 /** Lo que pasó, en una línea. Los nombres de `detalle` son los que escribe ms-ventas en `cod_order_events`. */
 export function textoEvento({ tipo, detalle }: EventoCod): string {
   const d = (clave: string) => (detalle[clave] === null || detalle[clave] === undefined ? "" : String(detalle[clave]));
@@ -28,7 +39,7 @@ export function textoEvento({ tipo, detalle }: EventoCod): string {
     case "nota": return `💬 ${d("nota")}`;
     case "dato_editado":
       if (d("producto")) return `${d("producto")}: ${campos} ${d("de")} → ${d("a")}`;
-      return unir(`Cambió ${campos}`, d("courier"));
+      return unir(`Cambió ${campos}`, textoEnvio(detalle.envio), d("courier"));
     case "item_agregado": return `Agregó ${d("cantidad")} × ${d("producto")} (upsell)`;
     case "item_quitado": return `Quitó ${d("cantidad")} × ${d("producto")}`;
     case "variante_cambiada": return `${d("producto")}: ${d("de")} → ${d("a")}`;

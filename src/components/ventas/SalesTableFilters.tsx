@@ -121,6 +121,7 @@ export function buildProductFilterOptions(
 }
 
 interface SalesTableFiltersProps {
+  searchLabel?: string;
   filters: SalesFilters;
   onFiltersChange: (filters: SalesFilters) => void;
   showRegionFilter?: boolean;
@@ -215,6 +216,7 @@ export const SOURCE_OPTIONS = [
 ];
 
 export function SalesTableFilters({
+  searchLabel = "Buscar (cliente, teléfono, N° orden)",
   filters,
   onFiltersChange,
   showRegionFilter = true,
@@ -373,7 +375,7 @@ export function SalesTableFilters({
           <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3">
             {/* Búsqueda */}
             <div className="min-w-0 space-y-1 sm:col-span-2">
-              <Label className="text-xs">Buscar (cliente, teléfono, N° orden)</Label>
+              <Label className="text-xs">{searchLabel}</Label>
               <Input
                 placeholder="Buscar..."
                 value={filters.search}

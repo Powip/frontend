@@ -1,4 +1,4 @@
-import { render as renderRTL, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderRTL, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 jest.mock("xlsx", () => ({
@@ -29,6 +29,9 @@ jest.mock(
 jest.mock("sonner", () => ({
   toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
+
+let mockV23 = false;
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockV23 }));
 
 jest.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
@@ -692,5 +695,98 @@ describe("CourierTrackingView — candado de la clave secreta para quien no es e
     await waitFor(() => expect(mockedPost).toHaveBeenCalled());
     expect(screen.queryAllByLabelText("Clave del pedido PED-CLAVE")).toHaveLength(0);
     expect(padlock("PED-CLAVE")).toBeTruthy();
+  });
+});
+
+describe("CourierTrackingView — Shalom (FEAT-43)", () => {
+  const shalom = {
+    ...order("o-sh", "PED-SHALOM", "2026-09-15T12:00:00", "2026-09-26T12:00:00"),
+    courier: "Shalom",
+    shippingOffice: "Shalom",
+    externalTrackingNumber: "96120407",
+    shippingCode: "HC9W",
+    shalomStatus: "PENDIENTE",
+    shalomOriginAgency: "AV VENEZUELA",
+    shalomDestinationAgency: "AV. GRAU",
+    carrierShippingCost: 8,
+  };
+  const manual = { ...shalom, id: "o-man", orderNumber: "PED-MANUAL", externalTrackingNumber: "96110000", shalomOriginAgency: null, carrierShippingCost: 0 };
+
+  beforeEach(() => {
+    mockedGet.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.includes("/order-header/store/") ? [shalom, manual] : [] }),
+    );
+  });
+  afterEach(() => {
+    mockV23 = false;
+  });
+
+  it("la oficina es la agencia de destino, y sin la versión 2.3 el tracking se sigue editando", async () => {
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+    expect(screen.getAllByText("AV. GRAU")).toHaveLength(2);
+    expect(screen.getByDisplayValue("96120407")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Costo de envío del pedido PED-SHALOM" })).toBeInTheDocument();
+  });
+
+  it("con la versión 2.3 la guía de la API y su costo son de solo lectura; la manual se corrige en la fila", async () => {
+    mockV23 = true;
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+    expect(screen.queryByDisplayValue("96120407")).not.toBeInTheDocument();
+    expect(screen.getByText("96120407")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Costo de envío del pedido PED-SHALOM" })).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("96110000")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Costo de envío del pedido PED-MANUAL" })).toBeInTheDocument();
+  });
+
+  describe("editar en la fila (versión 2.3)", () => {
+    const field = (name: string) => screen.getByRole("textbox", { name: `${name} del pedido PED-MANUAL` });
+    const abrir = async (registros: object[], guide: object | null = { id: "g-1" }) => {
+      mockV23 = true;
+      mockedGet.mockImplementation((url: string) =>
+        Promise.resolve({
+          data: url.includes("/order-header/store/") ? [manual] : url.endsWith("/registros") ? { registros } : url.includes("/shipping-guides/order/") ? guide : [],
+        }),
+      );
+      render(<CourierTrackingView />);
+      await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+    };
+    const vigente = { id: "r", orderId: "o-man", estado: "vigente", origen: "manual" };
+
+    it("no guarda al salir del campo: Guardar corrige la guía del historial y Deshacer vuelve atrás", async () => {
+      mockedPatch.mockResolvedValue({ data: {} });
+      await abrir([vigente]);
+      expect(field("Oficina")).toHaveValue("AV. GRAU");
+      expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+      fireEvent.change(field("Nro Tracking"), { target: { value: "123" } });
+      fireEvent.blur(field("Nro Tracking"));
+      expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+      expect(field("Nro Tracking")).toHaveValue("96110000");
+      fireEvent.change(field("Nro Tracking"), { target: { value: "96119999" } });
+      expect(mockedPatch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() =>
+        expect(mockedPatch).toHaveBeenCalledWith(expect.stringContaining("/shipping-guides/g-1/registros/o-man/manual"), {
+          numero: "96119999", codigo: "HC9W", oficina: "AV. GRAU",
+        }),
+      );
+      expect(mockedPatch).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument());
+      expect(field("Nro Tracking")).toHaveValue("96119999");
+    });
+
+    it("una guía de antes de la versión 2.3 se corrige directo en el pedido, sin pisar cambios ajenos", async () => {
+      mockedPatch.mockResolvedValue({ data: {} });
+      await abrir([]);
+      fireEvent.change(field("Nro Tracking"), { target: { value: "96119999" } });
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() =>
+        expect(mockedPatch).toHaveBeenCalledWith(expect.stringContaining("/order-header/o-man"), {
+          externalTrackingNumber: "96119999", expectedExternalTrackingNumber: "96110000",
+        }),
+      );
+    });
   });
 });

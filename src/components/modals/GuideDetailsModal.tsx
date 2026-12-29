@@ -1,13 +1,16 @@
 "use client";
 
+import type { EtiquetaCambio } from "@/services/cambiosService";
+import { MarcaVinculado } from "@/components/guides-v23/EtiquetasPedido";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
-import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +24,7 @@ import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrd
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
+  ArrowLeftRight,
   Package,
   Truck,
   User,
@@ -49,6 +53,7 @@ import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { formatGoogleMapsClipboardLine } from "@/components/shared/MapsLink";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
+import { mapWithLimit } from "@/lib/mapWithLimit";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
@@ -85,7 +90,11 @@ import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierO
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
 import { FileSpreadsheet } from "lucide-react";
+import CambiarEstadoModal from "@/components/operaciones/estado-manual/CambiarEstadoModal";
+import NotaMarcado from "@/components/operaciones/estado-manual/NotaMarcado";
+import { puedeCambiarEstado } from "@/components/operaciones/estado-manual/estadoManual";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import { shouldDisplayNote } from "@/lib/logFilters";
 import {
   normalizeCourier,
@@ -98,6 +107,12 @@ import {
 } from "@/utils/courierNormalizer";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 import { shalomPendingOrders, shalomRegistrableOrders } from "@/app/operaciones/guias/_components/guideProviderPending";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { pendingFirst, pendingOrdersState } from "@/components/guides-v23/pendingOrders";
+import { PendingOrdersNotice } from "@/components/guides-v23/PendingOrdersNotice";
+import { GuiaRegistros, RegistroPorVerificar } from "@/components/guides-v23/GuiaRegistros";
+import { estadoGuiaShalom, registroAbierto, registroVencido, useGuiaRegistros, vencidosConfirmados } from "@/components/guides-v23/registros";
+import { RemoveFromGuideDialog } from "@/components/guides-v23/RemoveFromGuideDialog";
 
 export interface ShippingGuide {
   id: string;
@@ -145,6 +160,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
   status: string;
   grandTotal: number;
   salesChannel?: string;
+  /** FEAT-44: faltantes y cambios; solo empresas con v2.3. */
+  cambios?: EtiquetaCambio[];
   delivery?: OrderDeliveryDetails;
   /** Segundo contacto del pedido cuando es quien recibe. */
   pickupContact?: OrderPickupContact | null;
@@ -177,6 +194,12 @@ export interface OrderDetail extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** FEAT-44: lo que se cobra en su pedido vinculado. */
+    saldoVinculado?: number;
+    /** Envío ya sumado en `grandTotal`. */
+    shippingTotal?: number;
+    /** FEAT-43 T2: null = sin definir (lo paga el negocio). */
+    fletePaga?: "negocio" | "cliente" | null;
   };
 
   // ✅ AGREGAR AMBAS VERSIONES (snake_case Y camelCase)
@@ -294,6 +317,7 @@ export default function GuideDetailsModal({
 }: GuideDetailsModalProps) {
   const invalidateBusinessData = useInvalidateBusinessData();
   const { auth } = useAuth();
+  const canExport = useCanExportGuides();
   const companyId = auth?.company?.id;
   const userId = auth?.user?.id;
   const token = auth?.accessToken;
@@ -384,6 +408,53 @@ export default function GuideDetailsModal({
     new Set(),
   );
 
+  // FEAT-43 T1: aviso de los pedidos que no salieron, registrar o quitar varios, en guías aprobadas de Shalom.
+  const guiasV23 = useGuiasV23(open && !isCourierView);
+  // FEAT-43 T1d: «Cambiar estado» de los pedidos marcados.
+  const [estadoOrderIds, setEstadoOrderIds] = useState<string[] | null>(null);
+  const canChangeStatus = puedeCambiarEstado(auth?.user?.role);
+  // FEAT-43 T1c: historial de guías de Shalom, registros sin resultado y vencidos.
+  const shalomV23 = guiasV23 && isShalomCourier(guide?.courierName);
+  const registros = useGuiaRegistros(shalomV23 ? guide : null);
+  const abiertos = useMemo(
+    () => new Set([...registros].filter(([, filas]) => registroAbierto(filas)).map(([id]) => id)),
+    [registros],
+  );
+  const vencidos = useMemo(
+    () =>
+      new Set(
+        shalomV23 && guide
+          ? ordersDetails
+              .filter((o) => !abiertos.has(o.id) && registroVencido(guide, o, shalomSnapshots[o.externalTrackingNumber ?? ""], Date.now()))
+              .map((o) => o.id)
+          : [],
+      ),
+    [shalomV23, guide, ordersDetails, abiertos, shalomSnapshots],
+  );
+  // Los confirmados al abrir Shalom Pro: una recarga de la guía en medio del envío no los cambia.
+  const [shalomVencidos, setShalomVencidos] = useState<Set<string>>(new Set());
+  const [checkingVencidos, setCheckingVencidos] = useState(false);
+  const pendingView = useMemo(
+    () =>
+      guiasV23 && guide?.status === "APROBADA" && isShalomCourier(guide.courierName)
+        ? pendingOrdersState(ordersDetails, selectedOrderIds, { vencidos, abiertos })
+        : null,
+    [guiasV23, guide, ordersDetails, selectedOrderIds, vencidos, abiertos],
+  );
+  const pendingIds = useMemo(() => new Set(pendingView?.pending.map((o) => o.id)), [pendingView]);
+  const listedOrders = useMemo(
+    () => (pendingView ? pendingFirst(ordersDetails, pendingView.pending) : ordersDetails),
+    [ordersDetails, pendingView],
+  );
+  // Pedidos con los que se abrió Shalom Pro desde el aviso: no toca lo marcado, así «Quitar» sigue pidiendo marcar.
+  const [shalomTargets, setShalomTargets] = useState<Set<string> | null>(null);
+  const [removing, setRemoving] = useState<OrderDetail[]>([]);
+  const [removedCount, setRemovedCount] = useState(0);
+  useEffect(() => {
+    setRemoving([]);
+    setRemovedCount(0);
+  }, [open, guideId, orderId]);
+
   // Estado para tracking por pedido (key = orderId)
   const keyGate = useShippingKeyGate();
   const [orderTrackingFields, setOrderTrackingFields] = useState<
@@ -435,7 +506,7 @@ export default function GuideDetailsModal({
       if (new Set(requestedIds).size !== requestedIds.length) {
         throw new Error("La guía contiene pedidos duplicados");
       }
-      const orders = await Promise.all(requestedIds.map(async (id) => {
+      const orders = await mapWithLimit(requestedIds, 4, async (id) => {
         const route = authenticated ? `manual/${id}/receipt` : `${id}/receipt`;
         const response = await axios.get<OrderDetail>(
           `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${route}`, config,
@@ -450,7 +521,7 @@ export default function GuideDetailsModal({
           // Public courier reads never become a source of private unit identities.
           items: authenticated ? response.data.items : response.data.items.map(({ unitIds: _ids, units: _units, ...item }) => item),
         };
-      }));
+      });
       if (!current()) return;
       setGuide(res.data);
       setOrdersDetails(orders);
@@ -480,6 +551,33 @@ export default function GuideDetailsModal({
       operation.release();
     }
   }, [guideId, orderId, defaultCourier, companyId, userId, token, authenticated, readScope, beginRead]);
+
+  const refreshAfterGuideChange = () => {
+    void fetchGuide();
+    void invalidateBusinessData();
+    onGuideUpdated?.();
+  };
+
+  // Los vencidos se consultan a Shalom justo antes: si el paquete ya ingresó, no se crea otra guía.
+  const openPendingInShalom = async (targets: OrderDetail[]) => {
+    const expired = targets.filter((o) => vencidos.has(o.id));
+    let excluded = new Set<string>();
+    if (expired.length > 0) {
+      if (checkingVencidos) return;
+      setCheckingVencidos(true);
+      const { ingresados, sinConfirmar } = await vencidosConfirmados(companyId || "", expired);
+      setCheckingVencidos(false);
+      excluded = new Set([...ingresados, ...sinConfirmar].map((o) => o.id));
+      const names = (orders: OrderDetail[]) => orders.map((o) => o.orderNumber).join(", ");
+      if (ingresados.length > 0) toast.info(`Ya ingresó a Shalom y no se registra otra vez: ${names(ingresados)}.`);
+      if (sinConfirmar.length > 0) toast.warning(`No pudimos confirmar el estado en Shalom: ${names(sinConfirmar)}. Inténtalo en unos minutos.`);
+    }
+    const ids = targets.filter((o) => !excluded.has(o.id)).map((o) => o.id);
+    if (ids.length === 0) return;
+    setShalomTargets(new Set(ids));
+    setShalomVencidos(new Set(ids.filter((id) => vencidos.has(id))));
+    setShalomModalOpen(true);
+  };
 
   useEffect(() => {
     if (open && (orderId || guideId)) {
@@ -1153,7 +1251,7 @@ export default function GuideDetailsModal({
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : guide ? (
-            <div className="space-y-4 py-4">
+            <div className="min-w-0 space-y-4 py-4">
               {/* Header con número y estado */}
               <div className="flex items-center justify-between">
                 <div>
@@ -1163,10 +1261,30 @@ export default function GuideDetailsModal({
                     {new Date(guide.created_at).toLocaleDateString("es-PE")}
                   </p>
                 </div>
-                <Badge className={STATUS_COLORS[guide.status]}>
-                  {guide.status.replace("_", " ")}
-                </Badge>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {pendingView && pendingView.pending.length > 0 && pendingView.departed > 0 && (
+                    <Badge className="bg-[#fff0d2] text-[#8a3f05] dark:bg-amber-900/40 dark:text-amber-200">
+                      Salieron {pendingView.departed} de {pendingView.total}
+                    </Badge>
+                  )}
+                  <Badge className={STATUS_COLORS[guide.status]}>
+                    {guide.status.replace("_", " ")}
+                  </Badge>
+                </div>
               </div>
+
+              {removedCount > 0 && (
+                <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-[#f0cf6b] bg-[#fff7e0] px-4 py-3 text-sm text-[#6d3206] dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                  <span className="flex-[1_1_300px]">
+                    {removedCount === 1
+                      ? "1 pedido está en Preparados, listo para otra guía."
+                      : `${removedCount} pedidos están en Preparados, listos para otra guía.`}
+                  </span>
+                  <Button asChild variant="outline" size="sm" className="border-primary text-primary">
+                    <Link href="/operaciones/pedidos">Ver en Preparados</Link>
+                  </Button>
+                </div>
+              )}
 
               {/* Resumen de la guía en grilla */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-muted/30 rounded-lg">
@@ -1325,14 +1443,35 @@ export default function GuideDetailsModal({
                   </div>
                 )}
                 {!isCourierView && deliveryLinkGuide && canSeeDeliveryModule(auth?.user?.email) && (
-                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} />
+                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} guiasV23={guiasV23} />
                 )}
               </div>
 
+              {pendingView && (
+                <PendingOrdersNotice
+                  pending={pendingView.pending.length}
+                  marked={pendingView.marked.length}
+                  departed={pendingView.departed}
+                  checking={checkingVencidos}
+                  onRegister={() => void openPendingInShalom(pendingView.toRegister)}
+                  onRemove={() => setRemoving(pendingView.marked)}
+                  onToggleAll={(checked) =>
+                    setSelectedOrderIds((prev) => {
+                      const next = new Set(prev);
+                      for (const order of pendingView.pending) {
+                        if (checked) next.add(order.id);
+                        else next.delete(order.id);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              )}
+
               {/* Lista de pedidos con detalles */}
               <div className="border rounded-lg overflow-hidden">
-                <div className="bg-muted/50 px-3 py-2 border-b flex items-center justify-between">
-                  <h4 className="font-medium flex items-center gap-2">
+                <div className="bg-muted/50 px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-medium flex items-center gap-2 whitespace-nowrap">
                     <Package className="h-4 w-4" />
                     Pedidos ({ordersDetails.length})
                     {/* ✅ AGREGAR CONTADOR DE ESTADOS */}
@@ -1429,7 +1568,7 @@ export default function GuideDetailsModal({
                       </div>
                     )}
                   </h4>
-                  <div className="flex items-center gap-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       className="h-4 w-4 rounded border-gray-300 mr-2"
@@ -1447,7 +1586,7 @@ export default function GuideDetailsModal({
                         }
                       }}
                     />
-                    <span className="text-muted-foreground mr-2">
+                    <span className="text-muted-foreground mr-2 whitespace-nowrap">
                       Seleccionar todos
                     </span>
                     <Button
@@ -1477,10 +1616,21 @@ export default function GuideDetailsModal({
                       <Copy className="h-4 w-4 mr-2" />
                       Copiar
                     </Button>
+                    {guiasV23 && guide?.status === "APROBADA" && (
+                      <Button
+                        size="sm"
+                        disabled={selectedOrderIds.size === 0 || !canChangeStatus}
+                        title={canChangeStatus ? undefined : "Solo el Administrador u Operaciones"}
+                        onClick={() => setEstadoOrderIds(ordersDetails.filter((o) => selectedOrderIds.has(o.id)).map((o) => o.id))}
+                      >
+                        <ArrowLeftRight className="h-4 w-4 mr-2" />
+                        Cambiar estado ({selectedOrderIds.size})
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="divide-y max-h-[300px] overflow-y-auto">
-                  {ordersDetails.map((order, idx) => {
+                  {listedOrders.map((order, idx) => {
                     const isExpanded = expandedOrders.has(order.id);
                     const financial = order.totals ? receiptFinancialState({ totals: order.totals, payments: order.payments }) : orderFinancialState(order);
                     const { totalPaid: paid, pendingAmount: pending } = financial;
@@ -1516,11 +1666,14 @@ export default function GuideDetailsModal({
                               className="cursor-pointer"
                               onClick={() => toggleOrderExpand(order.id)}
                             >
-                              <p className="font-medium">{order.orderNumber}</p>
+                              <p className="flex flex-wrap items-center gap-2 font-medium">{order.orderNumber}<MarcaVinculado cambios={order.cambios} /></p>
                               <p className="text-sm text-muted-foreground">
                                 {order.customer.fullName} •{" "}
                                 {order.customer.district || "-"}
                               </p>
+                              {guiasV23 && (
+                                <NotaMarcado order={order} orders={ordersDetails} saldo={pending} courier={guide?.courierName} />
+                              )}
                             </div>
                           </div>
                           <div className="flex items-center gap-3">
@@ -1543,6 +1696,9 @@ export default function GuideDetailsModal({
                                   Envío: S/
                                   {Number(order.carrierShippingCost).toFixed(2)}
                                 </p>
+                              )}
+                              {guiasV23 && order.totals?.fletePaga === "cliente" && (
+                                <p className="text-[10px] text-muted-foreground">lo paga el cliente</p>
                               )}
                             </div>
                             <div className="flex items-center gap-2">
@@ -1578,6 +1734,11 @@ export default function GuideDetailsModal({
                               {/* Estado Shalom - Badge mejorado */}
                               <div className="flex items-center gap-2">
                                 {(() => {
+                                  if (shalomV23) {
+                                    const estado = estadoGuiaShalom(order, registroAbierto(registros.get(order.id)), vencidos.has(order.id));
+                                    return <Badge variant="outline" className={`text-xs ${estado.clase}`}>{estado.texto}</Badge>;
+                                  }
+
                                   // 1. No enviado
                                   if (
                                     !order.externalTrackingNumber &&
@@ -1686,15 +1847,16 @@ export default function GuideDetailsModal({
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
-                                !order.externalTrackingNumber &&
-                                !order.shippingCode && (
+                                !abiertos.has(order.id) &&
+                                (pendingIds.has(order.id) || (!order.externalTrackingNumber && !order.shippingCode)) && (
                                   <Button
                                     size="icon"
                                     variant="outline"
                                     className="h-8 w-8 text-red-600 border-red-200 hover:bg-red-50 ml-1"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleRemoveOrder(order.id);
+                                      if (pendingIds.has(order.id)) setRemoving([order]);
+                                      else handleRemoveOrder(order.id);
                                     }}
                                     title="Desvincular pedido de esta guía"
                                   >
@@ -1702,7 +1864,7 @@ export default function GuideDetailsModal({
                                   </Button>
                                 )}
                               {/* Guía de Shalom sin movimiento tras 24 h: crear otra para el mismo pedido */}
-                              {guide && canCheckReRegister(guide, order) && (
+                              {guide && !abiertos.has(order.id) && canCheckReRegister(guide, order) && (
                                 <div onClick={(e) => e.stopPropagation()}>
                                   <ShalomReRegisterButton
                                     key={order.externalTrackingNumber}
@@ -1719,7 +1881,7 @@ export default function GuideDetailsModal({
                                   />
                                 </div>
                               )}
-                              {order.shalomStatus === "FALLIDO" &&
+                              {order.shalomStatus === "FALLIDO" && !abiertos.has(order.id) &&
                                 isShalomCourier(guide?.courierName) && (
                                   <Button
                                     size="icon"
@@ -1738,6 +1900,22 @@ export default function GuideDetailsModal({
                             </div>
                           </div>
                         </div>
+
+                        {pendingIds.has(order.id) && order.shalomStatus === "FALLIDO" && (
+                          <p className="px-3 pb-2 pl-14 text-[13px] text-red-700 dark:text-red-400">
+                            Shalom rechazó el registro: {order.shalomError?.trim() || "revisa la agencia de destino."}
+                          </p>
+                        )}
+
+                        {shalomV23 && order.externalTrackingNumber && !abiertos.has(order.id) && (
+                          <p className="px-3 pb-2 pl-14 text-[13px] text-muted-foreground">
+                            Guía Shalom {order.externalTrackingNumber}
+                            {vencidos.has(order.id) && ". Pasaron 24 horas y Shalom eliminó este registro. Regístralo de nuevo."}
+                          </p>
+                        )}
+                        {shalomV23 && guide && registroAbierto(registros.get(order.id))?.estado === "por_verificar" && (
+                          <RegistroPorVerificar guideId={guide.id} order={order} onChanged={refreshAfterGuideChange} />
+                        )}
 
                         {/* Items del pedido (expandible) */}
                         {isExpanded && (
@@ -1787,11 +1965,25 @@ export default function GuideDetailsModal({
                               />
                             </div>
 
+                            {shalomV23 && guide && (
+                              <GuiaRegistros
+                                guideId={guide.id}
+                                order={order}
+                                registros={registros.get(order.id) ?? []}
+                                onChanged={refreshAfterGuideChange}
+                              />
+                            )}
+
                             {/* Tracking del pedido */}
                             <div className="pt-2 border-t mt-2">
                               <p className="text-xs font-medium text-orange-700 mb-2 flex items-center gap-1">
                                 📦 Datos de Tracking
                               </p>
+                              {shalomV23 && (
+                                <p className="mb-2 text-[11px] text-muted-foreground">
+                                  Solo lectura. Para corregirlos usa «Ya lo registré en Shalom» o corrige la guía a mano, arriba.
+                                </p>
+                              )}
                               {keyLocked && (
                                 <div className="mb-2 flex items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
                                   <Lock className="h-3 w-3 mt-0.5 shrink-0" />
@@ -1821,6 +2013,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -1829,9 +2022,9 @@ export default function GuideDetailsModal({
                                     Clave de Envío
                                   </label>
                                   {!keyLocked && keyGate.isPadlocked(order) ? (
-                                    <ShippingKeyPadlock
-                                      orderId={order.id}
-                                      orderNumber={order.orderNumber}
+                                    <ClaveOEnviar
+                                      order={{ ...order, guideNumber: guide?.guideNumber, customerName: order.customer.fullName, phone: order.customer.phoneNumber }}
+                                      listo
                                       onRevealed={(key) => {
                                         keyGate.markRevealed(order.id, key);
                                         updateOrderTrackingField(order.id, "shippingKey", key);
@@ -1847,13 +2040,13 @@ export default function GuideDetailsModal({
                                           : "focus:border-orange-500"
                                       }`}
                                       placeholder={
-                                        keyLocked ? "Registrar nueva clave (oculta)" : "Ej: ABC123"
+                                        shalomV23 ? (keyLocked ? "Oculta" : "") : keyLocked ? "Registrar nueva clave (oculta)" : "Ej: ABC123"
                                       }
                                       value={
                                         orderTrackingFields[order.id]?.shippingKey || ""
                                       }
                                       title={
-                                        keyLocked
+                                        keyLocked && !shalomV23
                                           ? "Puedes registrar la clave; se revelará al aprobar el pago completo"
                                           : undefined
                                       }
@@ -1864,7 +2057,8 @@ export default function GuideDetailsModal({
                                           e.target.value,
                                         )
                                       }
-                                      onClick={(e) => e.stopPropagation()}
+                                      readOnly={shalomV23}
+                                    onClick={(e) => e.stopPropagation()}
                                     />
                                   </div>
                                   )}
@@ -1888,6 +2082,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -1910,6 +2105,7 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
@@ -1932,11 +2128,13 @@ export default function GuideDetailsModal({
                                         e.target.value,
                                       )
                                     }
+                                    readOnly={shalomV23}
                                     onClick={(e) => e.stopPropagation()}
                                   />
                                 </div>
                               </div>
 
+                              {!shalomV23 && (
                               <Button
                                 size="sm"
                                 className="mt-2 w-full bg-orange-600 hover:bg-orange-700 text-xs"
@@ -1951,6 +2149,7 @@ export default function GuideDetailsModal({
                                 ) : null}
                                 Guardar Tracking
                               </Button>
+                              )}
                             </div>
 
                             {/* Prueba de Entrega por Pedido */}
@@ -2140,6 +2339,7 @@ export default function GuideDetailsModal({
                   </Button>
                 )}
               {guide &&
+                !pendingView &&
                 guide.status === "APROBADA" &&
                 normalizeCourier(guide.courierName) === "Shalom" &&
                 (() => {
@@ -2309,10 +2509,12 @@ export default function GuideDetailsModal({
                       Imprimir etiquetas
                     </Button>
                   )}
-                  <Button variant="outline" onClick={handleExportExcel}>
-                    <FileSpreadsheet className="h-4 w-4 mr-2" />
-                    Exportar Excel
-                  </Button>
+                  {canExport && (
+                    <Button variant="outline" onClick={handleExportExcel}>
+                      <FileSpreadsheet className="h-4 w-4 mr-2" />
+                      Exportar Excel
+                    </Button>
+                  )}
                   <Button variant="outline" onClick={handlePrintGuide}>
                     <Printer className="h-4 w-4 mr-2" />
                     Imprimir Guía
@@ -2366,6 +2568,33 @@ export default function GuideDetailsModal({
         canApprove={true}
       />
 
+      {estadoOrderIds && (
+        <CambiarEstadoModal
+          orderIds={estadoOrderIds}
+          onClose={() => setEstadoOrderIds(null)}
+          onChanged={() => {
+            setSelectedOrderIds(new Set());
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
+
+      {guide && (
+        <RemoveFromGuideDialog
+          guide={{ id: guide.id, guideNumber: guide.guideNumber, totalOrders: guide.orderIds.length }}
+          orders={removing}
+          onClose={() => setRemoving([])}
+          onSettled={(removed) => {
+            if (removed > 0) setRemovedCount((count) => count + removed);
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
+
       {/* Modal de Envío a Shalom */}
       <SendToShalomModal
         open={shalomModalOpen}
@@ -2373,15 +2602,25 @@ export default function GuideDetailsModal({
         companyId={companyId || ""}
         guide={guide}
         reRegister={reRegisterShalom}
+        conPagador={guiasV23}
+        guiasV23={
+          pendingView && !reRegisterShalom
+            ? { withGuide: pendingView.departed, pending: pendingView.pending.length, vencidos: shalomVencidos }
+            : null
+        }
         onClose={() => {
           setShalomModalOpen(false);
+          setShalomTargets(null);
+          setShalomVencidos(new Set());
           if (reRegisterShalom) {
             setReRegisterShalom(false);
             setSelectedOrderIds(new Set());
           }
         }}
         orders={
-          selectedOrderIds.size > 0
+          shalomTargets
+            ? ordersDetails.filter((o) => shalomTargets.has(o.id))
+            : selectedOrderIds.size > 0
             ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))
             : ordersDetails
         }

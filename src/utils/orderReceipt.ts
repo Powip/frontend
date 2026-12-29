@@ -54,6 +54,8 @@ export interface OrderReceipt extends PrintableReceiptTracking {
     status: string;
   }[];
   totals: {
+    /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+    saldoVinculado?: number;
     productsTotal: number;
     taxTotal: number;
     shippingTotal: number;
@@ -61,6 +63,8 @@ export interface OrderReceipt extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** FEAT-43 T2: null = sin definir (lo paga el negocio). */
+    fletePaga?: "negocio" | "cliente" | null;
   };
   externalTrackingNumber?: string | null;
   shippingCode?: string | null;

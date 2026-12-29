@@ -8,11 +8,12 @@ import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
 import { cardContentChoice, cardDeclaracionChoice } from "@/components/shalom/shalomCardDefaults";
 import { DECLARACION_JURADA_OPTIONS, SHALOM_PACKAGE_TYPES } from "@/components/shalom/shalomPackageTypes";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { useOlvaHeadquarters } from "@/features/olva/olva-catalog/hooks/use-olva-headquarters";
 import DistrictPicker from "../DistrictPicker";
 import type { ChargeTypeCode, CostCollection, CourierClass, Integration, ShalomDeclaracionTipo } from "../types";
 import { Section, selectClass } from "./fields";
-import { PRO_NUMBERS, type ProfileDraft } from "./profileDraft";
+import { NO_RECOGIDO_LABELS, PRO_NUMBERS, type ProfileDraft } from "./profileDraft";
 
 export type { ProfileDraft } from "./profileDraft";
 
@@ -127,6 +128,37 @@ const CLASSES: { value: CourierClass; label: string }[] = [
   { value: "MARKETPLACE", label: "Marketplace (no aparece en la lista)" },
 ];
 
+const PAGO_FLETE = [
+  ["dejar", "Al dejar el paquete", "Lo pagas al registrar. En Shalom va pagado."],
+  ["saldo", "Cuando el cliente paga su saldo", "Va por pagar. Lo pagas en Shalom Pro después de validar el saldo."],
+  ["descuenta", "El cliente lo paga y lo descuenta", "El cliente paga el flete al recoger y te paga su saldo menos ese monto."],
+] as const;
+
+/** FEAT-43 T2 — el ejemplo del diseño: saldo de S/ 100, envío gratis y flete de S/ 8. */
+function EjemploFlete({ descuenta }: { descuenta: boolean }) {
+  const montos: [string, number][] = [
+    ["Cliente te paga", descuenta ? 92 : 100],
+    ["Cliente paga a Shalom", descuenta ? 8 : 0],
+    ["Tú pagas a Shalom", descuenta ? 0 : 8],
+    ["Te queda", 92],
+  ];
+  return (
+    <div className="space-y-1.5">
+      <dl className="grid grid-cols-2 gap-3 rounded-md bg-muted/50 p-3 sm:grid-cols-4">
+        {montos.map(([label, monto]) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="text-sm font-semibold">S/ {monto.toFixed(2)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        Ejemplo: saldo de S/ 100, envío gratis y flete de S/ 8. El costo de envío es S/ 8 en las tres formas.
+      </p>
+    </div>
+  );
+}
+
 /** FEAT-39 — «Cómo liquida»: valores por defecto para Liquidaciones y, para Shalom u Olva, el paquete y el origen. */
 export default function CourierSettlementFields({
   draft,
@@ -140,6 +172,8 @@ export default function CourierSettlementFields({
   disabled: boolean;
 }) {
   const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => onDraft({ ...draft, [key]: value });
+  const guiasV23 = useGuiasV23();
+  const conAgencia = guiasV23 && (integration !== null || (draft.deliveryMode !== null && draft.deliveryMode !== "DOMICILIO"));
   const pro = draft.proDefaults;
   const setPro = (patch: Partial<ProfileDraft["proDefaults"]>) => set("proDefaults", { ...pro, ...patch });
 
@@ -195,6 +229,28 @@ export default function CourierSettlementFields({
         </RadioGroup>
       </Section>
 
+      {conAgencia && (
+        <Section title="Si el negocio asume el envío, ¿cuándo lo paga?">
+          <RadioGroup
+            value={pro.pagoFlete ?? "dejar"}
+            onValueChange={(value) => setPro({ pagoFlete: value as ProDraft["pagoFlete"] })}
+            disabled={disabled}
+            className="grid gap-2 sm:grid-cols-3"
+          >
+            {PAGO_FLETE.map(([value, label, description]) => (
+              <label key={value} htmlFor={`pago-flete-${value}`} className="flex cursor-pointer items-start gap-2 rounded-md border p-3">
+                <RadioGroupItem id={`pago-flete-${value}`} value={value} className="mt-0.5" />
+                <span>
+                  <span className="block text-sm font-medium">{label}</span>
+                  <span className="block text-xs text-muted-foreground">{description}</span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+          {integration === "SHALOM" && <EjemploFlete descuenta={pro.pagoFlete === "descuenta"} />}
+        </Section>
+      )}
+
       <label htmlFor="settlement-collect-difference" className="flex cursor-pointer items-start gap-2 rounded-md border p-3">
         <Checkbox
           id="settlement-collect-difference"
@@ -211,6 +267,24 @@ export default function CourierSettlementFields({
           </span>
         </span>
       </label>
+
+      {guiasV23 && (
+        <label htmlFor="settlement-customer-pays" className="flex cursor-pointer items-start gap-2 rounded-md border p-3">
+          <Checkbox
+            id="settlement-customer-pays"
+            className="mt-0.5"
+            checked={pro.aceptaClientePaga !== false}
+            disabled={disabled}
+            onCheckedChange={(checked) => setPro({ aceptaClientePaga: checked === true })}
+          />
+          <span>
+            <span className="block text-sm font-medium">Acepta que el cliente pague el envío</span>
+            <span className="block text-xs text-muted-foreground">
+              Si está apagado, no se puede usar «Cliente paga al recibir» con este courier.
+            </span>
+          </span>
+        </label>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -241,6 +315,28 @@ export default function CourierSettlementFields({
           </select>
         </div>
       </div>
+
+      {conAgencia && (
+        <Section title="Alerta de pedidos no recogidos" hint="Días desde que el paquete llega a la agencia de destino.">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {NO_RECOGIDO_LABELS.map((label, index) => (
+              <div key={label} className="space-y-1.5">
+                <Label htmlFor={`no-recogido-${index}`}>{label}</Label>
+                <Input
+                  id={`no-recogido-${index}`}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={draft.noRecogido[index] ?? ""}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    set("noRecogido", draft.noRecogido.map((d, i) => (i === index ? event.target.value.replace(/\D/g, "") : d)))
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
 
       {integration && (
         <Section

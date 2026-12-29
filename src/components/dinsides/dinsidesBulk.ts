@@ -2,13 +2,13 @@
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import {
   type DinsidesDistrict,
-  type DinsidesPaymentMethod,
   type DinsidesService,
   type DinsidesShipmentInput,
   type DinsidesSize,
   type DinsidesUiError,
   toDinsidesUiError,
 } from "@/services/dinsidesService";
+import { chargeInput, chargeProblem, type DinsidesCharge, editCharge, initialCharge, PAYER_MESSAGE } from "./dinsidesCharge";
 import { buildDinsidesDraft, dinsidesPhone, isGenericLima, matchDinsidesDistrict } from "./dinsidesGuide";
 import {
   agencyChargeMessage,
@@ -34,7 +34,7 @@ export interface BulkShared {
 }
 
 /** Datos de un pedido, editables en la tabla. */
-export interface BulkRow {
+export interface BulkRow extends DinsidesCharge {
   orderId: string;
   orderNumber: string;
   /** Distrito tal como está en la venta (para explicar por qué no calzó con Dinsides). */
@@ -43,8 +43,6 @@ export interface BulkRow {
   telefono: string;
   distrito: string;
   linea: string;
-  metodoCobro: DinsidesPaymentMethod;
-  montoCobro: string;
   /** Dirección tal como está en la venta (sin espacios de más). */
   ventaLinea: string;
   /** Provincia de la venta: decide «Lima» o «Callao» en la dirección automática. */
@@ -53,6 +51,9 @@ export interface BulkRow {
   autoAddress: boolean;
   /** DNI de la venta. Solo se manda si el destino es una agencia, que es donde Dinsides lo exige. */
   documento?: string;
+  /** FEAT-44: este pedido es un cambio o un recojo; manda sobre el servicio de arriba. */
+  servicio?: "cambio" | "recojo";
+  observaciones?: string;
   /** La persona confirmó que no es el mismo envío que Dinsides ve repetido. */
   permitirDuplicado?: boolean;
 }
@@ -65,6 +66,7 @@ export type BulkField =
   | "documento"
   | "distrito"
   | "linea"
+  | "paga"
   | "monto"
   | BulkSharedField;
 
@@ -101,8 +103,10 @@ export interface BulkResult {
   shift?: string | null;
 }
 
+const CHARGE_FIELDS = ["pagaEnvio", "envio", "metodoCobro", "montoCobro", "motivo"] as const;
+
 export const BULK_PAYMENT_LABELS: Record<string, string> = {
-  no_cobrar: "Ya pagado",
+  no_cobrar: "No cobrar",
   efectivo: "Efectivo",
   yape_plin: "Yape / Plin",
   pos: "POS",
@@ -110,7 +114,7 @@ export const BULK_PAYMENT_LABELS: Record<string, string> = {
 };
 
 /** Filas iniciales a partir de las ventas de la guía. Un pedido repetido cuenta una sola vez. */
-export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict[]): BulkRow[] {
+export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict[], servicios: string[] = []): BulkRow[] {
   const seen = new Set<string>();
   const rows: BulkRow[] = [];
   for (const order of orders) {
@@ -131,11 +135,12 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
       documento: draft.documento ?? "",
       distrito,
       linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
-      metodoCobro: draft.montoCobro ? "efectivo" : "no_cobrar",
-      montoCobro: draft.montoCobro ? String(draft.montoCobro) : "",
+      ...initialCharge(draft.saldo ?? null, draft.envioEnVenta, draft.fletePaga),
       ventaLinea,
       ventaProvincia,
       autoAddress: auto,
+      ...(draft.servicio && servicios.includes(draft.servicio) ? { servicio: draft.servicio } : {}),
+      ...(draft.observaciones ? { observaciones: draft.observaciones } : {}),
     });
   }
   return rows;
@@ -182,6 +187,7 @@ function autoPrefix(row: BulkRow): string {
  * dirección que todavía no alcanza) y quitarlo devuelve la dirección de la venta.
  */
 export function editBulkRow(row: BulkRow, patch: Partial<BulkRow>): BulkRow {
+  if (CHARGE_FIELDS.some((field) => patch[field] !== undefined)) return editCharge(row, patch);
   if (patch.linea !== undefined) return { ...row, ...patch, autoAddress: false };
   if (patch.distrito === undefined || patch.distrito === row.distrito) return { ...row, ...patch };
   const distrito = patch.distrito;
@@ -230,15 +236,11 @@ export function localProblems(
 
   if (addressMissing(row.linea)) problems.linea = ADDRESS_INCOMPLETE_MESSAGE;
 
-  if (row.metodoCobro !== "no_cobrar") {
-    const amount = Number(row.montoCobro);
-    if (!(amount > 0 && Number.isFinite(amount)))
-      problems.monto =
-        "Se cobra al entregar pero el monto es 0. Pon el monto o elige «Ya pagado».";
-  }
+  const charge = chargeProblem(row);
+  if (charge) problems[charge === PAYER_MESSAGE ? "paga" : "monto"] = charge;
   if (isAgencyDistrict(row.distrito)) {
     if (!row.documento?.trim()) problems.documento = agencyDocumentMessage(row.distrito);
-    if (shared.servicio === "entrega" && row.metodoCobro !== "no_cobrar")
+    if ((row.servicio ?? shared.servicio) === "entrega" && row.metodoCobro !== "no_cobrar")
       problems.monto = agencyChargeMessage(row.distrito);
   }
   if (!shared.contenido.trim()) problems.contenido = "Escribe qué lleva el paquete (arriba).";
@@ -254,16 +256,14 @@ export function buildBulkInput(
   shared: BulkShared,
   brand: string | null,
 ): DinsidesShipmentInput {
-  const charges = row.metodoCobro !== "no_cobrar";
   const input: DinsidesShipmentInput = {
     orderId: row.orderId,
     nombre: row.nombre.trim(),
     telefono: dinsidesPhone(row.telefono),
-    servicio: shared.servicio,
+    servicio: row.servicio ?? shared.servicio,
     tamano: shared.tamano,
     contenido: shared.contenido.trim(),
-    metodoCobro: row.metodoCobro,
-    montoCobro: charges ? Number(row.montoCobro) : 0,
+    ...chargeInput(row),
     fechaEnvio: shared.fechaEnvio,
     direccion: {
       distrito: row.distrito,
@@ -276,6 +276,7 @@ export function buildBulkInput(
   if (shared.recojoTurno) input.recojoTurno = shared.recojoTurno;
   if (isAgencyDistrict(row.distrito) && row.documento?.trim())
     input.documento = row.documento.trim();
+  if (row.observaciones) input.observaciones = row.observaciones;
   if (row.permitirDuplicado) input.permitirDuplicado = true;
   return input;
 }

@@ -106,6 +106,19 @@ describe("NuevoLinkDialog", () => {
     fireEvent.change(screen.getByLabelText("Guía"), { target: { value: "g-1" } });
     expect(screen.getByText("Irán todos los pedidos de la guía listos para entregar.")).toBeInTheDocument();
   });
+
+  it("v2.3: solo ofrece guías y couriers de motorizado o courier manual", () => {
+    const moto = { ...GUIDE, id: "g-2", guideNumber: "GE-202611-00002", courierName: "Motorizado Propio" };
+    render(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE, moto]} onCreated={jest.fn()} />);
+    const options = (label: string) => [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((option) => option.text);
+    expect(options("Guía")).toEqual(["Seleccionar guía…", "GE-202611-00002 · Motorizado Propio"]);
+    expect(options("Courier")).toEqual(["Seleccionar courier…", "Motorizado propio", "InDriver", "Otro"]);
+  });
+
+  it("v2.3: sin guías que lleven link, lo dice", () => {
+    render(<NuevoLinkDialog open soloManual onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />);
+    expect(screen.getByText("No hay guías de motorizado o courier manual aprobadas, asignadas ni en ruta.")).toBeInTheDocument();
+  });
 });
 
 describe("AnularLinkDialog", () => {
@@ -124,6 +137,16 @@ describe("AnularLinkDialog", () => {
 });
 
 describe("DeliveryLinkGuideCard", () => {
+  it("v2.3: una guía de courier integrado no ofrece crear y dice por qué; la de motorizado sí", async () => {
+    listByGuide.mockResolvedValue([]);
+    const view = render(withQuery(<DeliveryLinkGuideCard guide={GUIDE} orders={ORDERS} guiasV23 />));
+    expect(await screen.findByText("El link es solo para motorizado propio o courier manual.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear link" })).not.toBeInTheDocument();
+    view.unmount();
+    render(withQuery(<DeliveryLinkGuideCard guide={{ ...GUIDE, courierName: "Motorizado Propio" }} orders={ORDERS} guiasV23 />));
+    expect(await screen.findByRole("button", { name: "Crear link" })).toBeInTheDocument();
+  });
+
   it("muestra el link activo con copiar, WhatsApp y anular", async () => {
     listByGuide.mockResolvedValue([link(), link({ id: "l-0", label: "OLV-01DIC", status: "CANCELLED" })]);
     render(withQuery(<DeliveryLinkGuideCard guide={GUIDE} orders={ORDERS} />));

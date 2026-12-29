@@ -1,6 +1,7 @@
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
+import { LINK_CHANNEL_PARAM } from "./liveLinks";
 import type {
   LiveAgreement,
   LiveCheckout,
@@ -247,7 +248,12 @@ export async function updateLiveSeller(
 /** L5b: enlace de invitación (7 días) o de restablecer (1 hora). El token llega una sola vez. */
 export async function issueLiveSellerLink(storeId: string, sellerId: string, kind: "invite" | "reset") {
   return (
-    await axiosAuth.post<{ token: string; kind: "INVITE" | "RESET"; expiresAt: string }>(
+    await axiosAuth.post<{
+      token: string;
+      kind: "INVITE" | "RESET";
+      expiresAt: string;
+      email?: { sent: boolean; mode: string; to: string };
+    }>(
       `${sellersPath(storeId)}/${encodeURIComponent(sellerId)}/access/${kind}`,
     )
   ).data;
@@ -264,11 +270,15 @@ export async function changeLiveSellerAccess(
       : await axiosAuth.post<{ access: import("./types").LiveSellerAccess }>(`${path}/${action}`)
   ).data;
 }
-export async function updateLiveSuggestedAgreement(storeId: string, agreement: LiveAgreement) {
+export async function updateLiveSuggestedAgreement(
+  storeId: string,
+  agreement: LiveAgreement,
+  discountBearer?: import("./types").LiveDiscountBearer,
+) {
   return (
-    await axiosAuth.put<{ suggestedAgreement: LiveAgreement }>(
+    await axiosAuth.put<{ suggestedAgreement: LiveAgreement; discountBearer?: import("./types").LiveDiscountBearer }>(
       `${sellersPath(storeId)}/suggested-agreement`,
-      agreement,
+      discountBearer ? { ...agreement, discountBearer } : agreement,
     )
   ).data;
 }
@@ -301,6 +311,8 @@ export async function reserveLiveProduct(
     quantity: number;
     customer: LiveCustomer;
     idempotencyKey: string;
+    /** Punto 15: pack «a elegir»: variante elegida por prenda (mismo `packChoice` de las ventas normales). */
+    packChoice?: { slot: number; variantId: string; quantity: number }[];
   },
 ) {
   return (
@@ -669,7 +681,9 @@ export function liveEntryContext() {
   const sellerCode = query.get("v") || undefined;
   // FEAT-33 A12/D2: el link de asesora o creadora (…/live?a=CÓDIGO) y el formato viejo /catalogo son POWIP Link,
   // salvo que la creadora del link esté en vivo (C5): entonces es su live, con el precio live.
-  const link = window.location.pathname.startsWith("/catalogo") || query.has("a");
+  // Punto 21: `?canal=link` lo agrega el redirect de /catalogo/{tienda} (sin código) para que el link viejo siga a precio normal.
+  const link =
+    window.location.pathname.startsWith("/catalogo") || query.has("a") || query.get(LINK_CHANNEL_PARAM) === "link";
   return {
     channel:
       link && !(creatorOnAir && (advisorCode || sellerCode)) ? ("WHATSAPP" as const) : ("LIVE" as const),

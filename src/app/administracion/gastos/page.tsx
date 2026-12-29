@@ -792,6 +792,21 @@ function CostosDelPeriodo({ datos }: { datos: DatosPeriodo }) {
       nota: nota?.texto,
       notaTono: nota?.baja ? "aviso" : "info",
     },
+    ...(datos.flete.operador
+      ? [{ clave: "envios-dejar", etiqueta: "De eso, llevar paquetes a la agencia", monto: datos.flete.operador, signo: "=" as const, informativa: true }]
+      : []),
+    ...(datos.flete.cliente
+      ? [
+          {
+            clave: "envios-cliente",
+            etiqueta: "Flete que pagó el cliente en la agencia",
+            monto: datos.flete.cliente.monto,
+            signo: "=" as const,
+            informativa: true,
+            nota: "No entra: el cliente se lo pagó al courier",
+          },
+        ]
+      : []),
     { clave: "publicidad", etiqueta: "Publicidad", monto: r.publicidad.total, signo: "+" },
     { clave: "fijos", etiqueta: "Gastos fijos (repartidos por días)", monto: r.gastosFijos, signo: "+" },
     { clave: "total", etiqueta: "Total de costos y gastos", monto: total, signo: "=", total: true },

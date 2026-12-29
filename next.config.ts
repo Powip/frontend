@@ -24,6 +24,9 @@ const nextConfig = {
   },
 
   images: {
+    // Sin el optimizador de Vercel: al agotarse el cupo del plan respondía 402 a toda foto
+    // que no estuviera en caché y se veían rotas. El navegador pide la foto original.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",

@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { PAGINAS_FUERA_DE_MENU, SECCIONES_ADMIN } from "@/app/administracion/_components/secciones";
 import Link from "next/link";
 import { useState, useEffect, useMemo } from "react";
@@ -21,7 +22,6 @@ import {
   Users,
   Building2,
   Link2,
-  KeyRound,
   Truck,
   UserCog,
   DollarSign,
@@ -98,14 +98,12 @@ import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
-import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { useCompRol, useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
 import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
-const CODIGOS_ENTREGA_HREF = "/operaciones/codigos-entrega";
 // Punto de Venta: pantallas que solo ve el dueño; vender, cajas, ventas y cuentas por cobrar las ve el cajero.
 const POS_SOLO_ADMIN = ["dashboard", "puntos-venta", "caja-chica", "auditoria", "mi-plan"].map(
   (p) => `/punto-de-venta/${p}`,
@@ -383,12 +381,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             icon: Link2,
           },
           {
-            // Módulo Repartidor (item 140), parte 3: solo el dueño del negocio (el servidor también lo valida).
-            name: "Códigos de entrega",
-            href: CODIGOS_ENTREGA_HREF,
-            icon: KeyRound,
-          },
-          {
             // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Quién puede
             // usarla lo valida el servidor.
             name: "Entregas por validar",
@@ -601,8 +593,10 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
   const creditNoteApproval = useCreditNoteApprovalSettings(!isCompanyAdmin && !courierOnly);
+  // FEAT-43: quien pide un cambio de un pedido recibe en la campanita la respuesta del administrador.
+  const guiasV23 = useGuiasV23(!isCompanyAdmin && !courierOnly);
   const showWhatsAppBell =
-    isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
+    isCompanyAdmin || (!courierOnly && (creditNoteApproval.data?.approvalRequired === true || guiasV23));
 
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);
@@ -668,7 +662,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
             if (child.href === "/anticipos") return anticiposAcceso.data?.acceso === true;
-            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user, routeExtras) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.

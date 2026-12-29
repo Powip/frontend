@@ -57,6 +57,8 @@ export interface GuideCostTotals {
   marginCents: number | null;
   /** Pedidos sin costo (ni estimado ni escrito). */
   missing: number;
+  /** FEAT-43 T2: fletes que el cliente le paga al courier en la agencia. No están en `costCents`. */
+  clienteCents: number;
 }
 
 /**
@@ -69,6 +71,7 @@ export function guideCostTotals(
   selected: GuideEstimate["selected"],
   orderIds: string[],
   saleOrders?: readonly GuideSaleOrder[],
+  pagos?: ReadonlyMap<string, { pagaEnAgencia: boolean; envioCents: number }>,
 ): GuideCostTotals {
   const byId = new Map((selected?.orders ?? []).map((o) => [o.orderId, o]));
   const saleById = new Map((saleOrders ?? []).map((o) => [o.orderId, o]));
@@ -77,13 +80,17 @@ export function guideCostTotals(
   let operatorCents = 0;
   let marginCents = 0;
   let missing = 0;
+  let clienteCents = 0;
   for (const id of orderIds) {
     const estimate = byId.get(id);
-    const charged = estimate?.chargedCents ?? saleById.get(id)?.chargedCents ?? 0;
+    const pago = pagos?.get(id);
+    const charged = pago?.envioCents ?? estimate?.chargedCents ?? saleById.get(id)?.chargedCents ?? 0;
     const operator = estimate?.operatorCents ?? 0;
     chargedCents += charged;
     operatorCents += operator;
-    const cost = effectiveCostCents(edited, estimate, id);
+    const tarifa = effectiveCostCents(edited, estimate, id);
+    if (pago?.pagaEnAgencia) clienteCents += tarifa ?? 0;
+    const cost = pago?.pagaEnAgencia ? 0 : tarifa;
     if (cost === null) missing += 1;
     else {
       costCents += cost;
@@ -97,6 +104,7 @@ export function guideCostTotals(
     operatorCents,
     marginCents: known > 0 ? marginCents : null,
     missing,
+    clienteCents,
   };
 }
 

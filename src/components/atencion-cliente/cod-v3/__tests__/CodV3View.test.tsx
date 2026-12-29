@@ -11,6 +11,7 @@ import { contexto, ficha, lead, NICOL, resumen, T1 } from "./fixtures";
 /** Toda acción lleva un tiempo límite. */
 const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
 
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 const ABAJO = { position: "bottom-center" };
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));

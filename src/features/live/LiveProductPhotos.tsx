@@ -2,16 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { apiErrorInfo } from "@/lib/catalog/catalogPayloads";
-import { MAX_PHOTOS, PHOTO_TYPES, imageFileSize, photoFileProblem } from "@/lib/catalog/productContent";
 import {
+  MAX_PHOTOS,
+  PHOTO_TYPES,
+  buildSaveBody,
+  draftFromView,
+  draftProblems,
+  imageFileSize,
+  photoFileProblem,
+  removeMedia,
+} from "@/lib/catalog/productContent";
+import {
+  LIVE_DEFAULT_PHOTOS,
   LIVE_MAX_PHOTOS,
   chooseLivePhoto,
   dropLivePhoto,
+  forgetLivePhoto,
   galleryPhotos,
   initialLivePhotos,
   isChosen,
@@ -25,6 +36,7 @@ import {
   addContentPhoto,
   getEffectiveContent,
   getProductContent,
+  saveProductContent,
   type ContentMedia,
   type LivePhotoInput,
 } from "@/services/productContentService";
@@ -41,9 +53,10 @@ const tileButton =
   "min-w-0 flex-1 rounded-md bg-white/95 px-1 py-1 text-[11px] font-semibold text-slate-800 hover:bg-white disabled:opacity-50";
 
 /**
- * FEAT-32 M7 (spec §7.13, mockup de Live) — «Fotos que se ven en el live (elige hasta 3)» en la ventana «Editar
- * producto» de POWIP Live. Se eligen de la galería del producto (ms-products); «＋ Subir nueva» guarda la foto en
- * el producto. La elección se guarda junto con la ventana (`onChange` → `PUT …/content/live-photos`). Solo el
+ * FEAT-32 M7 (spec §7.13, mockup de Live) — «Fotos que se ven en el live (elige hasta N)» en la ventana «Editar
+ * producto» de POWIP Live (N = `LIVE_MAX_PHOTOS`). Se eligen de la galería del producto (ms-products); «＋ Subir
+ * nueva» guarda la foto en el producto y la ✕ de cada foto de la galería la elimina del producto (con confirmación,
+ * por la misma vía de la pestaña Contenido de la ficha). La elección se guarda junto con la ventana (`onChange` → `PUT …/content/live-photos`). Solo el
  * Administrador u Operaciones la cambian; el resto la ve en solo lectura.
  */
 export default function LiveProductPhotos({
@@ -80,6 +93,9 @@ export default function LiveProductPhotos({
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const uploading = progress !== null;
   const [errors, setErrors] = useState<string[]>([]);
+  // Foto de la galería que se pidió eliminar (espera la confirmación) y si se está eliminando.
+  const [toDelete, setToDelete] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const gallery = useMemo(() => {
     const base = content.data ? galleryPhotos(content.data.media) : [];
@@ -99,10 +115,10 @@ export default function LiveProductPhotos({
   report.current = onChange;
   useEffect(() => {
     const changed = Boolean(initial && state && livePhotosChanged(initial, state));
-    report.current({ photos: changed && state ? livePhotosBody(state, gallery) : null, uploading });
-  }, [initial, state, gallery, uploading]);
+    report.current({ photos: changed && state ? livePhotosBody(state, gallery) : null, uploading: uploading || removing });
+  }, [initial, state, gallery, uploading, removing]);
 
-  const title = <h3 className="text-sm font-semibold">Fotos que se ven en el live (elige hasta 3)</h3>;
+  const title = <h3 className="text-sm font-semibold">Fotos que se ven en el live (elige hasta {LIVE_MAX_PHOTOS})</h3>;
   const fichaLink = (
     <a
       href={`/productos/${encodeURIComponent(productId)}?tab=contenido`}
@@ -138,7 +154,7 @@ export default function LiveProductPhotos({
 
   const canEdit = content.data.canEdit;
   // Mientras se guarda la ventana o se sube una foto, los controles quedan a la vista pero deshabilitados.
-  const locked = Boolean(disabled) || uploading;
+  const locked = Boolean(disabled) || uploading || removing;
   const full = state.chosen.length >= LIVE_MAX_PHOTOS;
   const galleryIndex = new Map(gallery.map((item, index) => [item.url, index]));
 
@@ -194,11 +210,44 @@ export default function LiveProductPhotos({
     }
   };
 
+  // Elimina la foto del producto (galería y canales): se relee el contenido, se quita la foto y se guarda completo,
+  // igual que en la pestaña Contenido de la ficha. Después se saca también de las elegidas del live.
+  const removePhoto = async (url: string) => {
+    if (removing || uploading) return;
+    setRemoving(true);
+    setErrors([]);
+    try {
+      const fresh = await getProductContent(productId);
+      const draft = draftFromView(fresh);
+      const target = draft.media.find((item) => item.kind === "photo" && item.url === url);
+      if (!target) throw new Error("Esa foto ya no está en el producto.");
+      const next = removeMedia(draft, target.id);
+      const problems = draftProblems(next);
+      if (problems.length) throw new Error(problems[0]);
+      const saved = await saveProductContent(productId, buildSaveBody(next));
+      const remaining = galleryPhotos(saved.media);
+      queryClient.setQueryData(["product-content", productId], saved);
+      void queryClient.invalidateQueries({ queryKey: ["product-content-effective", productId] });
+      setUploaded((list) => list.filter((item) => item.url !== url));
+      setInitial((current) => (current ? forgetLivePhoto(current, url, remaining) : current));
+      setState((current) => (current ? forgetLivePhoto(current, url, remaining) : current));
+      setToDelete(null);
+      toast.success("Foto eliminada del producto.");
+    } catch (cause) {
+      setErrors([apiErrorInfo(cause, "No se pudo eliminar la foto.").message]);
+    } finally {
+      setRemoving(false);
+    }
+  };
+  const deleting = toDelete ? gallery.find((item) => item.url === toDelete) ?? null : null;
+  const deletingIndex = deleting ? (galleryIndex.get(deleting.url) ?? 0) : 0;
+  const deletingInLive = Boolean(deleting && isChosen(state, deleting.url));
+
   return (
     <section className="space-y-3 rounded-xl border p-3" aria-label="Fotos que se ven en el live">
       <div className="flex flex-wrap items-center justify-between gap-2">{title}{fichaLink}</div>
       {!state.explicit ? (
-        <p className="text-xs text-muted-foreground">Sin elegir: se ven las 3 primeras</p>
+        <p className="text-xs text-muted-foreground">Sin elegir: se ven las {LIVE_DEFAULT_PHOTOS} primeras</p>
       ) : canEdit ? (
         <button
           type="button"
@@ -206,11 +255,14 @@ export default function LiveProductPhotos({
           disabled={locked}
           onClick={() => setState(resetLivePhotos(gallery))}
         >
-          Volver a las 3 primeras
+          Volver a las {LIVE_DEFAULT_PHOTOS} primeras
         </button>
       ) : null}
       {state.chosen.length ? (
-        <ol className="grid grid-cols-3 gap-2" aria-label="Fotos elegidas para el live">
+        <ol
+          className={cn("grid gap-2", state.chosen.length > LIVE_DEFAULT_PHOTOS ? "grid-cols-3 sm:grid-cols-4" : "grid-cols-3")}
+          aria-label="Fotos elegidas para el live"
+        >
           {state.chosen.map((photo, index) => (
             <li key={photo.url} className="relative aspect-square overflow-hidden rounded-xl border bg-muted/40">
               {/* eslint-disable-next-line @next/next/no-img-element -- fotos del producto de cualquier origen */}
@@ -262,26 +314,40 @@ export default function LiveProductPhotos({
             const chosen = isChosen(state, photo.url);
             const blocked = !chosen && full;
             return (
-              <button
-                key={photo.url}
-                type="button"
-                disabled={!canEdit || locked || chosen || blocked}
-                title={chosen ? "Ya se ve en el live" : blocked ? "Quita una para elegir otra" : "Elegir para el live"}
-                aria-label={chosen ? `Foto ${index + 1} del producto: ya se ve en el live` : `Elegir la foto ${index + 1} del producto para el live`}
-                className={cn(
-                  "relative aspect-square overflow-hidden rounded-lg border",
-                  chosen && "ring-2 ring-[#027778]",
-                  blocked && "opacity-50",
-                  canEdit && !locked && !chosen && !blocked && "hover:ring-2 hover:ring-[#027778]/60",
-                )}
-                onClick={() => setState((current) => (current ? chooseLivePhoto(current, { id: photo.id, url: photo.url }) : current))}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photo.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-                {chosen ? (
-                  <span className="absolute inset-x-0 bottom-0 bg-[#027778] text-center text-[10px] font-semibold text-white">✓ En el live</span>
+              <div key={photo.url} className="relative">
+                <button
+                  type="button"
+                  disabled={!canEdit || locked || chosen || blocked}
+                  title={chosen ? "Ya se ve en el live" : blocked ? "Quita una para elegir otra" : "Elegir para el live"}
+                  aria-label={chosen ? `Foto ${index + 1} del producto: ya se ve en el live` : `Elegir la foto ${index + 1} del producto para el live`}
+                  className={cn(
+                    "relative block aspect-square w-full overflow-hidden rounded-lg border",
+                    chosen && "ring-2 ring-[#027778]",
+                    blocked && "opacity-50",
+                    toDelete === photo.url && "ring-2 ring-red-500",
+                    canEdit && !locked && !chosen && !blocked && "hover:ring-2 hover:ring-[#027778]/60",
+                  )}
+                  onClick={() => setState((current) => (current ? chooseLivePhoto(current, { id: photo.id, url: photo.url }) : current))}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={photo.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                  {chosen ? (
+                    <span className="absolute inset-x-0 bottom-0 bg-[#027778] text-center text-[10px] font-semibold text-white">✓ En el live</span>
+                  ) : null}
+                </button>
+                {canEdit ? (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    title="Eliminar del producto"
+                    aria-label={`Eliminar la foto ${index + 1} del producto`}
+                    className="absolute right-0.5 top-0.5 grid h-5 w-5 place-content-center rounded-full bg-white/95 text-slate-700 shadow hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                    onClick={() => setToDelete(photo.url)}
+                  >
+                    <X className="h-3 w-3" aria-hidden />
+                  </button>
                 ) : null}
-              </button>
+              </div>
             );
           })}
           {canEdit && gallery.length < MAX_PHOTOS ? (
@@ -316,6 +382,23 @@ export default function LiveProductPhotos({
           ) : null}
         </div>
         {canEdit && full ? <p className="text-xs text-muted-foreground">Quita una para elegir otra.</p> : null}
+        {deleting ? (
+          <div role="group" aria-label="Confirmar eliminar foto" className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={deleting.url} alt="" className="h-10 w-10 rounded-md border object-cover" />
+            <p className="min-w-[10rem] flex-1">
+              ¿Eliminar la foto {deletingIndex + 1} del producto?
+              {deletingInLive ? " Se ve en el live: también se quita de ahí." : ""} Se borra de la galería y no se puede deshacer.
+            </p>
+            <Button type="button" size="sm" variant="destructive" disabled={removing} onClick={() => void removePhoto(deleting.url)}>
+              {removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+              Sí, eliminar
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={removing} onClick={() => setToDelete(null)}>
+              Cancelar
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {errors.length ? (
@@ -327,6 +410,7 @@ export default function LiveProductPhotos({
       ) : null}
       <p className="text-xs text-muted-foreground">
         Las fotos son del producto: se ven igual en todas sus variantes.
+        {canEdit ? " «Quitar» saca la foto del live; la ✕ de la galería la elimina del producto." : ""}
         {canEdit ? " Una foto subida aquí queda en la galería del producto (JPG, PNG o WebP de hasta 5 MB)." : ""}
       </p>
       {!content.data.canEdit ? (

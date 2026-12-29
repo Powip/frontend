@@ -29,6 +29,7 @@ import {
   rejectDeliveryReview,
   type UploadCheck,
 } from "@/services/deliveryReviewService";
+import { DeliveryPhotoState } from "./DeliveryPhotoState";
 
 const dateTime = (value: string | null | undefined) =>
   value
@@ -340,8 +341,17 @@ export function DeliveryReviewDialog({ orderId, onClose }: DeliveryReviewDialogP
             </div>
 
             <Section title="Fotos">
+              <DeliveryPhotoState
+                linkId={data.link.id}
+                orderId={data.order.orderId}
+                orderNumber={data.order.orderNumber}
+                photo={data.photo}
+                canUpload={data.delivery.reviewStatus === "PENDING"}
+              />
               {data.photos.length === 0 ? (
-                <p className="text-sm text-muted-foreground">El repartidor no subió fotos.</p>
+                !data.photo && (
+                  <p className="text-sm text-muted-foreground">El repartidor no subió fotos.</p>
+                )
               ) : (
                 <div className="flex flex-wrap gap-3" data-testid="delivery-review-photos">
                   {data.photos.map((photo, index) => (

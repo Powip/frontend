@@ -126,6 +126,16 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   },
 }));
 
+// FEAT-38: la sección de partners de la pestaña «Integraciones». Su contenido se prueba en PartnersFicha.test.tsx; acá,
+// dónde aparece y con qué empresa la pide.
+const mockConexiones = jest.fn();
+jest.mock("@/hooks/usePartnerConnections", () => ({
+  useAdminPartnerConnections: (companyId: string | null) => {
+    mockConexiones(companyId);
+    return { data: [], isError: false, refetch: jest.fn() };
+  },
+}));
+
 // T5-7: la ficha. Sin una respuesta propia (`mockHooks.ficha`), muestra lo que la página le pasa de la caché de la lista
 // (la fila conocida), como hace el hook con `placeholderData`.
 jest.mock("@/hooks/useSuperadminListas", () => ({
@@ -911,6 +921,36 @@ describe("integraciones (plan 18 F2)", () => {
       pintarPerfil("c2", "integraciones");
       expect(within(perfil()).getByText("sin datos de integraciones")).toBeInTheDocument();
     });
+  });
+});
+
+// FEAT-38 T1: las pruebas de partners que miraban el cajón de Clientes, ahora en la pestaña «Integraciones & Upsell».
+describe("integraciones con partners (FEAT-38)", () => {
+  beforeEach(() => {
+    mockConexiones.mockReset();
+  });
+
+  it("la pestaña de integraciones de una empresa muestra las integraciones con partners, con su empresa y sus tiendas", () => {
+    mockHooks.companies = consultaOk([
+      { id: "c1", name: "Empresa c1", userId: "u-c1", stores: [{ id: "s1", name: "Tienda Norte" }] },
+      { id: "c2", name: "Empresa c2", userId: "u-c2", stores: [] },
+    ]);
+    pintarPerfil("c1", "integraciones");
+    expect(within(perfil()).getByRole("heading", { name: "Integraciones con partners" })).toBeInTheDocument();
+    expect(mockConexiones).toHaveBeenCalledWith("c1");
+    // Con una sola tienda, el diálogo de «Conectar Wizybot» ya la trae elegida.
+    fireEvent.click(within(perfil()).getByRole("button", { name: "Conectar Wizybot" }));
+    expect(screen.getByLabelText("Tienda")).toHaveValue("s1");
+  });
+
+  it("sin empresa, o sin la empresa completa, no muestra integraciones con partners ni las pide", () => {
+    pintarPerfil("user:u9", "integraciones");
+    expect(within(perfil()).queryByRole("heading", { name: "Integraciones con partners" })).not.toBeInTheDocument();
+    vista.unmount();
+    mockHooks.companies = consultaCargando();
+    pintarPerfil("c1", "integraciones");
+    expect(within(perfil()).queryByRole("heading", { name: "Integraciones con partners" })).not.toBeInTheDocument();
+    expect(mockConexiones).not.toHaveBeenCalled();
   });
 });
 

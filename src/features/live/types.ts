@@ -66,11 +66,33 @@ export interface LiveProduct {
   enabled: boolean;
   /** Si es un pack: sus componentes. El stock ya es el de los componentes en el almacén del live. */
   packComponents?: { variantId: string; quantity: number }[];
+  /** Punto 15: pack «a elegir»: las prendas del pack con las variantes que se pueden elegir (talla y color de cada una). */
+  packChoose?: LivePackChooseView;
   /**
    * FEAT-32 M7 — contenido del producto en la vitrina (igual en todas sus variantes). En `/live`, `photos` son
-   * las hasta 3 fotos del live; en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
+   * las fotos del live (hasta 12); en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
    */
   content?: LiveProductContent;
+}
+export interface LivePackChooseOption {
+  variantId: string;
+  sku: string;
+  /** Atributos de la variante (Color, Talla…). */
+  attributes: Record<string, string>;
+  label: string;
+  imageUrl?: string | null;
+  availableStock: number;
+}
+export interface LivePackChooseSlot {
+  slot: number;
+  /** Unidades de esta prenda en el pack: se elige una variante por unidad. */
+  quantity: number;
+  name: string;
+  imageUrl?: string | null;
+  options: LivePackChooseOption[];
+}
+export interface LivePackChooseView {
+  slots: LivePackChooseSlot[];
 }
 /** FEAT-32 M7 — lo que trae la tarjeta en el catálogo público (liviano: se consulta cada 5 s). */
 export interface LiveProductContent {
@@ -462,7 +484,10 @@ export interface LiveSellersData {
   advisors: { id: string; name: string; code: string }[];
   kpis: { sales: number; earned: number; toPay: number; pendingConfirmation: number; sellers: number };
   suggestedAgreement: LiveAgreement;
+  /** Punto 14: quién asume el descuento en las ventas de creadoras. Sin valor = SELLER (como siempre). */
+  discountBearer?: LiveDiscountBearer;
 }
+export type LiveDiscountBearer = "SELLER" | "BUSINESS";
 export interface LiveSellerSaleLine {
   id: string;
   orderId: string;

@@ -32,7 +32,15 @@ export interface Agregado {
    * Flete (D9; FEAT-39 T4b: real ?? estimado + operador + extra + retorno): `monto` de los pedidos con flete conocido y
    * cuántos son. `estimado`: la parte de `monto` todavía sin liquidar (ms-ventas sin T4b no lo manda).
    */
-  flete: { monto: number; pedidos: number; estimado?: number };
+  flete: {
+    monto: number;
+    pedidos: number;
+    estimado?: number;
+    /** FEAT-43 T2: tarifa del courier que deja en la agencia (parte de `monto`). */
+    operador?: number;
+    /** FEAT-43 T2: lo que pagó el cliente en la agencia; no entra en `monto`. */
+    cliente?: { monto: number; pedidos: number };
+  };
   sinCosto: MontoYPedidos;
   costoDudoso: MontoYPedidos;
 }
@@ -219,7 +227,7 @@ export interface ResumenImportacion {
 
 // ---- FEAT-39 T4d: Envíos (GET /administracion/envios y /envios/pedidos) ----------------------------------------
 
-export type TarjetaEnvios = "rechazados" | "gratis" | "mas" | "menos" | "sin_costo" | "estimados";
+export type TarjetaEnvios = "rechazados" | "gratis" | "mas" | "menos" | "agencia" | "sin_costo" | "estimados";
 export type DimensionEnvios = "canal" | "courier" | "zona" | "region";
 export type RegionEnvios = "LIMA_CALLAO" | "PROVINCIA" | "SIN_DESTINO";
 
@@ -251,6 +259,8 @@ export interface ResumenEnvios extends TotalesEnvios {
   cobrasteMenos: MontoPedidosEnvios;
   /** Negativo: ida + retorno sin cobro. */
   rechazados: MontoPedidosEnvios;
+  /** FEAT-43 T2: el cliente le pagó el flete al courier en la agencia; `fleteCliente` es informativo. */
+  clienteEnAgencia?: MontoPedidosEnvios & { fleteCliente: number };
 }
 
 export interface GrupoEnvios extends TotalesEnvios {
@@ -301,6 +311,9 @@ export interface PedidoEnvios {
   resultado: number | null;
   rechazado: boolean;
   gratis: boolean;
+  /** FEAT-43 T2: el cliente paga el flete en la agencia; `pagoCliente` null = no se conoce. */
+  enAgencia?: boolean;
+  pagoCliente?: number | null;
 }
 
 export interface PedidosEnvios {

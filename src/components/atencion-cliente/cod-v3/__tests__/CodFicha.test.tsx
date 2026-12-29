@@ -5,12 +5,15 @@ import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
 import type { FichaCod, PromoOfrecida } from "@/services/codService";
 import { CodFicha } from "../CodFicha";
+import { agenciasCercanas } from "../CodFichaEnvio";
 import { contexto, COU_MO, COU_SH, couriers, ficha, NICOL, promoFicha } from "./fixtures";
 
 /** Toda acción lleva un tiempo límite. */
 const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
+let mockGuiasV23 = false;
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockGuiasV23 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
 const get = jest.mocked(axiosAuth.get);
@@ -43,6 +46,10 @@ function montar(inicial: FichaCod | null = ficha(), rol: "gestor" | "asesora" = 
   return { user: userEvent.setup(), onCerrar };
 }
 const celda = (id: string, color: string, talla: string, stock: number | null) => ({ ...variante(id, `${color} / ${talla}`, "Buzo", 40), producto: "buzo", atributos: { Color: color, Talla: talla }, stock });
+const elegir = async (user: ReturnType<typeof userEvent.setup>, campo: string, opcion: string | RegExp) => {
+  await user.click(await screen.findByLabelText(campo));
+  await user.click(await within(await screen.findByRole("listbox")).findByRole("option", { name: opcion }));
+};
 const confirmar = () => screen.getByRole("button", { name: /Confirmar venta/ });
 
 beforeEach(() => {
@@ -50,7 +57,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "55555555-5555-4555-8555-555555555555" });
   post.mockImplementation(() => responder(guardada)); patch.mockImplementation(() => responder(guardada)); del.mockImplementation(() => responder(guardada));
 });
-afterEach(() => client.clear());
+afterEach(() => { client.clear(); mockGuiasV23 = false; });
 
 describe("ficha del lead", () => {
   it("muestra el pedido completo y qué falta para confirmar", async () => {
@@ -101,11 +108,62 @@ describe("ficha del lead", () => {
 
   it("guarda un dato al salir del campo y solo si cambió", async () => {
     const { user } = montar();
-    const distrito = await screen.findByLabelText("Distrito");
-    await user.click(distrito); await user.tab();
+    const direccion = await screen.findByLabelText("Dirección");
+    await user.click(direccion); await user.tab();
     expect(patch).not.toHaveBeenCalled();
-    await user.clear(distrito); await user.type(distrito, "Santiago"); await user.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { distrito: "Santiago" }, CON_LIMITE));
+    await user.clear(direccion); await user.type(direccion, "Calle Sol 5"); await user.tab();
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { direccion: "Calle Sol 5" }, CON_LIMITE));
+  });
+
+  it("«Chosica» se elige y se guarda con ese nombre, igual que en Registrar venta", async () => {
+    const { user } = montar(ficha({ cliente: { ...ficha().cliente, departamento: "Lima", provincia: "Lima", distrito: "San Juan De Lurigancho" } }));
+    const distrito = await screen.findByLabelText("Distrito");
+    await user.click(distrito); await user.type(distrito, "chosica");
+    await user.click(screen.getByRole("option", { name: /^Chosica/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1$/), { distrito: "Chosica" }, CON_LIMITE));
+  });
+
+  it("un pedido que ya dice «CHOSICA» no se marca como distrito fuera de la lista", async () => {
+    montar(ficha({ cliente: { ...ficha().cliente, departamento: "Lima", provincia: "Lima", distrito: "CHOSICA" } }));
+    const distrito = await screen.findByLabelText("Distrito");
+    expect(distrito).toHaveValue("Chosica");
+    expect(distrito).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("busca el distrito sin importar tildes ni mayúsculas; lo que no está en la lista no se guarda", async () => {
+    const { user } = montar();
+    const distrito = await screen.findByLabelText("Distrito");
+    await user.click(distrito); await user.type(distrito, "no existe"); await user.tab();
+    expect(distrito).toHaveValue("Wanchaq");
+    expect(patch).not.toHaveBeenCalled();
+    await user.click(distrito); await user.type(distrito, "SANTIÁ");
+    expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1$/), { distrito: "Santiago" }, CON_LIMITE));
+  });
+
+  it("corrige una ubicación que no existe: elige las tres, se guardan juntas y no confirma a medias", async () => {
+    const { user } = montar(ficha({ cliente: { ...ficha().cliente, departamento: "Yauli", provincia: "Tambo", distrito: "Junin" } }));
+    expect(await screen.findAllByText("No está en la lista: elígelo")).toHaveLength(3);
+    await elegir(user, "Departamento", "Junin");
+    expect(screen.getByLabelText("Provincia")).toHaveValue("");
+    await elegir(user, "Provincia", "Huancayo");
+    expect(patch).not.toHaveBeenCalled();
+    await user.click(confirmar());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Revisa: Distrito", { position: "bottom-center" }));
+    await elegir(user, "Distrito", "El Tambo");
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1$/), { departamento: "Junin", provincia: "Huancayo", distrito: "El Tambo" }, CON_LIMITE));
+  });
+
+  it("Escape cierra la lista y no la ficha", async () => {
+    const { user, onCerrar } = montar();
+    await user.click(await screen.findByLabelText("Provincia"));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(onCerrar).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onCerrar).toHaveBeenCalled();
   });
 
   it("un DNI mal escrito no se manda ni se pierde, y no deja confirmar", async () => {
@@ -220,10 +278,20 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(screen.queryByText("yape.png")).not.toBeInTheDocument());
   });
 
+  it("la captura del pago acepta arrastrar y soltar, y pegar con el cursor en la zona", async () => {
+    montar(ficha({ pagos: [], pagado: 0, checklist: { faltan: [{ seccion: "pago", etiqueta: "Adelanto de S/ 30.00" }], adelantoRequerido: 30, adelantoPagado: 0 } }));
+    const zona = await screen.findByTestId("cod-zona-captura");
+    const arrastrada = new File(["x"], "arrastrada.png", { type: "image/png" });
+    fireEvent.drop(zona, { dataTransfer: { files: [arrastrada], items: [] } });
+    expect(await screen.findByText("arrastrada.png")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Quitar comprobante" }));
+    fireEvent.paste(within(zona).getByRole("textbox"), { clipboardData: { files: [new File(["x"], "pegada.png", { type: "image/png" })], items: [] } });
+    expect(await screen.findByText("pegada.png")).toBeInTheDocument();
+  });
+
   it("al cambiar de método manda un courier que sirva, y elige agencia", async () => {
     const { user } = montar();
-    await screen.findByRole("option", { name: "Santiago" });
-    await user.selectOptions(screen.getByLabelText("Agencia de destino"), "13");
+    await elegir(user, "Agencia de destino", "Santiago");
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { agenciaId: "13" }, CON_LIMITE));
     await user.selectOptions(screen.getByLabelText("Método de envío"), "domicilio");
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { metodo: "domicilio", courierId: COU_MO }, CON_LIMITE));
@@ -240,9 +308,8 @@ describe("ficha del lead", () => {
 
   it("en agencia sin courier propone Shalom y guarda los dos al elegir la agencia", async () => {
     const { user } = montar(ficha({ envio: { metodo: "agencia", courier: null, courierId: null, agencia: null, agenciaId: null, registro: null, fechaEntrega: null } }));
-    await waitFor(() => expect(screen.getByLabelText("Courier")).toHaveValue(COU_SH));
-    await screen.findByRole("option", { name: "Santiago" });
-    await user.selectOptions(screen.getByLabelText("Agencia de destino"), "13");
+    await waitFor(() => expect(screen.getByLabelText("Courier")).toHaveValue("Shalom"));
+    await elegir(user, "Agencia de destino", "Santiago");
     expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_SH, agenciaId: "13" }, CON_LIMITE);
   });
 
@@ -250,7 +317,33 @@ describe("ficha del lead", () => {
     montar(ficha({ envio: { metodo: "domicilio", courier: null, courierId: null, agencia: null, agenciaId: null, registro: null, fechaEntrega: null } }));
     const courier = await screen.findByLabelText("Courier");
     expect(courier).not.toHaveClass("err");
-    expect(screen.getByRole("option", { name: "Lo elige Operaciones" })).toBeInTheDocument();
+    expect(courier).toHaveAttribute("placeholder", "Lo elige Operaciones");
+  });
+
+  it("a domicilio muestra todos los couriers, y elegir Shalom pasa el envío a agencia", async () => {
+    const { user } = montar(ficha({ envio: { metodo: "domicilio", courier: "Motorizado Lima", courierId: COU_MO, agencia: null, agenciaId: null, registro: null, fechaEntrega: null } }));
+    await waitFor(() => expect(screen.getByLabelText("Courier")).toHaveValue("Motorizado Lima"));
+    await user.click(screen.getByLabelText("Courier"));
+    expect(within(await screen.findByRole("listbox")).getAllByRole("option")).toHaveLength(couriers.length);
+    await user.click(screen.getByRole("option", { name: /Shalom/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { metodo: "agencia", courierId: COU_SH }, CON_LIMITE));
+  });
+
+  it("en agencia también se elige un courier sin catálogo", async () => {
+    const { user } = montar();
+    await elegir(user, "Courier", "Motorizado Lima");
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_MO }, CON_LIMITE));
+  });
+
+  it("agencias: con «Chosica» van primero las de Lurigancho", () => {
+    const a = (id: string, distrito: string) => ({ id, nombre: id, direccion: "", departamento: "LIMA", provincia: "LIMA", distrito });
+    expect(agenciasCercanas([a("sjl", "SAN JUAN DE LURIGANCHO"), a("chosica", "LURIGANCHO")], { departamento: "Lima", provincia: "Lima", distrito: "Chosica" }).map((o) => o.valor)).toEqual(["chosica", "sjl"]);
+  });
+
+  it("agencias: primero las del distrito, luego las de la provincia y al final el resto", () => {
+    const a = (id: string, provincia: string, distrito: string) => ({ id, nombre: id, direccion: "", departamento: "CUSCO", provincia, distrito });
+    expect(agenciasCercanas([a("otra", "URUBAMBA", "WANCHAQ"), a("prov", "CUSCO", "SANTIAGO"), a("dist", "CUSCO", "WANCHAQ")], { departamento: "Cusco", provincia: "Cusco", distrito: "Wanchaq" })
+      .map((o) => [o.valor, o.grupo])).toEqual([["dist", "En Wanchaq"], ["prov", "En la provincia de Cusco"], ["otra", "En otras provincias de Cusco"]]);
   });
 
   it("dice el estado del pedido anterior en palabras", async () => {
@@ -361,5 +454,35 @@ describe("promo del día", () => {
   it("sin promos lo dice", async () => {
     montar();
     expect(await screen.findByText(/KUNCA no tiene promos activas hoy/)).toBeInTheDocument();
+  });
+});
+
+describe("quién paga el envío (FEAT-43)", () => {
+  const conEnvio = (envio: Partial<FichaCod["envio"]>, monto = 0) => ficha({ envio: { ...ficha().envio, ...envio }, montos: { original: 150, upsell: 39, envio: monto, total: 189 + monto } });
+  it("solo aparece en las empresas con la versión nueva", async () => {
+    montar();
+    expect(await screen.findByLabelText("Método de envío")).toBeInTheDocument();
+    expect(screen.queryByText("¿Quién paga el envío?")).not.toBeInTheDocument();
+  });
+  it("en agencia, «Cliente paga» deja el envío en 0; «Cobrar» espera el monto", async () => {
+    mockGuiasV23 = true;
+    const { user } = montar(conEnvio({ fletePaga: null, llego: { paga: null, monto: 0 } }));
+    await user.click(await screen.findByRole("radio", { name: /Cliente paga al recibir/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "cliente", envioCobrado: 0 }, CON_LIMITE));
+    patch.mockClear();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Cobrar envío/ })).toBeEnabled());
+    await user.click(screen.getByRole("radio", { name: /Cobrar envío/ }));
+    expect(patch).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Envío cobrado (S/)"), "12,5");
+    await user.tab();
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "negocio", envioCobrado: 12.5 }, CON_LIMITE));
+  });
+  it("si se cambió, pide avisar al cliente y permite volver a como llegó", async () => {
+    mockGuiasV23 = true;
+    const { user } = montar(conEnvio({ fletePaga: "cliente", llego: { paga: null, monto: 10 } }));
+    expect(await screen.findByText("Avisa al cliente.")).toBeInTheDocument();
+    expect(screen.getByText(/Así llegó el pedido: cobrar envío S\/ 10/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Volver a como llegó" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: null, envioCobrado: 10 }, CON_LIMITE));
   });
 });

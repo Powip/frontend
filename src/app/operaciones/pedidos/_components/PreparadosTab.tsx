@@ -1,5 +1,6 @@
 "use client";
 
+import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
@@ -412,6 +413,7 @@ export function PreparadosTab({
                     {sale.orderNumber}
                     <OrderOriginLabel {...sale} />
                   </div>
+                  <EtiquetasPedido pedido={sale} conProductos onVer={(id) => actions.onCambio?.(sale.id, id)} />
                   <StockStateBadge state={sale.stockState} className="mt-1 flex w-fit" />
                   {(sale.storeName || sale.stockStoreName) && (
                     <div className="truncate text-[11px] font-normal text-muted-foreground">
@@ -441,7 +443,7 @@ export function PreparadosTab({
                   )}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} />
+                  <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} clientePaga={sale.fletePaga === "cliente"} />
                 </TableCell>
                 <TableCell className="text-sm tabular-nums">
                   {money(sale.total)}
@@ -500,6 +502,7 @@ export function PreparadosTab({
                         {actions.onPedirLlamada && (
                           <DropdownMenuItem onClick={() => actions.onPedirLlamada?.(sale)}>Pedir llamada al cliente</DropdownMenuItem>
                         )}
+                        <ItemCambio pedido={sale} onCambio={actions.onCambio} />
                         {canChangeStatus && (
                           <>
                             <DropdownMenuSeparator />
@@ -568,11 +571,12 @@ export function PreparadosTab({
 }
 
 /** FEAT-39 T6 (6.9): «Envío cobrado» con la regla; un 0 «por coordinar» se marca en ámbar (el monto falta acordarlo). */
-function ShippingChargedCell({ charged, rule }: { charged: number; rule?: string | null }) {
+function ShippingChargedCell({ charged, rule, clientePaga }: { charged: number; rule?: string | null; clientePaga: boolean }) {
   const pending = charged === 0 && /por coordinar/i.test(rule ?? "");
   return (
     <>
       {money(charged)}
+      {clientePaga && <div className="text-xs text-muted-foreground">Cliente paga al recibir</div>}
       {pending ? (
         <div className="text-xs font-medium text-amber-700 dark:text-amber-300">Por coordinar</div>
       ) : (

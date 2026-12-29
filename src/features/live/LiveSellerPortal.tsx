@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2, LogOut } from "lucide-react";
+import QRCode from "qrcode";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import LiveCopyButton from "./LiveCopyButton";
@@ -395,6 +396,18 @@ function Portal({
     );
   const s = me.stats;
   const onAir = !!me.seller.onAir;
+  /** QR del link de la creadora (el mismo que se ve arriba) para pegarlo en pantalla o en un afiche. */
+  async function downloadQr() {
+    try {
+      const url = await QRCode.toDataURL(link, { width: 600, margin: 2 });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `qr-${me!.seller.code}.png`;
+      a.click();
+    } catch {
+      setError("No pudimos generar el QR. Intenta de nuevo.");
+    }
+  }
   // C5: «Estoy en vivo» / «Terminar live».
   async function toggleLive() {
     if (switching) return;
@@ -486,6 +499,9 @@ function Portal({
                   label="Copiar comentario"
                   size="default"
                 />
+                <Button variant="outline" onClick={() => void downloadQr()}>
+                  Descargar QR
+                </Button>
               </div>
             </section>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

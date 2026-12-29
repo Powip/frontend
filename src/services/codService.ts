@@ -147,6 +147,8 @@ export interface FichaCod extends Omit<LeadCod, "cliente" | "items" | "faltan"> 
   envio: {
     metodo: "agencia" | "domicilio" | "tienda"; courier: string | null; courierId: string | null; agencia: string | null; agenciaId: string | null;
     registro: string | null; fechaEntrega: string | null;
+    /** FEAT-43: quién paga; null = sin definir. `llego` = cómo entró el pedido. */
+    fletePaga?: "negocio" | "cliente" | null; llego?: { paga: "negocio" | "cliente" | null; monto: number };
   };
   productos: ProductoFicha[];
   montos: { original: number; upsell: number; envio: number; total: number };
@@ -160,6 +162,7 @@ export interface FichaCod extends Omit<LeadCod, "cliente" | "items" | "faltan"> 
 export type DatosCliente = Partial<Record<"nombre" | "telefono" | "dni" | "departamento" | "provincia" | "distrito" | "direccion" | "referencia", string>>;
 export interface CambioEnvio {
   metodo?: "agencia" | "domicilio"; courierId?: string | null; agenciaId?: string | null; agencia?: string | null; registro?: string | null; fechaEntrega?: string | null;
+  fletePaga?: "negocio" | "cliente" | null; envioCobrado?: number;
 }
 export interface CourierCod { id: string; nombre: string; tipo: "shalom" | "olva" | "otro" }
 export interface AgenciaCod { id: string; nombre: string; direccion: string; departamento: string; provincia: string; distrito: string }
@@ -234,10 +237,10 @@ export const cambiarPreciosCod = async (id: string, cambio: CambioPrecio & { ite
   (await http.patch<FichaCod>(`${LEAD(id)}/precios`, cambio)).data;
 export const quitarItemCod = async (id: string, itemId: string) => (await http.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
 /** Repetir `capturaId` no duplica el pago. */
-export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura: File }) => {
+export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura?: File | null }) => {
   const cuerpo = new FormData();
   cuerpo.append("capturaId", pago.capturaId); cuerpo.append("monto", String(pago.monto)); cuerpo.append("metodo", pago.metodo);
-  cuerpo.append("operacion", pago.operacion); cuerpo.append("file", pago.captura);
+  cuerpo.append("operacion", pago.operacion); if (pago.captura) cuerpo.append("file", pago.captura);
   return (await http.post<FichaCod>(`${LEAD(id)}/pagos`, cuerpo)).data;
 };
 export const adjuntarCapturaCod = async (id: string, pagoId: string, captura: File) => {

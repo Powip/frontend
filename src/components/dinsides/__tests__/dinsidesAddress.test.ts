@@ -52,6 +52,11 @@ const row = (patch: Partial<BulkRow> = {}): BulkRow => ({
   telefono: "987654321",
   distrito: "Miraflores",
   linea: "Av. Larco 345, frente al parque",
+  saldo: 0,
+  envioEnVenta: 0,
+  pagaEnvio: "tienda",
+  envio: "",
+  motivo: "",
   metodoCobro: "no_cobrar",
   montoCobro: "",
   ventaLinea: "Av. Larco 345, frente al parque",
@@ -126,6 +131,20 @@ describe("emparejar el distrito de la venta con la lista de Dinsides", () => {
   ])("«%s» → «%s»", (wanted, expected) => {
     expect(matchDinsidesDistrict(districts, wanted)).toBe(expected);
   });
+
+  it.each(["Lurigancho", "Lurigancho Chosica", "LURIGANCHO - CHOSICA", "Chosica"])(
+    "«%s» es Lurigancho Chosica, y no San Juan de Lurigancho",
+    (wanted) => {
+      const conChosica = [
+        { name: "San Juan de Lurigancho", hasCoverage: true },
+        { name: "Lurigancho Chosica", hasCoverage: true },
+      ] as Parameters<typeof matchDinsidesDistrict>[0];
+      expect(matchDinsidesDistrict(conChosica, wanted)).toBe("Lurigancho Chosica");
+      expect(matchDinsidesDistrict(conChosica, "San Juan de Lurigancho")).toBe("San Juan de Lurigancho");
+      // Si el courier no llega a Chosica, no se manda a otro distrito.
+      expect(matchDinsidesDistrict(conChosica.slice(0, 1), wanted)).toBe("");
+    },
+  );
 
   it("no adivina cuando hay dos posibles", () => {
     expect(matchDinsidesDistrict(districts, "San Juan")).toBe("");

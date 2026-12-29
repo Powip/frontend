@@ -7,7 +7,7 @@ const BASE = `${GATEWAY.ventas}/finanzas`;
 export type EstadoPago = "POR_VALIDAR" | "APROBADO" | "RECHAZADO";
 export type MotivoRechazo = "NO_LLEGO" | "MONTO" | "REPETIDO" | "ILEGIBLE";
 export type RevisionPago = "REPETIDO" | "POR_REVISAR" | "COINCIDE";
-export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR";
+export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR" | "NO_COMPARADA";
 
 export interface CuentaTienda {
   id: string;
@@ -56,6 +56,8 @@ export interface PagoFinanzas {
   enLote: boolean;
   revision: RevisionPago;
   repetido: boolean;
+  /** Pago creado por POWIP Live: no se revierte ni se le corrige el monto desde aquí. */
+  esLive?: boolean;
   chequeos: { monto: Chequeo; fecha: Chequeo; destino: Chequeo; autenticidad: Chequeo; nroOperacion: Chequeo; captura: Chequeo };
   pedido: { total: number; pagadoValidado: number; saldoSiApruebas: number; estado: string | null };
   apruebaEnLote: boolean;
@@ -76,6 +78,34 @@ export interface PagoFinanzas {
     date: string;
   } | null;
   avisoClave?: boolean;
+  /** El repartidor lo registró al entregar (Yape o Plin directo a la tienda). */
+  delRepartidor?: boolean;
+}
+
+/** Depósito con el que un repartidor rinde el efectivo de su ruta (FEAT-43 T5). */
+export interface Rendicion {
+  id: string;
+  linkId: string;
+  driverName: string;
+  courierName: string;
+  guideNumber: string | null;
+  linkLabel: string;
+  amount: number;
+  expected: number;
+  method: string;
+  proofUrl: string;
+  createdAt: string;
+  orders: { orderNumber: string; amount: number }[];
+}
+
+export interface PorRendir {
+  linkId: string;
+  driverName: string;
+  courierName: string;
+  guideNumber: string | null;
+  linkLabel: string;
+  cash: number;
+  toRender: number;
 }
 
 export interface ResumenPagos {
@@ -144,6 +174,8 @@ export interface FiltrosLista {
   page?: number;
   desde?: string;
   hasta?: string;
+  /** 1: el efectivo de ruta por validar sale como rendición y no pedido por pedido. */
+  rendiciones?: 1;
 }
 
 /** Texto del 409 (PAYMENT_PROOF_DUPLICATE) o del error genérico para mostrar al usuario. */
@@ -164,19 +196,26 @@ export const validarPagosService = {
   yo: async () => (await axiosAuth.get<Yo>(`${BASE}/yo`)).data,
   lista: async (f: FiltrosLista) =>
     (await axiosAuth.get<{ items: PagoFinanzas[]; total: number; page: number; pageSize: number }>(`${BASE}/pagos`, { params: f })).data,
-  resumen: async () => (await axiosAuth.get<ResumenPagos>(`${BASE}/pagos/resumen`)).data,
+  resumen: async (rendiciones?: 1) =>
+    (await axiosAuth.get<ResumenPagos>(`${BASE}/pagos/resumen`, { params: { rendiciones } })).data,
+  rendiciones: async () =>
+    (await axiosAuth.get<{ items: Rendicion[]; porRendir: PorRendir[] }>(`${BASE}/rendiciones`)).data,
+  aprobarRendicion: async (id: string, correccion?: { monto: number; nota: string }) =>
+    (await axiosAuth.post(`${BASE}/rendiciones/${id}/aprobar`, correccion ?? {})).data,
+  rechazarRendicion: async (id: string, motivo: string) =>
+    (await axiosAuth.post(`${BASE}/rendiciones/${id}/rechazar`, { motivo })).data,
   detalle: async (id: string) => (await axiosAuth.get<PagoFinanzas>(`${BASE}/pagos/${id}`)).data,
   aprobar: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/aprobar`)).data,
   rechazar: async (id: string, motivo: MotivoRechazo, nota?: string) =>
     (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/rechazar`, { motivo, nota })).data,
-  corregirMonto: async (id: string, monto: number, nota?: string) =>
-    (await axiosAuth.patch<PagoFinanzas>(`${BASE}/pagos/${id}/monto`, { monto, nota })).data,
+  corregirMonto: async (id: string, monto: number, motivo: string) =>
+    (await axiosAuth.patch<PagoFinanzas>(`${BASE}/pagos/${id}/monto`, { monto, nota: motivo })).data,
   revertir: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/revertir`)).data,
   aprobarLote: async (ids: string[]) =>
     (await axiosAuth.post<{ aprobados: { id: string; monto: number }[]; fallidos: { id: string; motivo: string }[] }>(`${BASE}/pagos/aprobar-lote`, { ids })).data,
   buscarPedidos: async (q: string) => (await axiosAuth.get<PedidoBusqueda[]>(`${BASE}/pedidos/buscar`, { params: { q } })).data,
   checkOp: async (metodo: string, nro: string) =>
-    (await axiosAuth.get<{ available: boolean; message: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
+    (await axiosAuth.get<{ available: boolean; message: string | null; warning?: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
   registrar: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos`, form)).data,
   registrarVoucher: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/vouchers`, form)).data,
   cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
@@ -187,6 +226,36 @@ export const validarPagosService = {
   guardarPrecuadre: async (b: { fecha: string; cuentaId: string; montoBanco: number | null }) =>
     (await axiosAuth.put(`${BASE}/precuadre`, b)).data,
   avisos: async () => (await axiosAuth.get<Avisos>(`${BASE}/avisos`)).data,
-  exportar: async (f: Partial<FiltrosLista>) =>
-    (await axiosAuth.get<Blob>(`${BASE}/pagos/export`, { params: f, responseType: "blob" })).data,
+  /** Excel con TODOS los pagos de la pestaña según búsqueda y fechas. `null` = no hay ningún pago con esos filtros (204). */
+  exportar: async (f: Pick<FiltrosLista, "estado" | "q" | "desde" | "hasta">): Promise<Blob | null> => {
+    const r = await axiosAuth.get<Blob>(`${BASE}/pagos/export.xlsx`, { params: f, responseType: "blob" });
+    return r.status === 204 ? null : r.data;
+  },
 };
+
+function leerBlob(b: Blob): Promise<string> {
+  if (typeof b.text === "function") return b.text();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result ?? ""));
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
+}
+
+/** Como `mensajeError`, pero para descargas: con `responseType: "blob"` el cuerpo del error llega como Blob y hay que leerlo. */
+export async function mensajeErrorArchivo(e: unknown, fallback: string): Promise<string> {
+  const data = (e as { response?: { data?: unknown } })?.response?.data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const texto = await leerBlob(data);
+      const m = (JSON.parse(texto) as { message?: unknown })?.message;
+      if (typeof m === "string") return m;
+      if (Array.isArray(m)) return m.join(" ");
+    } catch {
+      /* cuerpo que no es JSON: se usa el texto por defecto */
+    }
+    return fallback;
+  }
+  return mensajeError(e, fallback);
+}

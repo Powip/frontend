@@ -19,7 +19,7 @@ import LostReasonDialog from "./LostReasonDialog";
 import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
 import PauPauseButton from "./PauPauseButton";
-import { initials } from "./conversationWait";
+import { ContactAvatar } from "./ContactAvatar";
 import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
 
 /** Etiqueta corta de la tienda del chat (KUNCA, LIVII…). */
@@ -204,12 +204,7 @@ export default function ChatHeader({
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Volver a la lista">
           <ArrowLeft />
         </Button>
-        <span
-          aria-hidden
-          className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
-        >
-          {initials(name)}
-        </span>
+        <ContactAvatar photoUrl={conversation.contactPhotoUrl} label={name} className="h-8 w-8 text-xs" />
         <div className="min-w-0 flex-1">
           <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
             <span className="min-w-0 truncate" title={name}>

@@ -59,3 +59,29 @@ function safeHost(origin: string) {
     return "";
   }
 }
+
+/**
+ * Punto 21: el link de siempre `/catalogo/{tienda}` sigue abriendo, pero pasa al formato único `/live/{tienda}`.
+ * - Con código (`?a=`): `/live/{tienda}?a=CÓDIGO`, igual que antes (la creadora en vivo vende como Live, C5).
+ * - Sin código: se agrega `canal=link` para que el cliente siga en POWIP Link, con su precio normal y sin promos de
+ *   Live: abrir el link viejo nunca cambia lo que paga. Ese marcador no sale en ninguna pantalla de la tienda.
+ * Con `{tienda}.powip.lat` el destino es `/live` (el middleware pone la tienda).
+ */
+export const LINK_CHANNEL_PARAM = "canal";
+export function catalogRedirectTarget({
+  slug,
+  query,
+  onStoreSubdomain = false,
+}: {
+  slug: string;
+  query: Record<string, string | string[] | undefined>;
+  onStoreSubdomain?: boolean;
+}): string {
+  const next = new URLSearchParams();
+  for (const [key, value] of Object.entries(query))
+    for (const item of Array.isArray(value) ? value : value ? [value] : []) next.append(key, item);
+  const hasCode = typeof query.a === "string" && query.a !== "";
+  if (!hasCode) next.set(LINK_CHANNEL_PARAM, "link");
+  const path = onStoreSubdomain ? "/live" : `/live/${encodeURIComponent(slug)}`;
+  return `${path}?${next.toString()}`;
+}

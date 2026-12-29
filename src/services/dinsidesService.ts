@@ -125,6 +125,11 @@ export interface DinsidesShipmentInput {
   contenido: string;
   metodoCobro: DinsidesPaymentMethod;
   montoCobro: number;
+  /** Quién paga el envío de la venta y cuánto (ya sumado en `montoCobro`). */
+  pagaEnvio?: "comprador" | "tienda";
+  cobroEnvio?: number;
+  /** Por qué se cobra algo distinto de lo que falta pagar. Solo queda en Powip. */
+  motivoCobro?: string;
   fechaEnvio: string;
   observaciones?: string;
   recojoDireccion?: string;
@@ -348,6 +353,24 @@ export interface DinsidesUiError {
   existingTrackingCode: string | null;
 }
 
+/** Nombres internos que Dinsides a veces pone dentro del mensaje → palabras simples. */
+const FIELD_WORDS: [RegExp, string][] = [
+  [/\brecojo\.(direccion|turno)\b/gi, "la dirección o el turno de recojo"],
+  [/\bdireccion\.linea\b/gi, "la dirección"],
+  [/\bdireccion\.distrito\b/gi, "el distrito"],
+  [/\bdestinatario\.nombre\b/gi, "el nombre"],
+  [/\bdestinatario\.telefono\b/gi, "el celular"],
+  [/\bdestinatario\.documento\b/gi, "el documento"],
+  [/\bcobro\.(monto|metodo)\b/gi, "el cobro"],
+  [/\bfecha_envio\b/gi, "la fecha de envío"],
+  [/\breferencia_externa\b/gi, "el número de pedido"],
+  [/\bagencia\.shalom\.clave_recojo\b/gi, "la clave de recojo"],
+  [/\bagencia\.(shalom\.)?agencia_destino\b/gi, "la agencia de destino"],
+];
+
+export const plainDinsidesMessage = (message: string): string =>
+  FIELD_WORDS.reduce((text, [pattern, words]) => text.replace(pattern, words), message);
+
 /** Convierte cualquier fallo en un mensaje simple. Los códigos `reconnect_required` piden volver a conectar. */
 export function toDinsidesUiError(error: unknown, fallback: string): DinsidesUiError {
   const empty: DinsidesUiError = {
@@ -374,14 +397,15 @@ export function toDinsidesUiError(error: unknown, fallback: string): DinsidesUiE
   for (const field of list(body.fields)) {
     const name = text(field.campo);
     const fieldMessage = text(field.mensaje);
-    if (name && fieldMessage) fields[name] = [...(fields[name] ?? []), fieldMessage];
+    if (name && fieldMessage)
+      fields[name] = [...(fields[name] ?? []), plainDinsidesMessage(fieldMessage)];
   }
   const retry = Number(
     body.retryAfterSeconds ?? (error.response.headers as Json | undefined)?.["retry-after"],
   );
   return {
     code: text(body.code),
-    message,
+    message: plainDinsidesMessage(message),
     fields,
     retryAfterSeconds: Number.isFinite(retry) && retry > 0 ? retry : null,
     existingTrackingCode: text(body.existingTrackingCode),

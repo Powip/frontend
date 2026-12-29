@@ -20,7 +20,6 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -123,6 +122,10 @@ import {
   shippingNeedsAmount,
   type ShippingAmountNeed,
 } from "@/features/shipping/rules/saleShipping";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { agenciaDe } from "@/components/guides-v23/PagadorControls";
+import { EnvioOpciones } from "@/components/guides-v23/EnvioOpciones";
+import { errorEnvio, fletePagaDe, modoDeRegla, modoGuardado, type EnvioModo } from "@/components/guides-v23/envioVenta";
 import type { DeliveryMode, ShippingQuoteInput } from "@/features/shipping/types";
 import SaleShippingBox from "@/features/shipping/rules/SaleShippingBox";
 import type { Client, ClientType, DocumentType } from "@/interfaces/ICliente";
@@ -139,6 +142,7 @@ import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
 import ubigeos from "@/utils/json/ubigeos.json";
+import { districtLocalities } from "@/features/shipping/ubigeo";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
@@ -182,6 +186,8 @@ import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
 import { nroOperacionValido } from "@/lib/validarPagos";
+import ProofDropzone from "@/components/modals/ProofDropzone";
+import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -204,6 +210,19 @@ const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
 /** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
 // Métodos que exigen Nº de operación y captura (todo menos efectivo, contraentrega y POS).
 const PAYMENT_METHODS_WITH_PROOF = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION"];
+
+/** Misma regla de siempre para la captura: JPG, PNG, WEBP o PDF, hasta 5 MB. Avisa con un toast si no sirve. */
+function validateSaleProofFile(file: File): boolean {
+  if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+    toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
+    return false;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.error("El archivo es muy grande. Máximo 5MB.");
+    return false;
+  }
+  return true;
+}
 
 function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
   const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
@@ -477,10 +496,14 @@ function RegistrarVentaContent() {
   const districtOptions = useMemo(() => {
     const dept = (ubigeos[0] as any).departments.find((d: any) => d.name === clientForm.department);
     const prov = dept?.provinces.find((p: any) => p.name === clientForm.province);
-    return (prov?.districts || []).map((dist: any) => ({
-      value: dist,
-      label: dist,
-    }));
+    // «Chosica» se elige aparte (el courier la nombra así); zonas, tarifas y la guía la cuentan como Lurigancho.
+    const localities = prov ? districtLocalities(clientForm.department, clientForm.province) : [];
+    return [...(prov?.districts || []), ...localities]
+      .sort((a: string, b: string) => a.localeCompare(b, "es"))
+      .map((dist: string) => ({
+        value: dist,
+        label: localities.includes(dist) ? `${dist} (Lurigancho)` : dist,
+      }));
   }, [clientForm.department, clientForm.province]);
 
   /* ---------------- Pago ---------------- */
@@ -491,6 +514,9 @@ function RegistrarVentaContent() {
   // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
   const [shippingManual, setShippingManual] = useState(false);
   const [shippingRecalc, setShippingRecalc] = useState(false);
+  // FEAT-43 T2 (§10): quién paga el envío, elegido a mano; null = lo que dice la regla (o lo guardado).
+  const guiasV23 = useGuiasV23();
+  const [envioElegido, setEnvioElegido] = useState<EnvioModo | null>(null);
   // El monto del campo lo puso la regla: si la cotización falla o deja de aplicar, se saca (no se guarda uno viejo).
   const [shippingFromRule, setShippingFromRule] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
@@ -513,8 +539,7 @@ function RegistrarVentaContent() {
   // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
   const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
-  const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
-  const paymentProofInputRef = useRef<HTMLInputElement>(null);
+  const proofPolicy = usePaymentProofPolicy();
   const [paymentOperationNo, setPaymentOperationNo] = useState("");
   const [selectedProofPaymentId, setSelectedProofPaymentId] = useState("");
   const [pendingProofUpload, setPendingProofUpload] = useState<SavedOrderProof | null>(null);
@@ -861,6 +886,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
 
     // --- Productos ---
@@ -1340,6 +1366,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay("");
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
@@ -1347,11 +1374,9 @@ function RegistrarVentaContent() {
     setPendingPaymentsCount(0);
     setPrefilledPayment(null);
     setPaymentProofFile(null);
-    setPaymentProofPreview(null);
     setPaymentOperationNo("");
     setSelectedProofPaymentId("");
     setPendingProofUpload(null);
-    if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
     setBillingSunatProfileId(null);
 
@@ -1771,6 +1796,7 @@ function RegistrarVentaContent() {
         courier: orderDetails.enviaPor ?? null,
         ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
         ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+        ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
         // Cada pedido que se envía nace con su propia dirección: la confirmada aquí (y la agencia, si la hay).
         ...(shipsOrder
           ? {
@@ -1961,6 +1987,7 @@ function RegistrarVentaContent() {
             ...((orderDetails.enviaPor ?? null) !== (orderData.courier ?? null) ? { courierId: selectedCourierId } : {}),
             // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
             ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+            ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
             // FEAT-39 T6 (6.2): pasó a «Retira en la tienda»: sin envío y sin regla.
             ...(orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA
               ? { shippingRule: null }
@@ -2418,6 +2445,7 @@ function RegistrarVentaContent() {
       setShippingTotalDisplay("");
       setShippingManual(false);
       setShippingFromRule(false);
+      setEnvioElegido(null);
       return;
     }
     // Edición: al volver de «Retira en la tienda» vuelve el envío guardado (y su regla, que no se manda), salvo que el
@@ -2450,6 +2478,13 @@ function RegistrarVentaContent() {
     if (type !== DeliveryType.PUNTO_EXTERNO) clearAgency();
     setOrderDetails((prev) => ({ ...prev, deliveryType: type }));
   };
+
+  // «A domicilio» con una agencia de Shalom escrita como dirección: se ofrece pasar a «Recojo en agencia».
+  const chosenAddress = ((secondChosen && secondAddress?.address) || clientForm.address).trim();
+  const agencyAsAddress =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO &&
+    deliveryChoices.includes(DeliveryType.PUNTO_EXTERNO) &&
+    /\bshalom\b/i.test(chosenAddress);
 
   // Venta nueva: si la tienda o el canal no habilitan el courier elegido, se saca (con la agencia) y se avisa; si el
   // courier ya no da el tipo de entrega elegido (llegó su ficha), pasa al suyo.
@@ -2533,7 +2568,8 @@ function RegistrarVentaContent() {
     quoteEnabled,
     quote: freshQuote,
     quoteError: shippingQuote.error,
-    manualText: shippingManual ? shippingTotalDisplay : null,
+    // FEAT-43 T2: con la opción elegida a mano, el monto lo pide «¿Quién paga el envío?».
+    manualText: envioElegido ? "0" : shippingManual ? shippingTotalDisplay : null,
   });
   // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
   const shippingRuleToSave: string | null | undefined = !shipsToCustomer
@@ -2555,11 +2591,56 @@ function RegistrarVentaContent() {
   // (en una venta nueva, nada).
   const backToCalculatedShipping = () => {
     setShippingManual(false);
+    setEnvioElegido(null);
     if (quoteEnabled) return;
     const base = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
     setShippingTotal(base);
     setShippingTotalDisplay(base === 0 ? "" : String(base));
   };
+  // FEAT-43 T2: quién paga = lo elegido a mano; si no, el monto escrito, la regla del canal o lo guardado en la venta.
+  const envioPropio = guiasV23 && shipsToCustomer;
+  const envioEnAgencia = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const envioGuardado = orderId ? modoGuardado(orderData?.fletePaga, Number(orderData?.shippingTotal) || 0) : null;
+  const envioRegla = quoteEnabled ? modoDeRegla(freshQuote) : envioGuardado;
+  const envioModo: EnvioModo | null =
+    envioElegido ??
+    (shippingManual && shippingTotalDisplay.trim() !== "" && !(envioRegla === "cliente" && !envioEnAgencia)
+      ? shippingTotal > 0 ? "cobrar" : "gratis"
+      : envioRegla);
+  const courierAceptaCliente = courierOptions.find((courier) => courier.name === orderDetails.enviaPor)?.aceptaClientePaga !== false;
+  const envioSinMonto = !envioPropio
+    ? null
+    : envioModo === "gratis"
+      ? "Lo asume el negocio."
+      : envioModo === "cliente" && envioEnAgencia
+        ? `El cliente se lo paga a ${agenciaDe(orderDetails.enviaPor ?? null, envioEnAgencia)} al recoger.`
+        : null;
+  // Una venta guardada antes de esta opción no obliga a definirla para poder editarla.
+  const envioError =
+    envioPropio && !shippingPending && (!orderId || envioElegido || shippingRecalc)
+      ? errorEnvio({ modo: envioModo, monto: shippingTotal, enAgencia: envioEnAgencia, aceptaCliente: courierAceptaCliente, courier: orderDetails.enviaPor ?? null })
+      : null;
+  const fletePagaToSave = envioPropio && envioModo && (!orderId || envioElegido || shippingManual || shippingRecalc) ? fletePagaDe(envioModo) : undefined;
+  const elegirEnvio = (modo: EnvioModo) => {
+    // Volver a lo que dice la regla no es un cambio a mano.
+    if (modo === envioRegla) {
+      if (envioElegido || shippingManual) backToCalculatedShipping();
+      return;
+    }
+    setEnvioElegido(modo);
+    setShippingManual(true);
+    const tarifa = modo === "cliente" && !envioEnAgencia ? (freshQuote?.estimate?.cost ?? 0) : 0;
+    const monto = modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? 0 : shippingTotal > 0 ? shippingTotal : tarifa;
+    setShippingTotal(monto);
+    setShippingTotalDisplay(monto > 0 ? String(monto) : modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? "0" : "");
+  };
+  // Pasó a recoger en agencia con «Cliente paga»: lo cobra el courier, la venta queda en 0 para no cobrarlo dos veces.
+  const envioDebeSerCero = envioSinMonto !== null && shippingTotal > 0 && !shippingPending;
+  useEffect(() => {
+    if (!envioDebeSerCero) return;
+    setShippingTotal(0);
+    setShippingTotalDisplay("0");
+  }, [envioDebeSerCero]);
   const shippingIdleHint = !quotableCurrency
     ? "La regla de envío se aplica a ventas en soles: escribe el monto."
     : !hasQuoteDestination
@@ -2644,9 +2725,12 @@ function RegistrarVentaContent() {
         (!prefilledPayment ||
           Math.round(advancePayment * 100) !== Math.round(prefilledPayment.amount * 100) ||
           paymentMethod !== prefilledPayment.method)));
+  // El Nº de operación se pide siempre; la captura, salvo que el administrador exente el perfil.
+  // Aquí solo se avisa en pantalla: el pedido se guarda primero y la captura se sube después.
+  const paymentProofRequired = paymentNeedsProof && !proofPolicy.exempt;
   const paymentProofOk =
     !paymentNeedsProof ||
-    (nroOperacionValido(paymentOperationNo) && (!!paymentProofFile || (!!pendingProofUpload)));
+    (nroOperacionValido(paymentOperationNo) && (!paymentProofRequired || !!paymentProofFile || (!!pendingProofUpload)));
   const operationCheck = useOperationCheck(paymentNeedsProof ? paymentMethod : "", paymentOperationNo);
 
   const canSubmit =
@@ -2676,6 +2760,7 @@ function RegistrarVentaContent() {
     !packsEngine.pvsOpen &&
     !shippingPending &&
     !shippingNeed &&
+    !envioError &&
     !saleCouriersStale;
 
   const checklist = [
@@ -2706,6 +2791,7 @@ function RegistrarVentaContent() {
     ...(saleCouriersStale ? [{ ok: false, msg: "Cargando los couriers del canal…" }] : []),
     ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
     ...(shippingNeed ? [{ ok: false, msg: SHIPPING_NEED_MESSAGE[shippingNeed] }] : []),
+    ...(envioError && !shippingNeed ? [{ ok: false, msg: envioError }] : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
   ];
   const checklistDone = checklist.filter((c) => c.ok).length;
@@ -3775,7 +3861,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   {orderData?.id && <OrderPaymentMethodPanel orderId={orderData.id} />}
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Método de pago */}
                   <div className="space-y-1">
                     <Label>
@@ -3808,7 +3894,7 @@ function RegistrarVentaContent() {
 
                   </div>
 
-                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
+                  <div className="space-y-4" inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
                   <div className="space-y-1">
                     <Label>Adelanto de Pago</Label>
@@ -3856,6 +3942,9 @@ function RegistrarVentaContent() {
                       {operationCheck.state === "duplicate" && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-duplicate">{operationCheck.message}</p>
                       )}
+                      {operationCheck.state === "warning" && (
+                        <p className="text-xs text-amber-700" data-testid="sale-operation-warning">{operationCheck.message}</p>
+                      )}
                       {paymentNeedsProof && !nroOperacionValido(paymentOperationNo) && (
                         <p className="text-xs text-destructive" data-testid="sale-operation-missing">
                           Falta el Nº de operación. Es obligatorio si no es efectivo.
@@ -3867,7 +3956,7 @@ function RegistrarVentaContent() {
                   {/* Comprobante de pago */}
                   <div className="space-y-1">
                     <Label htmlFor="sale-payment-proof">
-                      Comprobante de pago{paymentNeedsProof ? <span className="text-destructive"> *</span> : " (opcional)"}
+                      Comprobante de pago{paymentProofRequired ? <span className="text-destructive"> *</span> : " (opcional)"}
                     </Label>
                     {(orderData?.payments ?? [])
                       .filter((payment) => payment.paymentProofUrl)
@@ -3907,90 +3996,19 @@ function RegistrarVentaContent() {
                         </Select>
                       </div>
                     )}
-                    <div
-                      className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
-                  ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
-                      onClick={() => paymentProofInputRef.current?.click()}
-                    >
-                      <input
-                        id="sale-payment-proof"
-                        ref={paymentProofInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-
-                          const allowedTypes = [
-                            "image/jpeg",
-                            "image/png",
-                            "image/webp",
-                            "application/pdf",
-                          ];
-                          if (!allowedTypes.includes(file.type)) {
-                            toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
-                            return;
-                          }
-
-                          if (file.size > 5 * 1024 * 1024) {
-                            toast.error("El archivo es muy grande. Máximo 5MB.");
-                            return;
-                          }
-
-                          setPaymentProofFile(file);
-
-                          if (file.type.startsWith("image/")) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              setPaymentProofPreview(reader.result as string);
-                            };
-                            reader.readAsDataURL(file);
-                          } else {
-                            setPaymentProofPreview(null);
-                          }
-                        }}
-                        className="hidden"
-                      />
-
-                      {!paymentProofFile ? (
-                        <div className="space-y-1">
-                          <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
-                          <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {paymentProofPreview ? (
-                            <Image
-                              src={paymentProofPreview}
-                              alt="Preview"
-                              width={200}
-                              height={100}
-                              className="max-h-24 mx-auto rounded-md object-contain"
-                            />
-                          ) : (
-                            <p className="text-sm text-primary font-medium">PDF seleccionado</p>
-                          )}
-                          <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="mt-2"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPaymentProofFile(null);
-                              setPaymentProofPreview(null);
-                              if (paymentProofInputRef.current) {
-                                paymentProofInputRef.current.value = "";
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 mr-1" />
-                            Quitar
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                        {paymentNeedsProof && !paymentProofFile && !pendingProofUpload && (
+                    <ProofDropzone
+                      variant="full"
+                      testId="sale-proof-zone"
+                      inputId="sale-payment-proof"
+                      inputLabel="Comprobante de pago"
+                      file={paymentProofFile}
+                      onFile={setPaymentProofFile}
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      validate={validateSaleProofFile}
+                      disabled={isSubmitting}
+                      globalPaste
+                    />
+                        {paymentProofRequired && !paymentProofFile && !pendingProofUpload && (
                           <p className="text-xs text-destructive" data-testid="sale-proof-missing">
                             Falta la captura del pago. Es obligatoria si no es efectivo.
                           </p>
@@ -4236,6 +4254,24 @@ function RegistrarVentaContent() {
                           Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[orderDetails.deliveryType]}</span>
                         </p>
                       ) : null}
+                      {agencyAsAddress && (
+                        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                          <span>La dirección parece una agencia de Shalom. Si el cliente la recoge ahí, elige la agencia de la lista.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                              handleDeliveryTypeChoice(DeliveryType.PUNTO_EXTERNO);
+                              if (chosenIsOther) setOrderDeliveryAgency(chosenAddress.slice(0, 150));
+                            }}
+                          >
+                            Pasar a «Recojo en agencia»
+                          </Button>
+                        </div>
+                      )}
                       {legacyAgencyNote && orderDetails.deliveryType === DeliveryType.DOMICILIO && (
                         <p className="text-xs text-muted-foreground">Pedido anterior a la entrega por agencia: se mantiene a domicilio.</p>
                       )}
@@ -4258,6 +4294,33 @@ function RegistrarVentaContent() {
                             setShalomAgencyApiName("");
                           }}
                         />
+                        {/* «Otros» con Shalom escrito a mano: se ofrece la lista para que la guía salga con su agencia. */}
+                        {/shalom/i.test(orderDeliveryAgency) && !shalomCatalogDown && (
+                          <div className="space-y-1 pt-2">
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              ¿Va por Shalom? Elige la agencia de la lista: así la guía ya sale con ella. Si Shalom no aparece en
+                              «Método de envío», habilítalo en Envíos por canal para esta tienda.
+                            </p>
+                            <ShalomAgencyField
+                              label="Agencia de Shalom (destino)"
+                              selectedAgency={shalomAgencyApiName}
+                              onSelect={handleShalomAgencySelect}
+                              onClear={() => {
+                                setShalomAgencyApiName("");
+                                setShalomAgencyId("");
+                                setOrderDeliveryAgency("SHALOM");
+                              }}
+                              onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                              location={{
+                                department: destination.department,
+                                province: destination.province,
+                                district: destination.district,
+                              }}
+                              disabled={isSubmitting}
+                              required={false}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (
@@ -4342,9 +4405,31 @@ function RegistrarVentaContent() {
                           idleHint={shippingIdleHint}
                           onAmountChange={handleShippingText}
                           onBackToQuote={backToCalculatedShipping}
+                          sinMonto={envioSinMonto}
+                          pagador={
+                            envioPropio ? (
+                              <div className="space-y-2">
+                                <p className="text-sm font-semibold">¿Quién paga el envío?</p>
+                                <EnvioOpciones value={envioModo} disabled={isSubmitting} aceptaCliente={courierAceptaCliente} onChange={elegirEnvio} />
+                                <p className={`text-xs ${envioModo ? "text-muted-foreground" : "text-destructive"}`}>
+                                  {!envioModo
+                                    ? "No hay una regla que lo defina. Elige quién paga el envío."
+                                    : envioElegido && envioRegla
+                                      ? "Elegido a mano. "
+                                      : null}
+                                  {envioElegido && envioRegla && (
+                                    <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={backToCalculatedShipping}>
+                                      {orderId && !shippingRecalc ? "Volver a lo guardado" : "Volver a la regla"}
+                                    </button>
+                                  )}
+                                </p>
+                              </div>
+                            ) : undefined
+                          }
                           onRecalculate={() => {
                             setShippingManual(false);
                             setShippingRecalc(true);
+                            setEnvioElegido(null);
                           }}
                         />
                       </div>
@@ -4467,7 +4552,9 @@ function RegistrarVentaContent() {
                   )}
                   <div className="flex justify-between py-0.5 text-muted-foreground">
                     <span>Envío cobrado al cliente</span>
-                    <span className="text-foreground">{moneyPrefix} {shippingTotal.toFixed(2)}</span>
+                    <span className="text-foreground">
+                      {envioPropio && envioModo === "cliente" && envioEnAgencia ? "Lo paga al recibir" : `${moneyPrefix} ${shippingTotal.toFixed(2)}`}
+                    </span>
                   </div>
                   {montoYaAprobado > 0 && (
                     <div className="flex justify-between py-0.5 text-emerald-600 dark:text-emerald-400">
@@ -4497,6 +4584,13 @@ function RegistrarVentaContent() {
                       {moneyPrefix} {pendingPayment.toFixed(2)}
                     </span>
                   </div>
+                  {envioPropio && envioModo === "cliente" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {envioEnAgencia
+                        ? `El cliente verá: «El envío se lo pagas a ${agenciaDe(orderDetails.enviaPor ?? null, true)} al recoger».`
+                        : `El cliente verá: «El envío, ${moneyPrefix} ${shippingTotal.toFixed(2)}, se lo pagas a quien te entrega».`}
+                    </p>
+                  )}
 
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-3">
                     <div

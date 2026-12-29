@@ -52,7 +52,7 @@ const order = (id: string, customer: Record<string, unknown> = {}) =>
     grandTotal: 0,
   }) as unknown as OrderDetail;
 
-const renderBulk = (orders: OrderDetail[]) =>
+const renderBulk = (orders: OrderDetail[]) => {
   render(
     <DinsidesBulkRegister
       orders={orders}
@@ -64,6 +64,8 @@ const renderBulk = (orders: OrderDetail[]) =>
       onChanged={jest.fn()}
     />,
   );
+  fireEvent.click(screen.getByTestId("dins-bulk-payer-tienda"));
+};
 
 const stateOf = (orderId: string) =>
   screen.getByTestId(`dins-bulk-row-${orderId}`).getAttribute("data-state");

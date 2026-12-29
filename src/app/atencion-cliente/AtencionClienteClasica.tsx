@@ -64,6 +64,7 @@ import {
   TableHeader, TableRow,
 } from "@/components/ui/table";
 import { SourceBadge } from "@/components/shared/SourceBadge";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 /* -------------------------------------------------------
    Helpers legacy (tabs que coexisten con CC v2)
@@ -88,7 +89,7 @@ function mapOrderToLegacySale(order: OrderHeader) {
     district: order.customer?.district ?? "—",
     address: order.customer?.address ?? "—",
     advancePayment: totalPaid,
-    pendingPayment: Math.max(grandTotal - totalPaid, 0),
+    pendingPayment: guideOrderBalance(order).pending,
     callStatus: order.callStatus,
     callbackAt: order.callbackAt
       ? new Date(order.callbackAt).toLocaleString("es-PE")

@@ -30,6 +30,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { reportCurrencyLabel } from "./ReportCurrencySelector";
 import { getDashboardOrders } from "@/services/dashboardService";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DashboardCard } from "./DashboardCard";
@@ -287,7 +288,7 @@ export const Analysis: React.FC<AnalysisProps> = ({ fromDate, toDate }) => {
 
       const orders = allOrders.filter((o: any) => {
         // Filter by state (ENTREGADO for billing)
-        if (o.status !== "ENTREGADO") return false;
+        if (o.status !== "ENTREGADO" || !esVentaPropia(o)) return false;
 
         // Filter by date range
         const orderDate = new Date(o.created_at);
