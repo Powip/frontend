@@ -206,6 +206,67 @@ async function conShalom() {
   return user;
 }
 
+describe("Registrar venta — saldo a favor del cliente (FEAT-44 T5)", () => {
+  const conSaldo = (disponible: number) => {
+    const base = http.get.getMockImplementation()!;
+    http.get.mockImplementation((url: string, config?: unknown) => url.endsWith("/order-header/saldo-favor")
+      ? Promise.resolve({ data: { disponible, saldos: [] } }) : base(url, config));
+  };
+
+  it("se ve al encontrar al cliente, se aplica con un clic y viaja en la venta", async () => {
+    conSaldo(30);
+    const user = await conShalom();
+    await user.click(opcion(/Cliente paga al recibir/));
+    expect(await screen.findByText(/Saldo a favor: S\/ 30\.00/)).toBeInTheDocument();
+    expect(http.get).toHaveBeenCalledWith(expect.stringContaining("/saldo-favor"), expect.objectContaining({ params: { clienteId: "client-1", telefono: "999888777" } }));
+    await user.click(screen.getByRole("checkbox", { name: /Usar su saldo a favor/ }));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalled());
+    expect(postedOrder()).toMatchObject({ saldoFavor: 30 });
+    expect(postedOrder()).not.toHaveProperty("payments");
+  }, 20000);
+
+  it("si tiene más saldo que el total usa solo lo que falta pagar; sin marcarlo no se manda", async () => {
+    conSaldo(500);
+    const user = await conShalom();
+    await user.click(opcion(/Cliente paga al recibir/));
+    const casilla = await screen.findByRole("checkbox", { name: /Usar su saldo a favor/ });
+    await user.click(casilla);
+    expect(screen.getByText(/Se usan S\/ 100\.00\. Le quedan S\/ 400\.00\./)).toBeInTheDocument();
+    await user.click(casilla);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalled());
+    expect(postedOrder()).not.toHaveProperty("saldoFavor");
+  }, 20000);
+
+  it("si se pierde la respuesta, la venta queda pendiente de confirmar y no se puede repetir", async () => {
+    conSaldo(30);
+    const user = await conShalom();
+    await user.click(opcion(/Cliente paga al recibir/));
+    await user.click(await screen.findByRole("checkbox", { name: /Usar su saldo a favor/ }));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    const post = http.post.getMockImplementation();
+    http.post.mockImplementation(() => Promise.reject(new Error("Network Error")));
+    await user.click(submitButton());
+    expect(await screen.findByText("Venta pendiente de confirmar")).toBeInTheDocument();
+    expect(postedOrder().operationId).toEqual(expect.any(String));
+    http.post.mockImplementation(post!);
+    localStorage.clear();
+    sessionStorage.clear();
+  }, 20000);
+
+  it("al editar una venta no se ofrece", async () => {
+    conSaldo(30);
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Courier Viejo"));
+    expect(screen.queryByRole("checkbox", { name: /Usar su saldo a favor/ })).not.toBeInTheDocument();
+    expect(http.get.mock.calls.some(([u]) => String(u).endsWith("/saldo-favor"))).toBe(false);
+  }, 20000);
+});
+
 describe("Registrar venta — «¿Quién paga el envío?» (FEAT-43 T2)", () => {
   it("sin regla hay que elegir; «Cliente paga» en agencia deja el envío en 0 y dice qué verá el cliente", async () => {
     const user = await conShalom();

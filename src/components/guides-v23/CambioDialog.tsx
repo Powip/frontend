@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { soles } from "@/components/liquidaciones-courier/liquidationFormat";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { anularCambio, calcularCambio, type Cambio, type CambiosPedido, crearCam
 import { CambioDetalle } from "./CambioDetalle";
 import {
   armarCambio, type CambioForm, conEnvio, faltaCambio, faltaDatos, formDeFaltan, type LineaForm, lineasListas, lineaVacia, loReporto, mensajeCliente, mezclaShalom, MOTIVOS,
-  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, puedeDevolverDinero, QUE_PASO, recortar, SOLUCIONES,
+  movimientos, nombreNuevo, nuevoCuestaMas, PARTES, type PasoCambio, pideNuevo, puedeCompensar, puedeDevolverDinero, QUE_PASO, quedaAFavor, recortar, SOLUCIONES, textoCompensa,
 } from "./cambios";
 import { DATOS_VACIOS, DatosDevolucionForm } from "./DatosDevolucionForm";
 import { MensajeCliente } from "./MensajeCliente";
@@ -93,7 +93,9 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
   const datos: DatosDevolucion = escrito.devolucion ?? guardados.data ?? DATOS_VACIOS;
   const datosNuevos = JSON.stringify(recortar(datos)) !== JSON.stringify(guardados.data ? recortar(guardados.data) : null);
   const [recordar, setRecordar] = useState(true);
-  const f: CambioForm = { ...escrito, ...(conDevolucion ? {} : { aFavor: "saldo" as const }), devolucion: porShalom ? datos : undefined };
+  const conCompensa = puedeCompensar(escrito, items);
+  const aFavor = escrito.aFavor === "compensar" && conCompensa ? "compensar" as const : !conDevolucion ? "saldo" as const : escrito.aFavor === "compensar" ? "" as const : escrito.aFavor;
+  const f: CambioForm = { ...escrito, aFavor, devolucion: porShalom ? datos : undefined };
   const costo = leerCosto(f.costo);
   const listas = lineasListas(f, items);
   const envio = conEnvio(f, items);
@@ -110,7 +112,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
     if (tarifa && !costoTocado.current) setF((v) => (v.costo ? v : { ...v, costo: String(tarifa) }));
   }, [tarifa]);
   // Solo lo que mueve el dinero: cambiar el motivo o la nota no vuelve a calcular.
-  const paraCalcular = JSON.stringify(armarCambio({ ...f, motivo: "", nota: "", medio: "", aFavor: "", devolucion: undefined }, items, costo, { aFavor: 0, cobrar: 0 }));
+  const paraCalcular = JSON.stringify(armarCambio({ ...f, motivo: "", nota: "", medio: "", devolucion: undefined }, items, costo, { aFavor: aFavor === "compensar" ? 1 : 0, cobrar: 0 }));
   const [aCalcular, setACalcular] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setACalcular(listas ? paraCalcular : ""), 250);
@@ -122,14 +124,19 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
     enabled: !!aCalcular,
     retry: false,
     staleTime: 0,
+    placeholderData: keepPreviousData,
   });
   const alDia = listas && aCalcular === paraCalcular;
   const calculo = alDia && !cuenta.isFetching ? cuenta.data : undefined;
+  /** Mientras se recalcula sigue a la vista lo que se eligió: si no, el bloque parpadea al elegir el producto. */
+  const aLaVista = calculo ?? (listas && !cuenta.isError ? cuenta.data : undefined);
   const errorCalculo = alDia && cuenta.isError ? apiErrorMessage(cuenta.error, "No se pudo calcular. Intenta de nuevo.") : "";
   const mezcla = porShalom && mezclaShalom(f, items) ? "Por Shalom, registra aparte lo que faltó: sale enseguida, sin esperar la devolución." : "";
   const falta = mezcla || errorCalculo || faltaCambio(f, items, costo, calculo);
   const { cliente } = pedido;
-  const { entrega, recoge } = movimientos(f, items);
+  const mov = movimientos(f, items);
+  const { recoge } = mov;
+  const entrega = calculo?.compensado && f.compensa ? [...mov.entrega, `1 × ${nombreNuevo(f.compensa)}`] : mov.entrega;
   // En agencia nadie cobra al entregar: se paga antes de enviarlo.
   const momentoPago = pedido.enAgencia ? "antes" : f.momentoPago;
 
@@ -259,13 +266,27 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
                   )}
                 </section>
               )}
-              {calculo && calculo.aFavor > 0 && (
+              {((aLaVista && quedaAFavor(aLaVista) > 0) || (errorCalculo && f.compensa)) && (
                 <div>
-                  <p className="mb-2 text-sm font-semibold">{soles(calculo.aFavor)} a favor del cliente</p>
+                  <p className="mb-2 text-sm font-semibold">{aLaVista ? `${soles(quedaAFavor(aLaVista))} a favor del cliente` : "Saldo a favor del cliente"}</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {conDevolucion && <Opcion activa={f.aFavor === "devolver"} titulo="Devolver el dinero" nota="Lo registra Administración o Finanzas" onClick={() => poner({ aFavor: "devolver" })} />}
                     <Opcion activa={f.aFavor === "saldo"} titulo="Saldo para su próxima compra" nota="Queda a nombre del cliente" onClick={() => poner({ aFavor: "saldo" })} />
+                    {conCompensa && <Opcion activa={f.aFavor === "compensar"} titulo="Enviar otro producto para compensar" nota="Sale en el mismo envío" onClick={() => poner({ aFavor: "compensar" })} />}
                   </div>
+                  {f.aFavor === "compensar" && (
+                    <div className="mt-3">
+                      {f.compensa ? (
+                        <>
+                          <p className="flex flex-wrap items-center gap-2 text-sm">Producto para compensar: <b>{nombreNuevo(f.compensa)}</b>
+                            <span className="text-muted-foreground">{soles(f.compensa.precio)}</span>
+                            <Button type="button" size="sm" variant="link" className="h-auto px-0" onClick={() => poner({ compensa: null })}>Cambiar</Button>
+                          </p>
+                          {!!calculo?.compensado && <p className="text-sm text-muted-foreground">{textoCompensa(calculo, f.compensa.precio)}</p>}
+                        </>
+                      ) : <ProductoNuevoPicker orderId={pedido.orderId} item={items.find((i) => f.lineas[i.id]?.quePaso) ?? items[0]} cantidad={1} titulo="Producto para compensar" conPrecio onElegir={(compensa) => poner({ compensa })} />}
+                    </div>
+                  )}
                 </div>
               )}
               {calculo && calculo.cobrar > 0 && momentoPago === "antes" && (
@@ -288,7 +309,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
               {!falta && calculo && (
                 <MensajeCliente texto={mensajeCliente({
                   cliente, orderNumber: pedido.orderNumber, entrega, recoge, pagaEnvio: envio ? (f.paga || f.causa || null) : null, costoEnvio: costo ?? 0, enAgencia: pedido.enAgencia,
-                  cobrar: calculo.cobrar, aFavor: calculo.aFavor, destinoAFavor: f.aFavor || null, devolucion: f.devolucion,
+                  cobrar: calculo.cobrar, aFavor: calculo.aFavor, destinoAFavor: f.aFavor === "compensar" ? "saldo" : f.aFavor || null, devolucion: f.devolucion,
                 })} />
               )}
             </>

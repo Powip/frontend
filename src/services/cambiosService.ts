@@ -89,6 +89,9 @@ export interface Cambio {
   cobrar: number;
   aFavor: number;
   destinoAFavor: "devolver" | "saldo" | null;
+  /** Lo que se cubrió con otro producto (`compensa`); lo que quede sigue en `aFavor`. */
+  compensado?: number;
+  compensa?: string | null;
   dineroDevueltoEn: string | null;
   dineroDevueltoMedio: string | null;
   estado: "por_definir" | "procesando" | "abierto" | "cerrado" | "anulado";
@@ -167,7 +170,9 @@ export interface BorradorCambio {
   pagaEnvio?: ParteCambio;
   notaAcuerdo?: string;
   acuerdoMedio?: "whatsapp" | "llamada";
-  aFavor?: "devolver" | "saldo";
+  aFavor?: "devolver" | "saldo" | "compensar";
+  /** Con «compensar»: el producto que se le envía de más. */
+  varianteCompensaId?: string;
   reglaPrecio?: ReglaPrecio;
   momentoPago?: MomentoPago;
   /** Obligatorio si el cliente recoge en agencia y devuelve algo. */
@@ -208,6 +213,7 @@ export interface CalculoCambio {
   cobrar: number;
   cobrarDelOriginal: number;
   aFavor: number;
+  compensado?: number;
   total: number;
   pagado: number;
   /** Lo pagado, más lo que ya cobran otros vinculados del pedido, menos lo que ya se le devolvió. */

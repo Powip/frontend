@@ -169,6 +169,7 @@ export const PAYMENT_METHODS = [
   { value: "BANCO_NACION", label: "Banco de la Nación" },
   { value: "MERCADO_PAGO", label: "Mercado Pago" },
   { value: "POS", label: "POS" },
+  { value: "SALDO_FAVOR", label: "Saldo a favor" },
 ];
 
 export const PENDING_BALANCE_OPTIONS = [

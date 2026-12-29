@@ -137,6 +137,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
+import { getSaldoCliente, saldoQueEntra } from "@/services/saldoFavorService";
 import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
@@ -188,6 +189,7 @@ import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDupl
 import { nroOperacionValido } from "@/lib/validarPagos";
 import ProofDropzone from "@/components/modals/ProofDropzone";
 import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -589,6 +591,18 @@ function RegistrarVentaContent() {
   const [metaPubliId, setMetaPubliId] = useState("");
 
   const { auth, hasPermission } = useAuth();
+  // FEAT-44 T5: saldo a favor del cliente, solo en una venta nueva.
+  const [usarSaldo, setUsarSaldo] = useState(false);
+  const saldoCliente = useQuery({
+    queryKey: ["saldo-favor", auth?.company?.id, clientFound?.id, clientFound?.phoneNumber],
+    queryFn: ({ signal }) => getSaldoCliente({ id: clientFound!.id, telefono: clientFound!.phoneNumber }, signal),
+    enabled: !orderId && !leadId && !!clientFound?.id,
+    retry: false,
+    staleTime: 0,
+  });
+  const saldoDisponible = saldoCliente.data?.disponible ?? 0;
+  // Otro cliente, otro saldo: se vuelve a elegir.
+  useEffect(() => setUsarSaldo(false), [clientFound?.id]);
   const usesLeadPayments = !!leadId || orderData?.commercialStage === "LEAD";
   const isEditingCcCodOrder =
     !!orderId && isCcConfirmableCod(orderData?.canalOrigen);
@@ -958,7 +972,8 @@ function RegistrarVentaContent() {
 
       // Método de referencia: el del pago PENDING más antiguo; si no hay, el
       // del primer pago registrado.
-      const referencePayment = pendientes[0] ?? paymentsByDate[0];
+      // El saldo a favor no es un método que se elija.
+      const referencePayment = pendientes[0] ?? paymentsByDate.find((p) => String(p.paymentMethod) !== "SALDO_FAVOR");
       const prefilledMethod = referencePayment?.paymentMethod ?? "";
       if (prefilledMethod) {
         setPaymentMethod(prefilledMethod);
@@ -1840,6 +1855,8 @@ function RegistrarVentaContent() {
             }
           : {}),
 
+        ...(saldoAplicado > 0 ? { saldoFavor: saldoAplicado } : {}),
+
         // --- Usuario (para log de auditoría) ---
         userId: auth?.user?.id ?? null,
 
@@ -1875,9 +1892,11 @@ function RegistrarVentaContent() {
         }
         if (!orderId) {
           let createPayload: Record<string, unknown> = { ...payload, ...crmSalePayload(crmCtx) };
-          if (cart.some((item) => isTracked(item.trackingMode))) {
+          const conSeries = cart.some((item) => isTracked(item.trackingMode));
+          // Con saldo a favor también: si la respuesta se pierde, repetir la venta gastaría saldo de más.
+          if (conSeries || saldoAplicado > 0) {
             const operationId = crypto.randomUUID();
-            createPayload = { ...payload, operationId };
+            createPayload = { ...(conSeries ? payload : createPayload), operationId };
             const operation: PendingSaleOperation = { operationId, method: "post", url: `${GATEWAY.ventas}/order-header/manual`, payload: createPayload };
             persistSaleOperation(trackedSaleKey, operation);
             setPendingTrackedSale(operation);
@@ -2098,7 +2117,8 @@ function RegistrarVentaContent() {
         }
         const pending = readSaleOperation(trackedSaleKey);
         if (pending && canCorrectTrackingRequest(error)) {
-          const rejected = { ...pending, definitiveRejection: true };
+          // Sin series no quedó nada a medias: se corrige en el mismo formulario.
+          const rejected = cart.some((item) => isTracked(item.trackingMode)) || orderData ? { ...pending, definitiveRejection: true } : null;
           persistSaleOperation(trackedSaleKey, rejected);
           setPendingTrackedSale(rejected);
         }
@@ -2115,6 +2135,8 @@ function RegistrarVentaContent() {
               : `No se pudo actualizar la venta${detail ? `: ${detail}` : ""}. Tus cambios siguen en el formulario; podés reintentar.`,
           );
         } else {
+          // El saldo pudo haberse usado en otra venta: se vuelve a leer.
+          if (saldoAplicado > 0) void saldoCliente.refetch();
           toast.error(trackingError(error, "Error al registrar la venta. Si la operación quedó pendiente, consulta su resultado antes de volver a registrar."));
         }
       } finally {
@@ -2647,7 +2669,8 @@ function RegistrarVentaContent() {
       ? "Se calcula con la regla del canal cuando completes el destino del cliente."
       : undefined;
 
-  const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment, 0);
+  const saldoAplicado = usarSaldo ? saldoQueEntra(saldoDisponible, grandTotal, advancePayment) : 0;
+  const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment - saldoAplicado, 0);
 
   /* ---------------- Validaciones ---------------- */
 
@@ -3109,6 +3132,7 @@ function RegistrarVentaContent() {
                       <p className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400">
                         <Check className="h-3.5 w-3.5" />
                         Cliente encontrado: <b>{clientFound?.fullName}</b>
+                        {saldoDisponible > 0 && <span>· Saldo a favor: {moneyPrefix} {saldoDisponible.toFixed(2)}</span>}
                       </p>
                     )}
                     {!loadingClient && isNotFound && (
@@ -3927,6 +3951,18 @@ function RegistrarVentaContent() {
                     )}
                   </div>
 
+                  {saldoDisponible > 0 && (
+                    <label className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm" data-testid="sale-saldo-favor">
+                      <input type="checkbox" className="mt-0.5" checked={usarSaldo} disabled={isSubmitting} onChange={(e) => setUsarSaldo(e.target.checked)} />
+                      <span>
+                        <b>Usar su saldo a favor: {moneyPrefix} {saldoDisponible.toFixed(2)}</b>
+                        {saldoAplicado > 0 && saldoAplicado < saldoDisponible && (
+                          <span className="block text-muted-foreground">Se usan {moneyPrefix} {saldoAplicado.toFixed(2)}. Le quedan {moneyPrefix} {(saldoDisponible - saldoAplicado).toFixed(2)}.</span>
+                        )}
+                      </span>
+                    </label>
+                  )}
+
                   {PAYMENT_METHODS_WITH_PROOF.includes(paymentMethod) && advancePayment > 0 && (
                     <div className="space-y-1">
                       <Label htmlFor="sale-payment-operation">
@@ -3968,7 +4004,7 @@ function RegistrarVentaContent() {
                           rel="noopener noreferrer"
                           className="block text-sm text-primary underline"
                         >
-                          Ver comprobante guardado · Método registrado en recaudo: {payment.paymentMethod} · {moneyPrefix} {Number(payment.amount).toFixed(2)}
+                          Ver comprobante guardado · Método registrado en recaudo: {orderMethodLabel(payment.paymentMethod)} · {moneyPrefix} {Number(payment.amount).toFixed(2)}
                           {payment.status === "PAID" ? " (aprobado)" : payment.status === "LOST" ? " (rechazado)" : " (pendiente)"}
                         </a>
                       ))}
@@ -3986,7 +4022,7 @@ function RegistrarVentaContent() {
                           <SelectContent>
                             {activeProofPayments.map((payment) => (
                               <SelectItem key={payment.id} value={payment.id}>
-                                {payment.paymentMethod} · {moneyPrefix} {Number(payment.amount).toFixed(2)} · {payment.status === "PAID" ? "Aprobado" : "Pendiente"}
+                                {orderMethodLabel(payment.paymentMethod)} · {moneyPrefix} {Number(payment.amount).toFixed(2)} · {payment.status === "PAID" ? "Aprobado" : "Pendiente"}
                               </SelectItem>
                             ))}
                             {pendingProofPayments.length === 0 && advancePayment > 0 && (
@@ -4566,6 +4602,13 @@ function RegistrarVentaContent() {
                     <div className="flex justify-between py-0.5 text-muted-foreground">
                       <span>Adelanto de pago</span>
                       <span className="text-foreground">{moneyPrefix} {advancePayment.toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  {saldoAplicado > 0 && (
+                    <div className="flex justify-between py-0.5 text-emerald-600 dark:text-emerald-400">
+                      <span>Saldo a favor</span>
+                      <span>{moneyPrefix} {saldoAplicado.toFixed(2)}</span>
                     </div>
                   )}
 

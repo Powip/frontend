@@ -18,6 +18,7 @@ const METHOD_LABELS: Record<string, string> = {
   POS: "POS",
   TRANSFERENCIA: "Transferencia",
   EFECTIVO: "Efectivo",
+  SALDO_FAVOR: "Saldo a favor",
   CONTRAENTREGA: "Contraentrega",
   CONTRA_ENTREGA: "Contraentrega",
 };

@@ -210,14 +210,15 @@ export interface CambioForm {
   paga: ParteCambio | "";
   nota: string;
   medio: "whatsapp" | "llamada" | "";
-  aFavor: "devolver" | "saldo" | "";
+  aFavor: "devolver" | "saldo" | "compensar" | "";
+  compensa: LineaForm["nuevo"];
   reglaPrecio: ReglaPrecio;
   momentoPago: MomentoPago;
   /** Solo si el cliente manda lo suyo por Shalom. */
   devolucion?: DatosDevolucion;
 }
 export const lineaVacia = (libres: number): LineaForm => ({ quePaso: "", solucion: "", cantidad: libres, ubicacion: "", llego: null, nuevo: null });
-export const FORM_VACIO: CambioForm = { lineas: {}, causa: "", motivo: "", costo: "", paga: "", nota: "", medio: "", aFavor: "", reglaPrecio: "respeta", momentoPago: "al_recibir" };
+export const FORM_VACIO: CambioForm = { lineas: {}, causa: "", motivo: "", costo: "", paga: "", nota: "", medio: "", aFavor: "", compensa: null, reglaPrecio: "respeta", momentoPago: "al_recibir" };
 
 /** Un caso «Por definir» abre el formulario con lo que marcó el repartidor. */
 export const formDeFaltan = (caso: Pick<Cambio, "faltan"> | undefined): CambioForm => !caso?.faltan?.length ? FORM_VACIO : {
@@ -254,6 +255,17 @@ export function movimientos(f: CambioForm, items: ItemPedidoCambio[]) {
 export const puedeDevolverDinero = (f: Pick<CambioForm, "lineas">, items: ItemPedidoCambio[]) =>
   items.some((i) => { const l = f.lineas[i.id]; return !!l?.quePaso && ["cancelar", "devolver"].includes(l.solucion); });
 
+/** Lo que quedaba a favor antes de compensar con otro producto. */
+export const quedaAFavor = (d: Pick<CalculoCambio, "aFavor" | "compensado">) => Math.round((d.aFavor + (d.compensado ?? 0)) * 100) / 100;
+/** §8: compensar es sumar un producto a un envío que ya sale. */
+export const puedeCompensar = (f: CambioForm, items: ItemPedidoCambio[]) => movimientos(f, items).entrega.length > 0;
+/** Cuánto cubre el producto que compensa y qué pasa con la diferencia. */
+export function textoCompensa(d: Pick<CalculoCambio, "aFavor" | "compensado">, precio: number): string {
+  const cubre = d.compensado ?? 0;
+  const resto = Math.round((precio - cubre) * 100) / 100;
+  return `Cubre ${soles(cubre)} de saldo.${resto > 0 ? ` Los ${soles(resto)} restantes los asume el negocio.` : d.aFavor > 0 ? ` Quedan ${soles(d.aFavor)} para su próxima compra.` : ""}`;
+}
+
 export const recortar = (d: DatosDevolucion): DatosDevolucion => ({ agencia: d.agencia.trim(), nombre: d.nombre.trim(), documento: d.documento.trim(), telefono: d.telefono.trim() });
 /** Por Shalom lo que faltó sale enseguida y lo que se cambia espera la devolución: van en casos aparte. */
 export const mezclaShalom = (f: CambioForm, items: ItemPedidoCambio[]) => {
@@ -261,7 +273,7 @@ export const mezclaShalom = (f: CambioForm, items: ItemPedidoCambio[]) => {
   return m.some(({ l }) => l.solucion === "enviar") && m.some(({ l }) => conRecojo(l.solucion as Solucion));
 };
 /** Lo que se manda a ms-ventas; `costo` ya leído. Lo que no corresponde al caso no se manda. */
-export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, dinero: { aFavor: number; cobrar: number }): BorradorCambio {
+export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, dinero: Pick<CalculoCambio, "aFavor" | "cobrar" | "compensado">): BorradorCambio {
   const envio = conEnvio(f, items);
   const paga = f.paga || f.causa;
   return {
@@ -277,7 +289,7 @@ export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
     ...(envio && paga ? { pagaEnvio: paga } : {}),
     ...(envio && f.causa && paga !== f.causa && f.nota.trim() ? { notaAcuerdo: f.nota.trim() } : {}),
     ...(envio && f.medio ? { acuerdoMedio: f.medio } : {}),
-    ...(dinero.aFavor > 0 && f.aFavor ? { aFavor: f.aFavor } : {}),
+    ...(quedaAFavor(dinero) > 0 && f.aFavor ? f.aFavor !== "compensar" ? { aFavor: f.aFavor } : f.compensa ? { aFavor: f.aFavor, varianteCompensaId: f.compensa.variantId } : {} : {}),
     ...(nuevoCuestaMas(f, items) ? { reglaPrecio: f.reglaPrecio } : {}),
     ...(dinero.cobrar > 0 ? { momentoPago: f.momentoPago } : {}),
     ...(f.devolucion && marcadas(f, items).some(({ l }) => conRecojo(l.solucion as Solucion)) ? { devolucion: recortar(f.devolucion) } : {}),
@@ -285,7 +297,7 @@ export function armarCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
 }
 
 /** Lo primero que falta para poder guardar; vacío si está completo. */
-export function faltaCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, calculo: Pick<CalculoCambio, "aFavor"> | undefined): string {
+export function faltaCambio(f: CambioForm, items: ItemPedidoCambio[], costo: number | undefined | null, calculo: Pick<CalculoCambio, "aFavor" | "compensado"> | undefined): string {
   const m = marcadas(f, items);
   if (!m.length) return "Marca qué pasó con cada producto.";
   for (const { item, l } of m) {
@@ -304,7 +316,8 @@ export function faltaCambio(f: CambioForm, items: ItemPedidoCambio[], costo: num
   }
   if (f.devolucion && m.some(({ l }) => conRecojo(l.solucion as Solucion)) && faltaDatos(f.devolucion)) return faltaDatos(f.devolucion);
   if (!calculo) return "Calculando...";
-  if (calculo.aFavor > 0 && !f.aFavor) return "Elige qué se hace con el dinero a favor del cliente.";
+  if (quedaAFavor(calculo) > 0 && !f.aFavor) return "Elige qué se hace con el dinero a favor del cliente.";
+  if (quedaAFavor(calculo) > 0 && f.aFavor === "compensar" && !f.compensa) return "Elige el producto para compensar.";
   return "";
 }
 
@@ -364,13 +377,14 @@ export const seEntrega = (c: Pick<Cambio, "lineas" | "entrega">) =>
 export const productoQueVuelve = (l: Cambio["lineas"][number]) => (l.quePaso === "llego_otro" && l.llego ? l.llego : l.nombre);
 
 /** Por qué precio se acordó el cambio por otro producto; vacío si no hubo diferencia. */
-export function precioAcordado(c: Pick<Cambio, "lineas" | "reglaPrecio">): string {
+export function precioAcordado(c: Pick<Cambio, "lineas" | "reglaPrecio" | "compensa">): string {
+  if (c.compensa) return `Compensado con ${c.compensa}`;
   if (c.lineas.some((l) => (l.diferencia ?? 0) < 0)) return "Diferencia a favor del cliente";
   return c.reglaPrecio === "cobra_diferencia" ? "Se cobra la diferencia" : c.reglaPrecio === "respeta" ? "Se respeta lo que pagó" : "";
 }
 /** Qué entra y qué sale del almacén por este caso. */
-export function movimientosStock(c: Pick<Cambio, "lineas" | "codigo">): string[] {
-  return c.lineas.flatMap((l) => {
+export function movimientosStock(c: Pick<Cambio, "lineas" | "codigo" | "compensa">): string[] {
+  const lineas = c.lineas.flatMap((l) => {
     const n = l.cantidad;
     const pide = l.nuevo ?? l.nombre;
     return [
@@ -385,4 +399,5 @@ export function movimientosStock(c: Pick<Cambio, "lineas" | "codigo">): string[]
         : `${n} × ${productoQueVuelve(l)}: por recibir`),
     ].filter((x): x is string => !!x);
   });
+  return c.compensa ? [...lineas, `−1 ${c.compensa}: sale con ${c.codigo}`] : lineas;
 }
