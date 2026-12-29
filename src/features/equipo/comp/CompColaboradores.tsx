@@ -347,6 +347,8 @@ function Editor({
           "Las metas publicadas volvieron a borrador: publícalas otra vez en Metas por mes.",
         );
       setMotivo("");
+      // El servidor guarda el cupón limpio (sin espacios, en minúsculas): el editor queda igual a lo guardado.
+      setC((prev) => ({ ...prev, cupon: res.config?.cupon ?? null }));
       onGuardado();
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudo guardar.")),
