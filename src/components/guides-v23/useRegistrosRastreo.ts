@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isProviderSendableOrder } from "@/app/operaciones/guias/_components/guideProviderPending";
+import { useAuth } from "@/contexts/AuthContext";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import { API } from "@/lib/api";
 import axiosAuth from "@/lib/axiosAuth";
@@ -63,8 +64,44 @@ export function useRegistrosRastreo(
   }, [data, candidatos]);
 }
 
+/**
+ * Pedidos cuya guía de Shalom venció, de toda la empresa en una consulta: el Excel y el filtro de estado usan la lista entera,
+ * no solo la página a la vista. `cargando` frena el Excel; si la consulta falla, queda lo que diga cada página.
+ */
+export function useGuiasVencidas(
+  orders: readonly OrderHeader[],
+  active: boolean,
+): { vencidas: ReadonlySet<string>; cargando: boolean } {
+  const { auth } = useAuth();
+  const companyId = auth?.company?.id;
+  const { data, isLoading } = useQuery({
+    queryKey: [REGISTROS_RASTREO_KEY, "vencidos", companyId],
+    enabled: active && !!companyId,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) =>
+      (
+        await axiosAuth.get<{ vencidos?: { orderId: string; numeroGuia: string }[] }>(
+          `${API.courier}/shipping-guides/registros/vencidos`,
+          { signal, timeout: 15_000 },
+        )
+      ).data?.vencidos ?? [],
+  });
+  const vencidas = useMemo(() => {
+    const numeros = new Map((active ? (data ?? []) : []).map((v) => [v.orderId, v.numeroGuia]));
+    return new Set(
+      numeros.size === 0
+        ? []
+        : orders
+            .filter((o) => !!o.externalTrackingNumber && numeros.get(o.id) === o.externalTrackingNumber && isProviderSendableOrder(o))
+            .map((o) => o.id),
+    );
+  }, [active, data, orders]);
+  return { vencidas, cargando: isLoading };
+}
+
 /** El pedido sin los datos de la guía vencida: su número queda en el historial y la fila pide el de la guía nueva. */
-export function sinGuiaVencida(order: OrderHeader, registro: RegistroGuia | undefined): OrderHeader {
-  if (!registro?.vencidoEn) return order;
+export function sinGuiaVencida(order: OrderHeader, vencida: boolean): OrderHeader {
+  if (!vencida) return order;
   return { ...order, externalTrackingNumber: null, shippingCode: null, shippingKey: null, hasShippingKey: false, trackingUrl: null };
 }

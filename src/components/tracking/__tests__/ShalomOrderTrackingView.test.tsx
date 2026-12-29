@@ -634,4 +634,37 @@ describe('registro vencido (FEAT-43 C2)', () => {
       expect(mockAxiosGet).not.toHaveBeenCalledWith(expect.stringContaining('/registros'), expect.anything());
     }
   });
+
+  it('el filtro «Registro vencido» lo encuentra y «Registrado» ya no lo trae', async () => {
+    mockUseAuth.mockReturnValue({
+      ...MOCK_AUTH,
+      auth: { ...MOCK_AUTH.auth, company: { ...MOCK_AUTH.auth.company, stores: [{ id: 'store-1', name: 'Tienda' }] } },
+    } as unknown as ReturnType<typeof useAuth>);
+    mockAxiosGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith('/contexto/v23')
+          ? { habilitado: true }
+          : url.includes('order-header')
+            ? [
+                makeOrder({ id: 'o1', orderNumber: 'ORD-VENCIDA', shalomStatus: 'PENDIENTE', externalTrackingNumber: '96110000', shippingCode: 'HC9W' }),
+                makeOrder({ id: 'o2', orderNumber: 'ORD-VIGENTE', shalomStatus: 'PENDIENTE', externalTrackingNumber: '96110001', shippingCode: 'HC9X' }),
+              ]
+            : url.endsWith('/registros/vencidos')
+              ? { vencidos: [{ orderId: 'o1', numeroGuia: '96110000' }] }
+              : [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ShalomOrderTrackingView />);
+    expect(await screen.findByText('Registro vencido')).toBeInTheDocument();
+    expect(screen.queryByText('96110000')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Todos los estados|Estado|Todos/ }));
+    await user.click(await screen.findByRole('checkbox', { name: /Registro vencido/ }));
+    await waitFor(() => expect(screen.queryByText('ORD-VIGENTE')).not.toBeInTheDocument());
+    expect(screen.getByText('ORD-VENCIDA')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /Registro vencido/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Registrado/ }));
+    await waitFor(() => expect(screen.queryByText('ORD-VENCIDA')).not.toBeInTheDocument());
+    expect(screen.getByText('ORD-VIGENTE')).toBeInTheDocument();
+  });
 });
