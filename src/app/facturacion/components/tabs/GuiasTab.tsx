@@ -50,6 +50,8 @@ import { downloadFile } from "@/utils/http/download-file";
 // PDF, filtros por fecha, estado y motivo; y emitir una guía desde un pedido.
 
 const PAGE_SIZE = 20;
+/** Lo máximo que el PDF espera los nombres del ubigeo antes de imprimir sin ellos. */
+const PLACE_NAMES_TIMEOUT_MS = 4000;
 const STATUSES: DespatchAdviceStatus[] = ["PENDING", "SENT", "ACCEPTED", "ACCEPTED_WITH_OBSERVATION", "REJECTED"];
 const SELECT_CLASS = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -81,6 +83,8 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Guía cuyo PDF se está armando: un segundo clic no descarga dos veces.
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<DespatchAdvice | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
@@ -156,18 +160,27 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
 
   // La guía guarda solo el código de ubigeo: los nombres (distrito, provincia,
   // departamento) se leen del catálogo INEI al imprimir, así también salen al
-  // reimprimir guías ya emitidas. Si el catálogo no responde, se imprime sin ellos.
+  // reimprimir guías ya emitidas. Si el catálogo falla o tarda más de unos segundos,
+  // se imprime sin ellos: el PDF nunca se queda esperando.
   const placeNames = async (ubigeo: string | undefined): Promise<DespatchAdvicePlaceNames | null> => {
     if (!ubigeo || !/^\d{6}$/.test(ubigeo)) return null;
-    try {
-      return await queryClient.fetchQuery({
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), PLACE_NAMES_TIMEOUT_MS);
+    });
+    const names = queryClient
+      .fetchQuery({
         queryKey: ubigeoKeys.code(ubigeo),
         queryFn: ({ signal }) => getUbigeoApi(ubigeo, signal),
         retry: false,
         staleTime: Infinity,
-      });
-    } catch {
-      return null;
+        networkMode: "always",
+      })
+      .catch(() => null);
+    try {
+      return await Promise.race([names, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -182,6 +195,8 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       toast.error(`La guía ${advice.number} es del RUC ${advice.rucIssuer}. Para imprimirla, elige ese RUC en el filtro «RUC emisor».`);
       return;
     }
+    if (pdfBusyId) return;
+    setPdfBusyId(advice.id);
     try {
       let qrDataUrl: string | null = null;
       if (advice.qrUrl) {
@@ -195,6 +210,8 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl, places: { origin, destination } }));
     } catch {
       toast.error("No se pudo generar el PDF de la guía.");
+    } finally {
+      setPdfBusyId(null);
     }
   };
 
@@ -380,7 +397,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> CDR
                               </Button>
                             ) : null}
-                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} onClick={() => void downloadGrePdf(advice)}>
+                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} disabled={pdfBusyId === advice.id} onClick={() => void downloadGrePdf(advice)}>
                               <FileText className="h-3.5 w-3.5" aria-hidden="true" /> PDF
                             </Button>
                           </div>

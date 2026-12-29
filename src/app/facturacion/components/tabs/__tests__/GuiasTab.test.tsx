@@ -325,6 +325,19 @@ describe("GuiasTab", () => {
     expect(places.rows[1]).toEqual(["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"]);
   });
 
+  it("si el catálogo de ubigeo se queda colgado, imprime igual sin los nombres tras unos segundos", async () => {
+    jest.mocked(getUbigeoApi).mockReturnValue(new Promise(() => {}));
+    const user = setup();
+    const button = within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" });
+    await user.click(button);
+    // Mientras arma el PDF, el botón no acepta otro clic (no descarga dos veces).
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1), { timeout: 6000 });
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.rows[1]).toEqual(["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"]);
+    await waitFor(() => expect(button).not.toBeDisabled());
+  }, 10000);
+
   it("sin ningún RUC activo no imprime la guía y lo avisa", async () => {
     const user = setup({});
     await user.click(within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" }));

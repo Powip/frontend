@@ -43,6 +43,10 @@ describe("Guía de salida — distrito, provincia y departamento", () => {
     expect(addrCell(order({ district: "Lince" }))).toBe("Lince");
   });
 
+  it("no imprime los rellenos de los sistemas de origen", () => {
+    expect(placeLine({ district: "Comas", province: "por completar", city: "lima_norte" })).toBe("Comas");
+  });
+
   it("sin ningún dato pone un guion", () => {
     expect(placeLine({ district: " ", province: undefined, city: "" })).toBe("-");
   });

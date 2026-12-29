@@ -5,6 +5,7 @@ import { GUIDE_STATUS_LABEL, ZONE_LABELS } from "@/constants/operationsDomain";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
 import { TIPO_CAMBIO } from "@/components/guides-v23/cambios";
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { guideOrderBalance } from "./guideOrderBalance";
 
 import {
@@ -24,9 +25,12 @@ function renderMapsUrl(value?: string | null): string {
 /**
  * Distrito · provincia · departamento del cliente (en el pedido, `city` es el departamento).
  * Las agencias de provincia necesitan la provincia en el papel, no solo el distrito.
+ * Los rellenos de los sistemas de origen («por completar», «lima_norte»...) no se imprimen.
  */
 export function placeLine(customer: Pick<OrderDetail["customer"], "district" | "province" | "city">): string {
-  const parts = [customer.district, customer.province, customer.city].map((part) => part?.trim()).filter(Boolean);
+  const parts = [customer.district, customer.province, customer.city]
+    .filter((part) => !isJunkLocationValue(part))
+    .map((part) => (part as string).trim());
   return parts.length ? parts.join(" · ") : "-";
 }
 
