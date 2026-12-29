@@ -42,6 +42,8 @@ export interface Conversation {
   /** Último mensaje con señal de compra (zona, talla o color). */
   hotAt?: string | null;
   windowExpiresAt: string | null;
+  /** WhatsApp QR: no tiene ventana de 24 h, la vendedora puede escribir siempre. */
+  windowless?: boolean;
   /** Aviso de ms-crm cuando la ventana vence (en Meta depende del permiso Human Agent). */
   windowClosedNotice?: string;
   createdAt: string;

@@ -175,6 +175,16 @@ export async function sendImageMessage(id: string, file: File, caption?: string)
   return (await axiosAuth.post<Message>(`${conv(id)}/messages/image`, form)).data;
 }
 
+/**
+ * Audio o nota de voz (archivo o grabado en el navegador, hasta 16 MB). El servidor pasa la
+ * grabación WebM de Chrome a OGG, que es lo que acepta WhatsApp.
+ */
+export async function sendAudioMessage(id: string, file: File): Promise<Message> {
+  const form = new FormData();
+  form.append("file", file);
+  return (await axiosAuth.post<Message>(`${conv(id)}/messages/audio`, form)).data;
+}
+
 /** CRM v16, 18.2: envía la foto (si la tienda lo pide) y el precio de un pack de Core al cliente. */
 export async function sendPackToChat(
   id: string,

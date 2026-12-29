@@ -133,7 +133,8 @@ export function contactLabel(
       : showPhone(c.contactPhone, masked);
 }
 
-export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt">, now = Date.now()) {
+export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt" | "windowless">, now = Date.now()) {
+  if (c.windowless) return true;
   if (!c.windowExpiresAt) return false;
   const t = new Date(c.windowExpiresAt).getTime();
   return Number.isFinite(t) && t > now;
