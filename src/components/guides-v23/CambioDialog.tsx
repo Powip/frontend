@@ -156,7 +156,7 @@ function Formulario({ pedido, caso: porDefinir, onClose, onGuardada, onVer }: { 
       const usados = enviado.current.devolucion;
       if (usados && recordar && permisos.recibir && datosNuevos)
         await guardarDatosDevolucion(usados).catch(() => toast.error("El cambio quedó guardado, pero tus datos de devolución no. Se piden de nuevo en el próximo."));
-      toast.success(c.porAgencia ? "Listo. Copia el mensaje para que el cliente lo envíe por Shalom." : c.vinculado ? (c.pagoPendiente ? `Listo. ${c.vinculado} sale cuando Finanzas valide el pago.` : `Listo. ${c.vinculado} ya está en Preparados.`) : c.estado === "procesando" ? "Guardado. Inventario lo está terminando." : "Listo. El pedido quedó actualizado.");
+      toast.success(c.faltaAceptar ? "Listo. Copia el mensaje: sigue cuando el cliente acepte en su link." : c.porAgencia ? "Listo. Copia el mensaje para que el cliente lo envíe por Shalom." : c.vinculado ? (c.pagoPendiente ? `Listo. ${c.vinculado} sale cuando Finanzas valide el pago.` : `Listo. ${c.vinculado} ya está en Preparados.`) : c.estado === "procesando" ? "Guardado. Inventario lo está terminando." : "Listo. El pedido quedó actualizado.");
       // Primero se renueva el pedido: el caso nuevo tiene que estar en la lista para poder mostrarlo.
       await queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
       void invalidarPedidos();

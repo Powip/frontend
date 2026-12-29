@@ -683,6 +683,24 @@ describe("link del cliente", () => {
     expect(escribir).toHaveBeenLastCalledWith(expect.stringMatching(/acepta en tu link: .*\/rastreo\/ORD-1\?t=tok/));
   });
 
+  it("al crearlo avisa que sigue cuando el cliente acepte, no que ya salió", async () => {
+    api.crearCambio.mockResolvedValue(caso({ acuerdoMedio: "link", faltaAceptar: true }));
+    mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+    const elegir = async (nombre: RegExp, opcion: string) => userEvent.selectOptions((await screen.findAllByRole("combobox", { name: nombre }))[0], opcion);
+    await elegir(/Qué pasó/, "No llegó");
+    await elegir(/Qué quiere/, "Enviárselo");
+    await elegir(/Dónde está/, "almacen");
+    await elegir(/Error de/, "Negocio");
+    await elegir(/Motivo/, "Faltó en el empaque");
+    await userEvent.type(screen.getByLabelText(/Costo del envío/), "8");
+    await elegir(/aceptó/, "link");
+    const guardar = screen.getByRole("button", { name: "Crear" });
+    await waitFor(() => expect(guardar).toBeEnabled());
+    await userEvent.click(guardar);
+    await waitFor(() => expect(jest.requireMock("sonner").toast.success).toHaveBeenCalledWith("Listo. Copia el mensaje: sigue cuando el cliente acepte en su link."));
+    expect(api.crearCambio).toHaveBeenCalledWith("o1", expect.objectContaining({ acuerdoMedio: "link" }));
+  });
+
   it("ya aceptó: lo dice con la fecha y el mensaje no lo vuelve a pedir", async () => {
     api.getCambiosPedido.mockResolvedValue(pedido({ cambios: [caso({ acuerdoMedio: "link", faltaAceptar: false, aceptadoEn: new Date().toISOString() })] }));
     mostrar(<CambioDialog orderId="o1" cambioId="c1" onClose={jest.fn()} />);
