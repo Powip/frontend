@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { EquipoResumenCard } from "@/features/equipo/EquipoResumenCard";
 import { usePanelContract } from "@/features/panel-control/shared/hooks/use-panel-contract";
 import { usePanel } from "@/features/panel-control/shared/state/panel-context";
 import { AccionesHoyCard } from "./AccionesHoyCard";
@@ -36,6 +37,7 @@ export function ResumenView() {
         <InventarioCard state={resumen} />
       </div>
       <FlujoPedidos state={resumen} />
+      <EquipoResumenCard />
     </div>
   );
 }

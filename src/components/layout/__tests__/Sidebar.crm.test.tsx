@@ -15,6 +15,7 @@ jest.mock("@tanstack/react-query", () => ({
 
 jest.mock("@/features/equipo/EquipoUi", () => ({
   useEquipoAcceso: () => ({ data: undefined, isError: false }),
+  useCompRol: () => ({ data: undefined }),
 }));
 
 type Acceso = { isSuccess: boolean; data?: { allowed: boolean; pau?: boolean } };
