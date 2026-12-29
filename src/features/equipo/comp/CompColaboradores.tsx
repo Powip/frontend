@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import {
   type AreaV2,
@@ -69,13 +70,25 @@ import {
 export const COMP_KEYS = {
   opciones: ["equipo", "comp", "opciones"] as const,
   reglas: ["equipo", "comp", "reglas"] as const,
+  pruebas: ["equipo", "comp", "pruebas"] as const,
   colaboradores: ["equipo", "comp", "colaboradores"] as const,
   liquidacion: (periodo: string) => ["equipo", "comp", "liquidacion", periodo] as const,
   mi: (periodo: string, userId?: string) =>
     ["equipo", "comp", "mi", periodo, userId ?? "yo"] as const,
 };
 
+/** Empresa de la última vista de Comisiones: al cambiar de empresa se descarta lo leído de la anterior. */
+let empresaVista: string | undefined;
+
 export function useCompOpciones() {
+  const qc = useQueryClient();
+  const companyId = useAuth().auth?.company?.id;
+  useEffect(() => {
+    if (!companyId) return;
+    if (empresaVista && empresaVista !== companyId)
+      void qc.resetQueries({ queryKey: ["equipo", "comp"] });
+    empresaVista = companyId;
+  }, [companyId, qc]);
   return useQuery({
     queryKey: COMP_KEYS.opciones,
     queryFn: getCompOpciones,
@@ -473,6 +486,28 @@ function Editor({
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {c.area === "ventas" && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Código de cupón:</span>
+            <Input
+              aria-label="Código de cupón"
+              disabled={bloqueado}
+              value={c.cupon ?? ""}
+              maxLength={50}
+              placeholder="Ej.: ANA10"
+              onChange={(e) => {
+                const v = e.target.value.trim() ? e.target.value : null;
+                upd((x) => ({ ...x, cupon: v }));
+              }}
+              className="h-8 w-40"
+            />
+            <span className="text-xs text-muted-foreground">
+              Cuenta si en Reglas › bloque 4 la venta va «al código de vendedora del cupón». Cada
+              cupón es de una sola persona.
+            </span>
           </div>
         )}
 
