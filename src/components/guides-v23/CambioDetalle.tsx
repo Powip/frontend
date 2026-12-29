@@ -70,7 +70,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
       </DialogHeader>
 
       {devolucion?.atrasada && (
-        <Aviso rojo icono="⏰" testId="cambio-atrasado" titulo={`${ETAPAS[devolucion.etapa].texto}: ${diasTexto(devolucion.dias)}.`}
+        <Aviso rojo icono="⏰" testId="cambio-atrasado" titulo={devolucion.etapa === "diferencia" ? ETAPAS.diferencia.texto : `${ETAPAS[devolucion.etapa].texto}: ${diasTexto(devolucion.dias)}.`}
           accion={permisos.crear && <Button size="sm" disabled={ocupado} onClick={() => void accion.avisar(devolucion)}>{ETAPAS[devolucion.etapa].boton}</Button>}>
           Avisos hechos: {devolucion.avisos ?? 0}.
         </Aviso>
@@ -122,7 +122,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
         </details>
       )}
 
-      {paso === "recibir" && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} />}
+      {paso === "recibir" && siguiente?.paso === "recibir" && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} />}
       {paso === "cerrar" && (
         <Caja>
           <p><b>¿Cerrar sin cambio?</b> El cliente se queda con el producto que tiene, el pedido vuelve a su total de antes{c.vinculado ? ` y ${c.vinculado} se anula` : ""}.</p>

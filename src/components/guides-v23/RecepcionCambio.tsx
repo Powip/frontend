@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,9 @@ export function RecepcionCambio({ cambio: c, admin, accion, onListo }: {
   const [almacenId, setAlmacenId] = useState("");
   const [nota, setNota] = useState("");
   const [perdida, setPerdida] = useState(false);
+  // El caso es largo: sin esto queda tapado más abajo.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { panel.current?.scrollIntoView?.({ block: "start" }); }, []);
   const { warehouses } = useCompanyWarehouses();
   const activos = warehouses.filter((w) => w.status !== false);
   const fila = (id: string): Fila => filas[id] ?? { llego: "", estado: "" };
@@ -41,7 +44,7 @@ export function RecepcionCambio({ cambio: c, admin, accion, onListo }: {
   };
 
   return (
-    <section className="space-y-4 rounded-lg border bg-muted/40 px-4 py-3 text-sm" aria-label="Recibir en almacén">
+    <section ref={panel} className="space-y-4 rounded-lg border bg-muted/40 px-4 py-3 text-sm" aria-label="Recibir en almacén">
       <div>
         <h3 className="text-base font-bold">Recibir en almacén</h3>
         <p className="text-muted-foreground">{[c.vinculado ?? c.codigo, c.cliente, `Lo trae ${c.vinculadoCourier || "el repartidor"}`].filter(Boolean).join(" · ")}</p>
