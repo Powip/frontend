@@ -24,6 +24,8 @@ import type { LiveCreatorPack, LiveCreatorPacksOverview } from "./types";
 
 const field =
   "min-h-11 w-full rounded-[14px] border-[1.5px] bg-background px-3.5 text-base outline-none focus:border-teal-600 aria-[invalid=true]:border-red-500";
+// En una fila con otros campos no puede llevar `w-full`: ganaba al ancho de cada uno y el producto quedaba diminuto en celular.
+const inlineField = field.replace("w-full ", "");
 
 const emptyForm = (): PackForm => ({
   name: "",
@@ -344,7 +346,7 @@ function PackDialog({
               <div key={index} className="flex items-center gap-2">
                 <select
                   aria-label={`Producto ${index + 1}`}
-                  className={`${field} min-w-0 flex-1`}
+                  className={`${inlineField} min-w-0 flex-1`}
                   value={row.variantId}
                   onChange={(e) => setRow(index, { variantId: e.target.value })}
                 >
@@ -357,7 +359,7 @@ function PackDialog({
                 </select>
                 <input
                   aria-label={`Cantidad ${index + 1}`}
-                  className={`${field} w-20`}
+                  className={`${inlineField} w-20 shrink-0`}
                   type="number"
                   inputMode="numeric"
                   min={1}
