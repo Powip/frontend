@@ -2482,21 +2482,23 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     expect(registros()).toHaveLength(0);
   });
 
-  // FEAT-43 C1: Shalom no recibe por la API que el flete lo paga el cliente.
-  it('por la API no se puede elegir «Cliente» y dice por qué', async () => {
-    await abrir();
-    expect(elegir('Cliente')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cliente (1)' })).toBeDisabled();
-    expect(screen.getByText(/Shalom no recibe por aquí que el flete lo paga el cliente/)).toBeInTheDocument();
-    expect(enviar()).toBeEnabled();
+  it('se puede elegir «Cliente»: se guarda y registra', async () => {
+    responder({ cambiados: [{ ...NEGOCIO, fletePaga: 'cliente' }], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(elegir('Cliente'));
+    expect(screen.getByText(/Al dejar el paquete en Shalom, indica que el flete lo paga el cliente/)).toBeInTheDocument();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'cliente' }] });
   });
 
-  it('un pedido que llega con «Cliente» no se registra hasta cambiarlo a Negocio', async () => {
+  it('un pedido que llega con «Cliente» se registra tal cual, con el aviso', async () => {
+    responder({ cambiados: [], omitidos: [] });
     const { user } = await abrir(CON_CLIENTE);
-    expect(enviar()).toBeDisabled();
-    expect(screen.getByText(/ORD-001 llega con el flete a cargo del cliente/)).toBeInTheDocument();
-    await user.click(elegir('Negocio'));
-    expect(enviar()).toBeEnabled();
+    expect(screen.getByText(/Al dejar el paquete en Shalom, indica que el flete lo paga el cliente/)).toBeInTheDocument();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()).toHaveLength(0);
   });
 
   it('en «Ya lo registré en Shalom» sí se puede elegir «Cliente», con lo que ya se cobró', async () => {
