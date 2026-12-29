@@ -139,6 +139,8 @@ export function PorRecogerTab() {
   const tabla = [...enAgencia, ...enRetorno];
   const pidenRetorno = enAgencia.filter((o) => o.aviso === "pide_retorno" || o.aviso === "alerta_diaria");
   const pasaron = enAgencia.filter((o) => o.aviso === "paso_limite").length;
+  // El servidor no manda costos a quien solo gestiona Operaciones: sin este aviso diría «en riesgo: S/ 0».
+  const conCostos = todos.some((o) => o.costoProducto !== null);
   const demorados = enRetorno.filter((o) => o.retornoDemorado).length;
   const elegidos = enAgencia.filter((o) => marcados.has(o.orderId)).map((o) => o.orderId);
 
@@ -209,7 +211,7 @@ export function PorRecogerTab() {
       <Indicadores
         items={[
           { titulo: "En agencia", valor: enAgencia.length, nota: "esperando al cliente" },
-          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` },
+          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: conCostos ? `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` : "antes de que venza" },
           { titulo: "Pasaron el límite", valor: pasaron, nota: pasaron ? "llama hoy al courier" : "ninguno", rojo: pasaron > 0 },
           { titulo: "Retornos en camino", valor: enRetorno.length, nota: demorados ? `${demorados} con 10 días o más: reclama` : "falta que lleguen" },
         ]}
