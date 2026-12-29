@@ -152,7 +152,7 @@ export default function DinsidesBulkRegister({
     recojoDireccion: defaultPickup(brandInfo?.pickupAddresses ?? []),
     recojoTurno: "",
   }));
-  const [rows, setRows] = useState<BulkRow[]>(() => buildBulkRows(orders, districts));
+  const [rows, setRows] = useState<BulkRow[]>(() => buildBulkRows(orders, districts, services.map((option) => option.value)));
   const [results, setResults] = useState<Record<string, BulkResult | undefined>>({});
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<Phase>("idle");
@@ -1080,7 +1080,10 @@ const BulkTableRow = memo(function BulkTableRow({
         data-testid={`dins-bulk-row-${row.orderId}`}
         data-state={result?.state ?? "sin-revisar"}
       >
-        <td className="px-2 py-1.5 text-xs font-semibold">{row.orderNumber}</td>
+        <td className="px-2 py-1.5 text-xs font-semibold">
+          {row.orderNumber}
+          {row.observaciones && <span className="mt-0.5 block max-w-40 font-normal text-[#7a1fb5] dark:text-violet-300">{row.observaciones}</span>}
+        </td>
         <td className="px-2 py-1">
           <Input
             aria-label={`Cliente del pedido ${row.orderNumber}`}

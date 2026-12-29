@@ -20,6 +20,8 @@ export interface EtiquetaCambio {
   origen: string;
   situacion: string;
   entrega: string[];
+  /** Lo que entrega el cliente (un ms-ventas viejo no lo manda). */
+  recoge?: string[];
 }
 
 export interface LineaCambio {

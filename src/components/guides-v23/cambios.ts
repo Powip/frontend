@@ -48,6 +48,21 @@ export function accionCambio(o: { status: string; cambios?: EtiquetaCambio[] | n
   return SALIO.has(o.status) ? { texto: "Faltante o cambio" } : null;
 }
 
+/** El pedido lleva un cambio con recojo: qué deja el courier y qué se lleva. null si solo entrega. */
+export function recojoDe(cambios?: EtiquetaCambio[] | null) {
+  const c = cambios?.find((x) => x.esVinculado && x.recoge?.length);
+  return c ? { origen: c.origen, entrega: c.entrega, recoge: c.recoge! } : null;
+}
+/** §5: la indicación que lee el courier en las observaciones, recortada a lo que acepta su API. */
+export function indicacionRecojo(cambios: EtiquetaCambio[] | null | undefined, max: number): string {
+  const r = recojoDe(cambios);
+  if (!r) return "";
+  const texto = r.entrega.length
+    ? `CAMBIO: recoger ${r.recoge.join(", ")} antes de entregar ${r.entrega.join(", ")}. Si no lo tiene, no entregar.`
+    : `RECOJO: recoger ${r.recoge.join(", ")}. No se entrega nada.`;
+  return texto.length > max ? `${texto.slice(0, max - 1)}…` : texto;
+}
+
 export const tonoCambio = (c: Pick<Cambio, "estadoTexto">): Tono =>
   c.estadoTexto === "Cerrado" ? "verde"
   : c.estadoTexto === "Anulado" ? "gris"

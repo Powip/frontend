@@ -6,7 +6,9 @@ import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { getOrderCollectionAmount } from "@/utils/orderCollectionAmount";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 import { CambioDialog } from "../CambioDialog";
-import { accionCambio, columnasCambio, mensajeCliente } from "../cambios";
+import { accionCambio, columnasCambio, mensajeCliente, indicacionRecojo } from "../cambios";
+import { buildMercourierDraft, toMercourierInput } from "@/components/mercourier/mercourierGuide";
+import { buildBulkInput, buildBulkRows, type BulkShared } from "@/components/dinsides/dinsidesBulk";
 import { MarcaVinculado } from "../EtiquetasPedido";
 import { NuevaSolicitudDialog } from "../NuevaSolicitudDialog";
 import { SolicitudesTab } from "../SolicitudesTab";
@@ -198,4 +200,33 @@ it("el aviso de un caso se ve en la lista", async () => {
   api.getCambios.mockResolvedValue({ items: [caso({ aviso: "Falta aprobar el ajuste AJ-7 en Inventario." })] });
   mostrar(<SolicitudesTab />);
   expect(within(await screen.findByTestId("caso-ORD-1-C1")).getByText(/AJ-7/)).toBeInTheDocument();
+});
+
+describe("FEAT-44 T3 — recojo hacia el courier (§5)", () => {
+  const caso = (extra = {}) => [{ id: "c", codigo: "ORD-1-C1", tipo: "CAMBIO" as const, abierto: true, esVinculado: true, origen: "ORD-1", situacion: "En Preparados", entrega: ["1 × Polo M"], recoge: ["1 × Polo S"], ...extra }];
+  const pedido = (cambios: ReturnType<typeof caso>) => ({ id: "h", orderNumber: "ORD-2", grandTotal: 0, cambios }) as unknown as import("@/components/modals/GuideDetailsModal").OrderDetail;
+
+  it("la indicación dice qué recoger y qué entregar, y entra en el límite del courier", () => {
+    expect(indicacionRecojo(caso(), 200)).toBe("CAMBIO: recoger 1 × Polo S antes de entregar 1 × Polo M. Si no lo tiene, no entregar.");
+    expect(indicacionRecojo(caso({ entrega: [] }), 200)).toBe("RECOJO: recoger 1 × Polo S. No se entrega nada.");
+    expect(indicacionRecojo(caso({ recoge: ["x".repeat(300)] }), 200)).toHaveLength(200);
+    // Un faltante solo entrega; el pedido original no lleva la indicación; un ms-ventas viejo no manda `recoge`.
+    for (const c of [caso({ recoge: [] }), caso({ esVinculado: false }), caso({ recoge: undefined }), null]) expect(indicacionRecojo(c, 200)).toBe("");
+  });
+
+  it("MERCourier lo registra como cambio; un recojo solo, como entrega con indicación", () => {
+    const manda = (c: ReturnType<typeof caso>) => toMercourierInput(pedido(c), buildMercourierDraft(pedido(c), null));
+    expect(manda(caso())).toMatchObject({ isExchange: true, packageNotes: expect.stringContaining("recoger 1 × Polo S") });
+    expect(manda(caso({ entrega: [] }))).not.toHaveProperty("isExchange");
+    expect(manda(caso({ recoge: [] }))).not.toHaveProperty("packageNotes");
+  });
+
+  it("Dinsides usa su servicio de cambio o recojo solo en esa fila, y si la cuenta no lo tiene, observaciones", () => {
+    const shared = { servicio: "entrega", tamano: "estandar", fechaEnvio: "2027-01-04", contenido: "Ropa", recojoDireccion: "", recojoTurno: "" } as BulkShared;
+    const manda = (c: ReturnType<typeof caso>, servicios: string[]) => buildBulkInput(buildBulkRows([pedido(c)], [], servicios)[0], shared, null);
+    expect(manda(caso(), ["entrega", "cambio", "recojo"])).toMatchObject({ servicio: "cambio", observaciones: expect.stringContaining("CAMBIO") });
+    expect(manda(caso({ entrega: [] }), ["entrega", "recojo"]).servicio).toBe("recojo");
+    expect(manda(caso(), ["entrega"])).toMatchObject({ servicio: "entrega", observaciones: expect.stringContaining("CAMBIO") });
+    expect(manda(caso({ recoge: [] }), ["entrega", "cambio"])).not.toHaveProperty("observaciones");
+  });
 });
