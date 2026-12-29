@@ -276,11 +276,14 @@ describe("auditoría 30-11", () => {
           order({ orderId: "a", orderNumber: "ORD-A", bucket: "en_envio", status: "DESPACHADO", cobrar: 0, deliveryCost: 0 }),
           order({ orderId: "b", orderNumber: "ORD-B", bucket: "pendiente", status: "PREPARADO", cobrar: 0, deliveryCost: 0 }),
           order({ orderId: "c", orderNumber: "ORD-C", bucket: "retorno", status: "DESPACHADO", returnStatus: "EN_RETORNO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "d", orderNumber: "ORD-D", bucket: "en_envio", status: "ASIGNADO_A_GUIA", cobrar: 0, deliveryCost: 0 }),
         ],
       }),
     );
     expect(within(rowOf(dialog, "ORD-A")).getAllByRole("button", { name: "Iniciar retorno" })).toHaveLength(1);
     expect(within(rowOf(dialog, "ORD-B")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    // Solo asignado a la guía: todavía no salió, no hay nada que devolver.
+    expect(within(rowOf(dialog, "ORD-D")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
     // Ya en retorno: no se pide dos veces, se espera a que llegue.
     expect(within(rowOf(dialog, "ORD-C")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
     expect(within(rowOf(dialog, "ORD-C")).getByRole("button", { name: "Llegó al almacén" })).toBeInTheDocument();

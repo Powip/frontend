@@ -59,6 +59,9 @@ export const GRE_STATUS_LABEL: Record<DespatchAdviceStatus, string> = {
   REJECTED: "Rechazada",
 };
 
+/** Estado que se muestra (PDF, reporte) cuando la empresa dio de baja la guía en SUNAT SOL. */
+export const GRE_VOIDED_IN_SOL_LABEL = "Dada de baja en SUNAT SOL";
+
 export const GRE_STATUS_CLASS: Record<DespatchAdviceStatus, string> = {
   PENDING: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   SENT: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",

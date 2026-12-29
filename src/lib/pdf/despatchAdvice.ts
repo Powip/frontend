@@ -1,5 +1,11 @@
 import type { DespatchAdvice } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
-import { GRE_DOCUMENT_TYPE_LABEL, GRE_MODE_LABEL, GRE_REASON_LABEL, GRE_STATUS_LABEL } from "@/features/sunat/despatch-advice/utils/gre-form";
+import {
+  GRE_DOCUMENT_TYPE_LABEL,
+  GRE_MODE_LABEL,
+  GRE_REASON_LABEL,
+  GRE_STATUS_LABEL,
+  GRE_VOIDED_IN_SOL_LABEL,
+} from "@/features/sunat/despatch-advice/utils/gre-form";
 import type { PdfDocSpec } from "./document";
 
 // FEAT-24 H12 — representación impresa de la guía de remisión remitente, armada
@@ -33,7 +39,9 @@ export interface DespatchAdvicePdfOptions {
 export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchAdvicePdfOptions = {}): PdfDocSpec {
   const payload = advice.payload;
   const issuer = options.issuer && options.issuer.ruc === advice.rucIssuer ? options.issuer : null;
-  const accepted = advice.status === "ACCEPTED" || advice.status === "ACCEPTED_WITH_OBSERVATION";
+  // Dada de baja en SUNAT SOL: ya no sirve para trasladar, aunque su estado siga «aceptada».
+  const voidedInSol = Boolean(advice.voidedInSolAt);
+  const accepted = !voidedInSol && (advice.status === "ACCEPTED" || advice.status === "ACCEPTED_WITH_OBSERVATION");
   const recipient = payload.recipient
     ? `${GRE_DOCUMENT_TYPE_LABEL[payload.recipient.identityDocumentType] ?? "Doc."} ${payload.recipient.identityDocumentNumber} · ${payload.recipient.name}`
     : "La propia empresa";
@@ -61,7 +69,7 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
     date: day(advice.issueDate),
     meta: [
       ["Emisor", issuer ? `${issuer.razonSocial} · RUC ${advice.rucIssuer}` : `RUC ${advice.rucIssuer}`],
-      ["Estado SUNAT", GRE_STATUS_LABEL[advice.status] ?? advice.status],
+      ["Estado SUNAT", voidedInSol ? GRE_VOIDED_IN_SOL_LABEL : (GRE_STATUS_LABEL[advice.status] ?? advice.status)],
       ["Motivo", `${advice.transferReason} · ${GRE_REASON_LABEL[advice.transferReason] ?? ""}`],
       ["Modalidad", `${advice.transportMode} · ${GRE_MODE_LABEL[advice.transportMode] ?? ""}`],
       [advice.transportMode === "01" ? "Entrega al transportista" : "Inicio del traslado", day(payload.transferStartDate)],
@@ -87,7 +95,9 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
         align: ["right", "left", "left", "right", "left"],
       },
     ],
-    note: accepted
+    note: voidedInSol
+      ? "Sin validez para trasladar mercadería: esta guía fue dada de baja en SUNAT SOL."
+      : accepted
       ? `Representación impresa de la guía de remisión electrónica remitente.${payload.note ? ` Nota: ${payload.note}` : ""}`
       : `Sin validez para trasladar mercadería: SUNAT todavía no aceptó esta guía (${(GRE_STATUS_LABEL[advice.status] ?? advice.status).toLowerCase()}).`,
     ...(accepted && options.qrDataUrl ? { image: { dataUrl: options.qrDataUrl, caption: "Consulta esta guía en SUNAT escaneando el código QR." } } : {}),
