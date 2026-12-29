@@ -1,20 +1,22 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { dateTimeLabel, soles } from "@/components/liquidaciones-courier/liquidationFormat";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDevoluciones } from "@/hooks/useCambios";
-import { anularCambio, type Cambio, cerrarSinCambio, devolverDineroCambio, reprogramarCambio } from "@/services/cambiosService";
+import { anularCambio, type Cambio, cerrarSinCambio, consultarShalom, devolverDineroCambio, reprogramarCambio, retornoPedido } from "@/services/cambiosService";
 import type { OrderStatus } from "@/interfaces/IOrder";
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import {
   diasTexto, ETAPAS, mensajeCliente, movimientosStock, PARTES, type PasoCambio, precioAcordado, quePasoTexto, seEntrega, siguientePaso, SOLUCIONES, TIPO_CAMBIO, tonoCambio,
 } from "./cambios";
 import { copiarMensaje } from "./MensajeCliente";
+import { DevolucionShalomPanel } from "./DevolucionShalomPanel";
 import { Aviso, Pildora } from "./piezas";
 import { RecepcionCambio } from "./RecepcionCambio";
 import { useAccionCambio, usePermisosCambio } from "./useAccionCambio";
@@ -28,14 +30,27 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
   const permisos = usePermisosCambio();
   const siguiente = siguientePaso(c);
   const puede = !!siguiente && permisos[siguiente.quien];
-  const [paso, setPaso] = useState<"" | "anular" | "cerrar" | "devolver" | "recibir">(
-    puede && siguiente?.paso === pasoInicial && (pasoInicial === "recibir" || pasoInicial === "devolver") ? pasoInicial : "",
+  const [paso, setPaso] = useState<"" | "anular" | "cerrar" | "devolver" | "recibir" | "guia" | "retorno">(
+    puede && siguiente?.paso === pasoInicial && (pasoInicial === "recibir" || pasoInicial === "devolver" || pasoInicial === "guia" || pasoInicial === "retorno") ? pasoInicial : "",
   );
   const [medio, setMedio] = useState("");
   const [operacion, setOperacion] = useState("");
   const accion = useAccionCambio(onCambio);
   const { ocupado } = accion;
   const hacer = async (que: () => Promise<unknown>, listo: string) => { if (await accion.hacer(que, listo)) setPaso(""); };
+  const consultar = () => void accion.hacer(async () => {
+    const r = await consultarShalom(c.id);
+    if (r.consultado) toast.success(`Shalom: ${r.estadoTexto}.`);
+    else toast.error("Shalom no respondió. Queda lo último que se sabía; intenta más tarde.");
+  }, "");
+  // Se tocó «Consultar Shalom» en la lista: se consulta al abrir, una sola vez.
+  const consultado = useRef(false);
+  useEffect(() => {
+    if (pasoInicial !== "consultar" || siguiente?.paso !== "consultar" || !puede || consultado.current) return;
+    consultado.current = true;
+    consultar();
+  });
+  const tocar = (p?: PasoCambio) => (p === "consultar" ? consultar() : setPaso(p === "devolver" || p === "guia" || p === "retorno" ? p : "recibir"));
   const devolucion = useDevoluciones(!!c.recoge?.length).data?.items.find((d) => d.id === c.id);
   const entrega = seEntrega(c);
   const recoge = c.recoge ?? [];
@@ -49,13 +64,27 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
   const linea: Array<[string, boolean, string]> = [
     ["Acuerdo con el cliente", true, [dateTimeLabel(c.creadoEn), c.creadoNombre].filter(Boolean).join(" · ")],
   ];
-  if (c.cerradoSinCambio) linea.push(["No se hizo: el cliente se queda con el que tiene", true, dateTimeLabel(c.cerradoEn)]);
+  const sh = c.porAgencia ? c.devolucion : null;
+  if (sh) {
+    const mando = !!c.etapa && c.etapa !== "espera";
+    linea.push(
+      ["Cliente deja el producto en Shalom y manda guía, código y clave", mando || (!!sh.guia && !sh.falta), sh.guia ? `Guía ${sh.guia}` : ""],
+      ["Llega a tu agencia", !!sh.llegoEn || ["agencia", "diferencia", "recibido", "retorno"].includes(c.etapa ?? ""), sh.llegoEn ? dateTimeLabel(sh.llegoEn) : ""],
+    );
+  }
+  if (sh?.retornoPaga) linea.push(
+    ["No pasó la revisión: sin cambio", true, `el retorno lo paga ${sh.retornoPaga === "cliente" ? "el cliente" : "el negocio"}`],
+    ["Retorno al cliente pedido en Shalom", !!sh.retornoPedidoEn, sh.retornoPedidoEn ? dateTimeLabel(sh.retornoPedidoEn) : ""],
+  );
+  else if (c.cerradoSinCambio) linea.push(["No se hizo: el cliente se queda con el que tiene", true, dateTimeLabel(c.cerradoEn)]);
   else {
+    const recibido: [string, boolean, string] = [sh ? "Se recoge en Shalom y entra a almacén" : "Almacén recibe el producto", c.etapa === "recibido", c.etapa === "recibido" ? [c.recibidoEn && dateTimeLabel(c.recibidoEn), c.recibidoNombre].filter(Boolean).join(" · ") : ""];
+    if (sh) linea.push(recibido);
     if (c.vinculado) linea.push(
-      [recoge.length ? (entrega.length ? "Sale a ruta: entrega y recoge" : "Sale a recoger") : "Sale el producto", salio, c.vinculadoCourier ?? ""],
+      [recoge.length && !sh ? (entrega.length ? "Sale a ruta: entrega y recoge" : "Sale a recoger") : "Sale el producto", salio, c.vinculadoCourier ?? ""],
       ["Entregado y validado", c.vinculadoEstado === "ENTREGADO", ""],
     );
-    if (recoge.length) linea.push(["Almacén recibe el producto", c.etapa === "recibido", c.etapa === "recibido" ? [c.recibidoEn && dateTimeLabel(c.recibidoEn), c.recibidoNombre].filter(Boolean).join(" · ") : ""]);
+    if (recoge.length && !sh) linea.push(recibido);
     if (c.cobrar > 0) linea.push([`Cobro de ${soles(c.cobrar)}`, pagado, c.momentoPago === "antes" ? "antes de enviar" : "al recibir"]);
     if (devuelve) linea.push(["Dinero devuelto", !!c.dineroDevueltoEn, c.dineroDevueltoEn ? [dateTimeLabel(c.dineroDevueltoEn), c.dineroDevueltoMedio].filter(Boolean).join(" · ") : ""]);
     if (c.aFavor > 0 && c.destinoAFavor === "saldo") linea.push(["Saldo a favor registrado", c.estado === "cerrado", ""]);
@@ -91,7 +120,7 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
 
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         {entrega.length > 0 && <Dato t="Se entrega">{entrega.join(", ")}</Dato>}
-        {recoge.length > 0 && <Dato t="Se recoge">{recoge.join(", ")}</Dato>}
+        {recoge.length > 0 && <Dato t={c.porAgencia ? "Lo envía el cliente" : "Se recoge"}>{recoge.join(", ")}</Dato>}
         {!entrega.length && !recoge.length && <p className="sm:col-span-2">No hay envío. Solo se ajustó el pedido.</p>}
         {c.vinculado && <Dato t="Pedido vinculado">{c.vinculado}{c.vinculadoEstado ? ` · ${getStatusLabel(c.vinculadoEstado as OrderStatus)}` : ""}</Dato>}
         {c.causa && <Dato t="Error de">{PARTES[c.causa]}</Dato>}
@@ -122,7 +151,17 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
         </details>
       )}
 
-      {paso === "recibir" && siguiente?.paso === "recibir" && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} />}
+      {c.porAgencia && paso !== "recibir" && <DevolucionShalomPanel cambio={c} permisos={permisos} accion={accion} editando={paso === "guia"} onEditar={(abrir) => setPaso(abrir ? "guia" : "")} />}
+      {paso === "retorno" && siguiente?.paso === "retorno" && (
+        <Caja>
+          <p><b>¿Ya pediste el retorno a Shalom?</b> El caso se cierra sin cambio{c.vinculado ? ` y ${c.vinculado} se anula` : ""}. El cliente se queda con su producto.</p>
+          <div className="flex gap-2">
+            <Button size="sm" disabled={ocupado} onClick={() => void hacer(() => retornoPedido(c.id), `${c.codigo} cerrado sin cambio.`)}>Sí, ya lo pedí</Button>
+            <Button size="sm" variant="outline" disabled={ocupado} onClick={() => setPaso("")}>No</Button>
+          </div>
+        </Caja>
+      )}
+      {paso === "recibir" && c.puedeRecibir && <RecepcionCambio cambio={c} admin={permisos.admin} accion={accion} onListo={() => setPaso("")} onClose={onClose} />}
       {paso === "cerrar" && (
         <Caja>
           <p><b>¿Cerrar sin cambio?</b> El cliente se queda con el producto que tiene, el pedido vuelve a su total de antes{c.vinculado ? ` y ${c.vinculado} se anula` : ""}.</p>
@@ -168,7 +207,9 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         {c.estado !== "anulado" && (
-          <Button variant="outline" onClick={() => void copiarMensaje(mensajeCliente({ ...c, entrega, recoge, sinCambio: c.cerradoSinCambio, enAgencia }))}>Copiar mensaje</Button>
+          <Button variant="outline" onClick={() => void copiarMensaje(mensajeCliente({
+            ...c, entrega, recoge: sh && c.etapa === "recibido" ? [] : recoge, sinCambio: c.cerradoSinCambio, enAgencia, retornoPaga: sh?.retornoPaga,
+          }))}>Copiar mensaje</Button>
         )}
         {c.puedeAnular && permisos.crear && !paso && <Button variant="outline" className="text-destructive" onClick={() => setPaso("anular")}>Anular</Button>}
         <span className="flex-1" />
@@ -179,10 +220,12 @@ export function CambioDetalle({ cambio: c, enAgencia, pasoInicial, onCambio, onC
               onClick={() => void hacer(() => reprogramarCambio(c.id), "Reprogramado. Vuelve a salir desde Preparados.")}>Reprogramar</Button>
           </>
         )}
+        {/* Shalom puede haberlo entregado aunque falte un dato del cliente. */}
+        {!paso && c.puedeRecibir && siguiente?.paso !== "recibir" && permisos.recibir && <Button variant="outline" disabled={ocupado} onClick={() => setPaso("recibir")}>Recibir</Button>}
         {!paso && siguiente && !c.noSeHizo && (puede
           ? siguiente.href
             ? <Button asChild><Link href={siguiente.href} onClick={onClose}>{siguiente.texto}</Link></Button>
-            : <Button onClick={() => setPaso(siguiente.paso === "devolver" ? "devolver" : "recibir")}>{siguiente.texto}</Button>
+            : <Button disabled={ocupado} onClick={() => tocar(siguiente.paso)}>{siguiente.texto}</Button>
           : <span className="text-sm text-muted-foreground">{QUIEN[siguiente.quien]}</span>)}
         <Button variant="outline" onClick={onClose}>Cerrar</Button>
       </div>

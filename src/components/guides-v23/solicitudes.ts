@@ -1,5 +1,5 @@
 import type { AccionSolicitud, DestinoSolicitud, EstadoSolicitud, MetodoDestino, Solicitud, SolicitudContexto, TipoSolicitud } from "@/services/solicitudesService";
-import { agenciaParaCliente } from "./agenciasShalom";
+import { agenciaParaCliente } from "./agenciaParaCliente";
 import type { Tono } from "./piezas";
 
 // FEAT-43 T4 — textos y reglas de las solicitudes de cambio, sin pantalla.
