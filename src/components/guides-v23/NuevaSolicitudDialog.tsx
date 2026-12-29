@@ -26,7 +26,7 @@ import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import { AgenciaOlvaField } from "./AgenciaOlvaField";
 import { DestinoVista } from "./DestinoVista";
 import { Opcion } from "./piezas";
-import { abierta, type AgenciaDe, courierDeAgencias, pedidoCerrado, TIPOS, TIPOS_ORDEN } from "./solicitudes";
+import { abierta, type AgenciaDe, agenciaEscrita, courierDeAgencias, pedidoCerrado, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CAPTURA_MAX = 5 * 1024 * 1024;
 
@@ -116,13 +116,17 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
   const previas = useSolicitudes(orderId).data;
   const [tipo, setTipo] = useState<TipoSolicitud>(tipoInicial);
   const [zona, setZona] = useState(() => quotationLocation(ctx.destino));
-  const [enAgencia, setEnAgencia] = useState(ctx.destino ? ctx.destino.type === "AGENCY" : false);
+  const delPedido = courierDeAgencias(ctx.courier);
+  // Vendido «a domicilio» con la agencia escrita como dirección: se abre con la lista de agencias.
+  const escrita = agenciaEscrita(ctx.destino?.agency || ctx.destino?.address);
+  const [enAgencia, setEnAgencia] = useState(
+    ctx.destino?.type === "AGENCY" || (escrita !== null && (ctx.alInstante || escrita === delPedido)),
+  );
   const [agencia, setAgencia] = useState({ nombre: "", id: "", api: "" });
   const [catalogoCaido, setCatalogoCaido] = useState(false);
   const [olvaCaido, setOlvaCaido] = useState(false);
-  const delPedido = courierDeAgencias(ctx.courier);
   // Sin un courier con lista, un pedido que ya recoge en agencia sigue con su agencia escrita (Marvisur, Flores...).
-  const [agenciaDe, setAgenciaDe] = useState<AgenciaDe>(delPedido ?? (ctx.destino?.type === "AGENCY" ? "otra" : "shalom"));
+  const [agenciaDe, setAgenciaDe] = useState<AgenciaDe>(delPedido ?? escrita ?? (ctx.destino?.type === "AGENCY" ? "otra" : "shalom"));
   const aDomicilio = ctx.destino?.type === "HOME" ? ctx.destino : null;
   const [direccion, setDireccion] = useState(aDomicilio?.address ?? "");
   const [referencia, setReferencia] = useState(aDomicilio?.reference ?? "");

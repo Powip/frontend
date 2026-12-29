@@ -132,6 +132,24 @@ it("a agencia: elige Shalom u Olva, muestra cómo queda y avisa que cambia el co
   }));
 });
 
+it("con la agencia escrita como dirección se abre en la lista de ese courier", async () => {
+  const con = (address: string, extra = {}) => ({ ...conIndriver, courier: "OTROS", destino: { ...conIndriver.destino, address }, ...extra });
+  api.getSolicitudContexto.mockResolvedValue(con("AGENCIA SHALOM MAZUKO"));
+  const { unmount } = mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByText("Lista de Shalom")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "A domicilio" }));
+  expect(screen.getByLabelText("Dirección correcta")).toHaveValue("AGENCIA SHALOM MAZUKO");
+  unmount();
+  api.getSolicitudContexto.mockResolvedValue(con("Olva Caraz"));
+  const olva = mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByRole("button", { name: "Agencia Olva Ate" })).toBeInTheDocument();
+  olva.unmount();
+  // Ya salió con otro courier: queda como está.
+  api.getSolicitudContexto.mockResolvedValue(con("Agencia Shalom Mazuko", { courier: "Indriver 1", alInstante: false }));
+  mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByLabelText("Dirección correcta")).toBeInTheDocument();
+});
+
 it("a domicilio: guarda referencia y enlace de Google Maps con su punto, y rechaza un enlace incompleto", async () => {
   api.getSolicitudContexto.mockResolvedValue(conIndriver);
   api.crearSolicitud.mockResolvedValue({ id: "x", estado: "resuelta" });
