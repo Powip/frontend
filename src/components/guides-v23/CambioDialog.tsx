@@ -65,6 +65,8 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
   /** Sin respuesta del servidor: solo se puede reintentar lo mismo, para no duplicarlo. */
   const [incierto, setIncierto] = useState("");
   const clave = useRef(newExchangeKey());
+  /** El doble clic llega antes de que se vuelva a dibujar el botón deshabilitado. */
+  const enCurso = useRef(false);
   const poner = (c: Partial<CambioForm>) => setF((v) => ({ ...v, ...c }));
   const ponerLinea = (item: ItemPedidoCambio, c: Partial<LineaForm>) =>
     setF((v) => ({ ...v, lineas: { ...v.lineas, [item.id]: { ...(v.lineas[item.id] ?? lineaVacia(item.libres)), ...c } } }));
@@ -98,7 +100,8 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
   );
 
   const guardar = async () => {
-    if (falta || guardando || !calculo) return;
+    if (falta || enCurso.current || !calculo) return;
+    enCurso.current = true;
     setGuardando(true);
     try {
       const c = await crearCambio(pedido.orderId, { ...armarCambio(f, items, costo, calculo.aFavor), operationId: clave.current });
@@ -116,6 +119,7 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
         toast.error(fallo.message);
         void queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
       } else setIncierto(fallo.message);
+      enCurso.current = false;
       setGuardando(false);
     }
   };

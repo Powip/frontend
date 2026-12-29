@@ -32,6 +32,8 @@ export function SolicitudesPedido({ orderId, pedido, cerrado, sale, faltaAgencia
   const [detalle, setDetalle] = useState<string | null>(null);
   if (!v23) return null;
   const accion = accionCambio(pedido);
+  // Con un caso en curso, «Ver cambio» va en su propia tarjeta, más abajo.
+  const nuevo = accion && !("id" in accion) ? accion : null;
   const caja = "flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm";
   return (
     <div className="space-y-3" data-testid="solicitudes-pedido">
@@ -47,11 +49,11 @@ export function SolicitudesPedido({ orderId, pedido, cerrado, sale, faltaAgencia
         <p className="min-w-0 flex-[1_1_240px]">
           <b>¿Hay un error en estos datos?</b>
           <span className="block text-muted-foreground">
-            {cerrado ? "El pedido ya está cerrado. Si faltó algo o hay que cambiarlo, regístralo aquí." : sale ? "Destino, segundo contacto o clave. Lo hace el administrador." : "Todavía no sale: corrígelo al instante."}
+            {cerrado ? `El pedido ya está cerrado.${nuevo ? " Si faltó algo o hay que cambiarlo, regístralo aquí." : ""}` : sale ? "Destino, segundo contacto o clave. Lo hace el administrador." : "Todavía no sale: corrígelo al instante."}
           </span>
         </p>
         {!cerrado && <Button size="sm" variant="outline" onClick={() => setAbierto(true)}>{sale ? "Pedir un cambio" : "Cambiar datos"}</Button>}
-        {accion && <Button size="sm" variant="outline" onClick={() => onCambio("id" in accion ? accion.id : undefined)}>{accion.texto}</Button>}
+        {nuevo && <Button size="sm" variant="outline" onClick={() => onCambio()}>{nuevo.texto}</Button>}
       </div>
       {data?.items?.map((s) => (
         <div key={s.id} className={`${caja} border-amber-200 bg-[#fff8e6] dark:border-amber-500/30 dark:bg-amber-500/10`}>
