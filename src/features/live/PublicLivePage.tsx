@@ -21,6 +21,8 @@ import LiveManualPaymentDialog from "./LiveManualPaymentDialog";
 import LiveProductDetailDialog, { groupContent } from "./LiveProductDetailDialog";
 import { createLivePolling, type LivePollingController } from "./livePolling";
 import LiveCheckoutDelivery from "./LiveCheckoutDelivery";
+import LiveBagCard from "./LiveBagCard";
+import { bagDate, bagIsOpen } from "./liveBag";
 import { addLine, itemsToSeparate, lineMaximum, linesPrice, linesUnits, removeLine, separatedNotice, type SeparateLine } from "./liveLines";
 import {
   getPublicLive,
@@ -523,6 +525,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
                 Cargando catálogo…
               </p>
             ) : null}
+            {data?.bag ? <LiveBagCard bag={data.bag} linkClassName={ghost} /> : null}
             {purchases.map((o) => (
               <article
                 key={o.orderNumber || o.id}
@@ -678,6 +681,23 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
               </DialogDescription>
             </DialogHeader>
             {timer ? <LiveReservationTimer reservation={timer} serverNow={data.serverNow} /> : null}
+            {data.bag && bagIsOpen(data.bag) ? (
+              <p data-testid="cart-bag-notice" className="rounded-2xl bg-[var(--acc-soft)] px-3.5 py-3 text-[13.5px] text-[var(--b-ink)]">
+                🛍 Se suma a tu bolsa {data.bag.orderNumber ? <b>{data.bag.orderNumber}</b> : null} (
+                {data.bag.units} {data.bag.units === 1 ? "prenda" : "prendas"}) · se envía el{" "}
+                {bagDate(data.bag.expiresAt)} o cuando tú pidas.{" "}
+                {data.bag.shipping.when === "CLOSING"
+                  ? "El envío se paga al cerrar tu bolsa."
+                  : "No pagas envío otra vez."}
+              </p>
+            ) : data.config.bag?.enabled ? (
+              <p data-testid="cart-bag-notice" className="rounded-2xl bg-[var(--acc-soft)] px-3.5 py-3 text-[13.5px] text-[var(--b-ink)]">
+                🛍 <b>¿Vas a seguir comprando?</b> Todo lo que compres hasta el{" "}
+                {bagDate(new Date(Date.parse(data.serverNow) + data.config.bag.days * 86400000).toISOString())} va en
+                un solo envío.
+                {data.config.bag.shipping === "CLOSING" ? " El envío lo pagas al final." : ""}
+              </p>
+            ) : null}
             {reservations.map((r) => {
               const product = data.products.find((p) => p.variantId === r.variantId);
               return (

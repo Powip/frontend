@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import LiveAgreementEditor, { agreementDraft, draftAgreement, type AgreementDraft } from "./LiveAgreementEditor";
 import LiveCopyButton from "./LiveCopyButton";
+import LiveCreatorPacksSettings from "./LiveCreatorPacksSettings";
 import LiveSellerAccessCard, { IssuedLinkDialog, type IssuedLink } from "./LiveSellerAccessCard";
 import LiveSellerSalesView from "./LiveSellerSales";
 import { LiveEmpty, LiveErrorBanner, LiveFieldError, LivePanel, LiveSaveState } from "./LiveShared";
@@ -306,6 +307,13 @@ export default function LiveSellersPanel({
         onSaved={(suggestedAgreement, discountBearer) =>
           setData((d) => (d ? { ...d, suggestedAgreement, discountBearer } : d))
         }
+      />
+      <LiveCreatorPacksSettings
+        key={JSON.stringify(data.creatorPacks ?? null)}
+        storeId={storeId}
+        value={data.creatorPacks ?? { mode: "negocio", maxDiscountPct: 10 }}
+        disabled={!canManage}
+        onSaved={(creatorPacks) => setData((d) => (d ? { ...d, creatorPacks } : d))}
       />
       {agreementFor ? (
         <AgreementDialog

@@ -3,8 +3,12 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 import { LINK_CHANNEL_PARAM } from "./liveLinks";
 import type {
+  LiveAdminBag,
   LiveAgreement,
+  LiveBagConfig,
+  LiveBagView,
   LiveCheckout,
+  LiveCheckoutSnapshot,
   LiveConfig,
   LiveConsoleData,
   LiveCustomer,
@@ -102,7 +106,10 @@ export async function updateLiveProducts(
     )
   ).data;
 }
-export async function updateLiveConfig(storeId: string, input: Partial<LiveConfig>) {
+export async function updateLiveConfig(
+  storeId: string,
+  input: Partial<Omit<LiveConfig, "bag">> & { bag?: Partial<LiveBagConfig> },
+) {
   return (
     await axiosAuth.patch<{ config: LiveConfig; serverNow: string }>(
       `${adminPath(storeId)}/config`,
@@ -282,6 +289,18 @@ export async function updateLiveSuggestedAgreement(
     )
   ).data;
 }
+/** Punto 17: quién arma los packs de las creadoras (y, con límites, cuánto pueden bajar del precio live). */
+export async function updateLiveCreatorPacks(
+  storeId: string,
+  config: import("./types").LiveCreatorPacksConfig,
+) {
+  return (
+    await axiosAuth.put<{ creatorPacks: import("./types").LiveCreatorPacksConfig }>(
+      `${sellersPath(storeId)}/creator-packs`,
+      config,
+    )
+  ).data;
+}
 /**
  * FEAT-32 M7 — detalle del producto en la vitrina (fotos, descripciones y características), al abrir «Ver
  * detalle»; nunca en el polling. 404 si no está en la vitrina, 503 si ms-products no responde.
@@ -339,6 +358,7 @@ export async function quoteLivePurchase(storeId: string, visitor: string, input:
     customer: cleaned.customer,
     delivery: cleaned.delivery,
     receipt: cleaned.receipt,
+    ...(cleaned.payMode ? { payMode: cleaned.payMode } : {}),
   };
   return (
     await axios.post<LiveQuote>(`${publicPath(storeId)}/quote`, quote, anonymousOptions(visitor))
@@ -460,6 +480,44 @@ export async function createLivePaymentLink(storeId: string, reservationId: stri
     await axiosAuth.post<{ url: string; serverNow: string }>(
       `${adminPath(storeId)}/reservations/${encodeURIComponent(reservationId)}/payment-link`,
       {},
+    )
+  ).data;
+}
+
+/** Punto 18: bolsas abiertas del negocio (Apartados › Bolsas abiertas). */
+export async function getLiveBags(storeId: string, signal?: AbortSignal) {
+  return (
+    await axiosAuth.get<{ bags: LiveAdminBag[]; serverNow: string }>(`${adminPath(storeId)}/bags`, { signal })
+  ).data;
+}
+/** Cierra la bolsa y la pasa a despacho; si falta plata, el servidor deja el link de pago. */
+export async function closeLiveBag(storeId: string, bagId: string) {
+  return (
+    await axiosAuth.post<{ bag: LiveBagView; serverNow: string }>(
+      `${adminPath(storeId)}/bags/${encodeURIComponent(bagId)}/close`,
+      {},
+    )
+  ).data;
+}
+/** Link del pedido del cliente (`/p/<token>`) para que pague lo que falta de su bolsa. */
+export async function liveBagPaymentLink(storeId: string, bagId: string) {
+  return (
+    await axiosAuth.post<{ url: string; due: number }>(
+      `${adminPath(storeId)}/bags/${encodeURIComponent(bagId)}/payment-link`,
+      {},
+    )
+  ).data;
+}
+/**
+ * Punto 18: el cliente pide su envío desde el link del pedido. Con saldo, devuelve un cobro de Yape
+ * (`checkout`) y la bolsa se cierra cuando manda el comprobante; sin saldo, se cierra de una vez.
+ */
+export async function shipLiveBag(token: string) {
+  return (
+    await axios.post<{ bag: LiveBagView; checkout: LiveCheckoutSnapshot | null; serverNow: string }>(
+      `${BASE}/orders/${encodeURIComponent(token)}/bag/ship`,
+      {},
+      { timeout: 20000, withCredentials: false },
     )
   ).data;
 }
