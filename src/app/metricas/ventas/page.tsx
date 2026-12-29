@@ -1,5 +1,6 @@
 "use client";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { reportCurrencyLabel } from "@/components/dashboard/ReportCurrencySelector";
 
 import { useState, useMemo } from "react";
@@ -73,7 +74,7 @@ export default function MetricasVentasPage() {
     retry,
   } = useMetricOrders();
   const { currency = "PEN" } = useDashboardScope();
-  const orders = allOrders;
+  const orders = useMemo(() => allOrders.filter(esVentaPropia), [allOrders]);
   const currencyPrefix = reportCurrencyLabel(currency);
 
   // Date range
