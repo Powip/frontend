@@ -59,7 +59,7 @@ function errorMessage(caught: unknown): string {
 /** Campanita de POWIP con las alertas de WhatsApp (X5, C-31). Solo se monta para administradores. */
 export function WhatsAppNotificationsBell() {
   // FEAT-44: no se marca como leído; desaparece cuando se resuelve.
-  const atrasadas = useDevoluciones().data?.atrasadas.total ?? 0;
+  const atrasadas = useDevoluciones().data?.atrasadas?.total ?? 0;
   const [now, setNow] = useState(() => new Date());
   const query = useQuery({
     queryKey: WHATSAPP_NOTIFICATIONS_QUERY_KEY,
