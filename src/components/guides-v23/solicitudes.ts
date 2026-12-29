@@ -26,6 +26,9 @@ export const claveValida = (clave: string) =>
 export type AgenciaDe = "shalom" | "olva" | "otra";
 export const courierDeAgencias = (courier?: string | null): "shalom" | "olva" | null =>
   /^\s*shalom\b/i.test(courier ?? "") ? "shalom" : /^\s*olva\b/i.test(courier ?? "") ? "olva" : null;
+/** Agencia de Shalom u Olva escrita a mano como dirección o agencia («AGENCIA SHALOM MAZUKO»). */
+export const agenciaEscrita = (texto?: string | null): "shalom" | "olva" | null =>
+  /\bshalom\b/i.test(texto ?? "") ? "shalom" : /\bolva\b/i.test(texto ?? "") ? "olva" : null;
 
 export const lugar = (d?: DestinoSolicitud | null) =>
   d ? [d.agency || d.address, d.district, d.province !== d.district ? d.province : null].filter(Boolean).join(", ") || "Sin destino" : "Sin destino";
