@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { dateTimeLabel, soles } from "@/components/liquidaciones-courier/liquidationFormat";
@@ -29,13 +29,16 @@ export function CambioDetalle({ cambio: c, enAgencia, onCambio, onClose }: { cam
   const [medio, setMedio] = useState("");
   const [operacion, setOperacion] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  /** El doble clic llega antes de que se vuelva a dibujar el botón deshabilitado. */
+  const enCurso = useRef(false);
   const entrega = seEntrega(c);
   const devuelve = c.aFavor > 0 && c.destinoAFavor === "devolver";
   const porDevolver = devuelve && !c.dineroDevueltoEn && c.estado === "abierto";
   const registraDinero = hasAdminAccess(auth?.user?.role) || hasPermission("VIEW_FINANCES");
 
   const hacer = async (accion: () => Promise<unknown>, listo: string) => {
-    if (ocupado) return;
+    if (enCurso.current) return;
+    enCurso.current = true;
     setOcupado(true);
     try {
       await accion();
@@ -48,6 +51,7 @@ export function CambioDetalle({ cambio: c, enAgencia, onCambio, onClose }: { cam
       // También si falló: otra persona pudo haberlo cambiado.
       await queryClient.invalidateQueries({ queryKey: [SOLICITUDES_KEY] });
       void invalidarPedidos();
+      enCurso.current = false;
       setOcupado(false);
     }
   };
