@@ -4269,6 +4269,33 @@ function RegistrarVentaContent() {
                             setShalomAgencyApiName("");
                           }}
                         />
+                        {/* «Otros» con Shalom escrito a mano: se ofrece la lista para que la guía salga con su agencia. */}
+                        {/shalom/i.test(orderDeliveryAgency) && !shalomCatalogDown && (
+                          <div className="space-y-1 pt-2">
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              ¿Va por Shalom? Elige la agencia de la lista: así la guía ya sale con ella. Si Shalom no aparece en
+                              «Método de envío», habilítalo en Envíos por canal para esta tienda.
+                            </p>
+                            <ShalomAgencyField
+                              label="Agencia de Shalom (destino)"
+                              selectedAgency={shalomAgencyApiName}
+                              onSelect={handleShalomAgencySelect}
+                              onClear={() => {
+                                setShalomAgencyApiName("");
+                                setShalomAgencyId("");
+                                setOrderDeliveryAgency("SHALOM");
+                              }}
+                              onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                              location={{
+                                department: destination.department,
+                                province: destination.province,
+                                district: destination.district,
+                              }}
+                              disabled={isSubmitting}
+                              required={false}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (

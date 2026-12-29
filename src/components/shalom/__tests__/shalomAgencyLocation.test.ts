@@ -1,5 +1,5 @@
 import type { ShalomAgencyOption } from "@/services/shalomService";
-import { agencyLocationKey, filterAgenciesByLocation, hasAgencyLocation } from "../shalomAgencyLocation";
+import { agencyLocationKey, filterAgenciesByLocation, hasAgencyLocation, isGenericShalomAgency, suggestAgencyFromAddress } from "../shalomAgencyLocation";
 
 const agency = (nombre: string, departamento: string, provincia: string, direccion = ""): ShalomAgencyOption => ({
   id_agencia: nombre, nombre_agencia: nombre, api_name: `${nombre} API`, direccion, ter_aereo: 0, departamento, provincia,
@@ -90,5 +90,27 @@ describe("ubicación del cliente", () => {
       .toBe(agencyLocationKey({ department: "san martin", province: "Lima", district: "BRENA" }));
     expect(agencyLocationKey({ department: "Lima", province: "Lima", district: "Surco" }))
       .not.toBe(agencyLocationKey({ department: "Lima", province: "Lima", district: "Miraflores" }));
+  });
+});
+
+describe("agencia escrita a mano", () => {
+  const de = (id: string, api_name: string, provincia: string): ShalomAgencyOption => ({
+    id_agencia: id, nombre_agencia: api_name, api_name, direccion: "", ter_aereo: 0, departamento: "", provincia,
+  });
+  const lista = [de("1", "VISTA ALEGRE", "TRUJILLO"), de("2", "VISTA ALEGRE CO", "NAZCA"), de("3", "VISTA", "NAZCA")];
+
+  it("«SHALOM» a secas no es una agencia; con un lugar, sí", () => {
+    expect(["SHALOM", "Agencia Shalom", "shalom aéreo"].every(isGenericShalomAgency)).toBe(true);
+    expect(["Shalom Huaraz", "Av. Grau", "", null].some(isGenericShalomAgency)).toBe(false);
+  });
+
+  it("sugiere la de nombre más largo escrita en la dirección, de la provincia del cliente", () => {
+    expect(suggestAgencyFromAddress(lista, "VISTA ALEGRE CO SHALOM", "Nazca")?.id_agencia).toBe("2");
+    expect(suggestAgencyFromAddress(lista, "Av. Vista Alegre 200", "Cusco")).toBeNull();
+    expect(suggestAgencyFromAddress(lista, "Jr. Lima 100", "Nazca")).toBeNull();
+  });
+
+  it("con dos iguales no elige ninguna", () => {
+    expect(suggestAgencyFromAddress([de("1", "HUACHO", "HUAURA"), de("2", "HUACHO", "HUAURA")], "HUACHO", "Huaura")).toBeNull();
   });
 });

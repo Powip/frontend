@@ -71,3 +71,37 @@ export function filterAgenciesByLocation(
   if (inDepartment.length) return { level: "department", agencies: inDepartment };
   return { level: "none", agencies: [] };
 }
+
+/** «SHALOM», «Agencia Shalom», «Shalom aéreo»…: dice el courier, no la agencia. */
+export const isGenericShalomAgency = (name?: string | null): boolean => {
+  const all = words(name).split(" ").filter(Boolean);
+  return all.includes("shalom") && all.every((word) => ["shalom", "agencia", "sede", "courier", "aereo"].includes(word));
+};
+
+/**
+ * Agencia que el vendedor dejó escrita en la dirección («VISTA ALEGRE CO SHALOM»): la de nombre más largo que aparece
+ * completa. Solo se sugiere (la persona la confirma): con otra provincia o con dos iguales no se sugiere ninguna.
+ */
+export function suggestAgencyFromAddress(
+  agencies: ShalomAgencyOption[],
+  address?: string | null,
+  province?: string | null,
+): ShalomAgencyOption | null {
+  const text = ` ${words(address)} `;
+  const place = words(province);
+  let best: ShalomAgencyOption | null = null;
+  let bestLength = 0;
+  let tied = false;
+  for (const agency of agencies) {
+    const agencyPlace = words(agency.provincia);
+    if (place && agencyPlace && agencyPlace !== place) continue;
+    const name = words(agency.api_name);
+    if (!name || !text.includes(` ${name} `)) continue;
+    if (name.length > bestLength) {
+      best = agency;
+      bestLength = name.length;
+      tied = false;
+    } else if (name.length === bestLength && agency.id_agencia !== best?.id_agencia) tied = true;
+  }
+  return tied ? null : best;
+}
