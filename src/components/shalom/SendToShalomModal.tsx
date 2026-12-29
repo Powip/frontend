@@ -2097,7 +2097,7 @@ export default function SendToShalomModal({
                                   <div className="grid grid-cols-2 gap-4 pt-1">
                                     <div className="space-y-1.5">
                                       <Label className="text-[9px] font-bold text-slate-400 dark:text-slate-500">
-                                        MERCADERÍA (TIPO DE CARGA)
+                                        TAMAÑO DEL PAQUETE
                                       </Label>
                                       <Select
                                         value={data.content}
