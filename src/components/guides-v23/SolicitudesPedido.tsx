@@ -71,8 +71,8 @@ export function SolicitudesPedido({ orderId, pedido, cerrado, sale, faltaAgencia
         <div key={c.id} className={caja} data-testid={`caso-${c.codigo}`}>
           <p className="min-w-0 flex-[1_1_240px]">
             <b>{TIPO_CAMBIO[c.tipo].nombre} {c.codigo}</b> <Pildora tono={tonoCambio(c)}>{c.estadoTexto}</Pildora>
-            <span className="block">{c.motivo}{c.vinculado && c.vinculadoId !== orderId && c.cobrar > 0 ? `. Aparte, ${soles(c.cobrar)} se cobran con ${c.vinculado}.` : ""}
-              {c.aFavor > 0 && c.destinoAFavor === "saldo" ? ` Saldo a favor para su próxima compra: ${soles(c.aFavor)}.` : ""}</span>
+            <span className="block">{c.motivo}{c.vinculado && c.vinculadoId !== orderId && c.cobrar > 0 ? `. Aparte, ${soles(c.cobrar)} se cobran con ${c.vinculado}` : ""}
+              {c.aFavor > 0 && c.destinoAFavor === "saldo" ? `. Saldo a favor para su próxima compra: ${soles(c.aFavor)}.` : ""}</span>
           </p>
           <Button size="sm" variant="outline" onClick={() => onCambio(c.id)}>Ver cambio</Button>
         </div>
