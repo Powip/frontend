@@ -162,7 +162,7 @@ export default function LiveBagsPanel({
               {confirming === bag.id ? (
                 <span className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 text-sm text-amber-900">
                   {bag.due > 0
-                    ? `Queda ${liveMoney(bag.due)} por cobrar. ¿Cerrar y pasar a despacho?`
+                    ? `Queda ${liveMoney(bag.due)} por cobrar: la bolsa se cierra y pasa a despacho cuando se pague. ¿Cerrar?`
                     : "¿Cerrar y pasar a despacho?"}
                   <Button
                     size="sm"
