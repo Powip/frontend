@@ -406,3 +406,16 @@ it("un pago extra (T5-3) lo dice y no habla de renovar", () => {
   });
   expect(textoAccion(renovacion)).toBe("Registró un pago de S/ 799 (Yape) y renovó hasta el 10-12");
 });
+
+it("noCobrar: el historial dice qué cobro se saltó, cuánto y de qué plan, y el deshacer", () => {
+  expect(
+    textoAccion(accion("CHARGE_SKIPPED", { plan: "Basic", flowSubscriptionId: "sus_x", chargeDate: "2027-01-03", amount: 99 })),
+  ).toBe("No cobrar el 03-01-2027 (S/ 99) · Basic");
+  expect(textoAccion(accion("CHARGE_SKIPPED", null))).toBe("No cobrar el próximo mes");
+  expect(textoAccion(accion("CHARGE_SKIP_UNDONE", { chargeDate: "2027-01-03" }))).toBe("Deshizo «no cobrar» del 03-01-2027: Flow cobra normal");
+  expect(TIPOS_ACCION.find((t) => t.id === "no-cobrar")).toEqual({
+    id: "no-cobrar",
+    label: "No cobrar",
+    acciones: ["CHARGE_SKIPPED", "CHARGE_SKIP_UNDONE"],
+  });
+});
