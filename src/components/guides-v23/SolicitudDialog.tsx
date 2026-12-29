@@ -319,6 +319,8 @@ function Cerrada({ s, administra, clave, setClave }: { s: Solicitud; administra:
   const [abriendo, setAbriendo] = useState(false);
   const hecha = s.estado === "resuelta";
   const cambio = hecha ? s.cambio : null;
+  // «El cliente lo recoge ahí»: el pedido se queda como estaba.
+  const sinCambios = s.tipo === "destino" && !cambio && !!s.respuesta?.startsWith("Sin cambios");
   const conMensaje = administra && !!cambio?.ahora.tracking && courierDeAgencias(s.courier) === "shalom";
   const { data: ctx } = useQuery({
     queryKey: [SOLICITUDES_KEY, "contexto", s.orderId],
@@ -356,7 +358,7 @@ function Cerrada({ s, administra, clave, setClave }: { s: Solicitud; administra:
     <div className="space-y-4">
       {hecha && (
         <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm dark:border-emerald-500/30 dark:bg-emerald-500/10">
-          <b>✓ {CONFIRMADO[s.tipo][0]}</b>
+          <b>✓ {sinCambios ? "Resuelto sin cambios" : CONFIRMADO[s.tipo][0]}</b>
           <p>{cambio || s.tipo !== "destino" ? CONFIRMADO[s.tipo][1] : s.respuesta}</p>
           <p className="text-muted-foreground">Lo confirmó {s.resueltoNombre ?? "el administrador"}, {dateTimeLabel(s.resueltoEn)}</p>
         </div>

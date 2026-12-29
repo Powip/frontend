@@ -412,3 +412,12 @@ it("al recibir el retorno se elige volver a enviar o anular", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Volver a enviar" }));
   await waitFor(() => expect(api.resolverSolicitud).toHaveBeenCalledWith("x1", { accion: "recibido", reenviar: true }));
 });
+
+it("si el cliente lo recoge donde está, no dice que el destino cambió", async () => {
+  conItems([deDestino({ estado: "resuelta", respuesta: "Sin cambios: el cliente lo recoge donde está.", acciones: [], resueltoNombre: "Admin", resueltoEn: "2026-12-25T15:00:00Z" })]);
+  mostrar(<SolicitudesTab />);
+  await userEvent.click(await screen.findByRole("button", { name: "Hechas (1)" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Ver detalle/ }));
+  expect(await screen.findByText(/Resuelto sin cambios/)).toBeInTheDocument();
+  expect(screen.queryByText(/Cambio de destino confirmado/)).not.toBeInTheDocument();
+});
