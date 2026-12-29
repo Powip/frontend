@@ -55,7 +55,7 @@ export function SolicitudesTab() {
     .filter((c) => c.pagaEnvio === "negocio" && new Date(c.creadoEn).toLocaleDateString("en-CA", { timeZone: "America/Lima" }).startsWith(inicioMes))
     .reduce((n, c) => n + c.costoEnvio, 0);
   // Lo que espera a alguien del negocio; lo demás está en manos del courier.
-  const casosPorRevisar = casosDe(false).filter((c) => c.estadoTexto === "No se hizo el cambio" || c.estadoTexto === "Dinero por devolver").length;
+  const casosPorRevisar = casosDe(false).filter((c) => c.estadoTexto === "No se hizo el cambio" || c.estadoTexto === "Dinero por devolver" || c.aviso).length;
 
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5" aria-label="Solicitudes de cambio">
@@ -128,6 +128,7 @@ function TarjetaCambio({ c, onVer, onDetalle }: { c: Cambio; onVer: () => void; 
         <Button size="sm" variant="outline" onClick={onVer} aria-label={`Ver ${c.orderNumber}`}>Ver</Button>
       </div>
       <p className="my-3 text-sm">{entrega.length ? <>Se entrega <b>{entrega.join(", ")}</b> con {c.vinculado ?? c.codigo}</> : "No hay envío. Solo se ajustó el pedido."}</p>
+      {c.aviso && <p className="mb-3 text-sm font-semibold text-destructive">{c.aviso}</p>}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <p><b>{c.causa === "negocio" ? "Error nuestro" : "Lo pidió el cliente"}: </b>{c.motivo}{" · "}
           <span className="text-muted-foreground">Registró: {c.creadoNombre ?? "Ventas"}, {dateTimeLabel(c.creadoEn)}</span></p>

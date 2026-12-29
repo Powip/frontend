@@ -74,6 +74,8 @@ export function CambioDetalle({ cambio: c, enAgencia, onCambio, onClose }: { cam
         <DialogDescription>{TIPO_CAMBIO[c.tipo].nombre} de {c.orderNumber}{c.cliente ? ` · ${c.cliente}` : ""}</DialogDescription>
       </DialogHeader>
 
+      {c.aviso && <Caja><p><b>Revisar:</b> {c.aviso}</p></Caja>}
+
       <ul className="space-y-1 rounded-lg border px-4 py-3 text-sm">
         {c.lineas.map((l) => (
           <li key={l.itemId}>

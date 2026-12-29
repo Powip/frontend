@@ -240,7 +240,7 @@ function Formulario({ pedido, onClose, onGuardada, onVer }: { pedido: CambiosPed
 }
 
 /** Lo que falta cobrar en el original después de pasar al cambio lo que le toca. */
-const saldoOriginal = (c: { totalNuevo: number; pagado: number; cobrarDelOriginal: number }) => Math.max(0, Math.round((c.totalNuevo - c.pagado - c.cobrarDelOriginal) * 100) / 100);
+const saldoOriginal = (c: { totalNuevo: number; cubierto: number; cobrarDelOriginal: number }) => Math.max(0, Math.round((c.totalNuevo - c.cubierto - c.cobrarDelOriginal) * 100) / 100);
 
 function Producto({ item, linea, codigo, onCambio }: { item: ItemPedidoCambio; linea: LineaForm; codigo?: string; onCambio: (c: Partial<LineaForm>) => void }) {
   const id = `cam-${item.id}`;

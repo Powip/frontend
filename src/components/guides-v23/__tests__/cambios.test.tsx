@@ -53,7 +53,7 @@ beforeEach(() => {
   mockRol = "ADMIN";
   api.getCambios.mockResolvedValue({ items: [] });
   api.getCambiosPedido.mockResolvedValue(pedido());
-  api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 20, totalNuevo: 89, cobrar: 50, cobrarDelOriginal: 50, envioCliente: 0, aFavor: 0 });
+  api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 89, pagado: 20, cubierto: 20, totalNuevo: 89, cobrar: 50, cobrarDelOriginal: 50, envioCliente: 0, aFavor: 0 });
 });
 
 it("qué ofrece el menú según el pedido", () => {
@@ -184,4 +184,18 @@ it("Solicitudes: los casos salen en la lista, se filtran, suman al costo y los c
   await userEvent.click(screen.getByRole("button", { name: /Hechas/ }));
   expect(screen.getByTestId("caso-ORD-2-C1")).toBeInTheDocument();
   expect(screen.queryByTestId("caso-ORD-1-C1")).not.toBeInTheDocument();
+});
+
+it("un segundo cambio: lo que ya cobra el primer vinculado no se le pide otra vez al original", async () => {
+  api.calcularCambio.mockResolvedValue({ ajuste: 0, total: 130, pagado: 70, cubierto: 115, totalNuevo: 130, cobrar: 10, cobrarDelOriginal: 10, envioCliente: 0, aFavor: 0 });
+  mostrar(<CambioDialog orderId="o1" onClose={jest.fn()} />);
+  for (const [nombre, opcion] of [[/Qué pasó/, "No llegó"], [/Qué quiere/, "Enviárselo"], [/Dónde está/, "almacen"], [/Error de/, "Negocio"], [/Motivo/, "Faltó en el empaque"]] as const)
+    await userEvent.selectOptions((await screen.findAllByRole("combobox", { name: nombre }))[0], opcion);
+  await waitFor(() => expect(screen.getByTestId("cambio-resumen")).toHaveTextContent("Saldo que cobra el pedido originalS/ 5.00"));
+});
+
+it("el aviso de un caso se ve en la lista", async () => {
+  api.getCambios.mockResolvedValue({ items: [caso({ aviso: "Falta aprobar el ajuste AJ-7 en Inventario." })] });
+  mostrar(<SolicitudesTab />);
+  expect(within(await screen.findByTestId("caso-ORD-1-C1")).getByText(/AJ-7/)).toBeInTheDocument();
 });

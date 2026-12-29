@@ -59,6 +59,8 @@ export interface Cambio {
   estadoTexto: string;
   tipo: TipoCambio;
   puedeAnular: boolean;
+  /** Lo que alguien tiene que revisar: el courier anuló el original, o falta un ajuste de stock. */
+  aviso?: string | null;
   creadoNombre: string | null;
   creadoEn: string;
   cerradoEn: string | null;
@@ -112,6 +114,8 @@ export interface CalculoCambio {
   aFavor: number;
   total: number;
   pagado: number;
+  /** Lo pagado, más lo que ya cobran otros vinculados del pedido, menos lo que ya se le devolvió. */
+  cubierto: number;
   envioCliente: number;
   conEnvio: boolean;
 }
