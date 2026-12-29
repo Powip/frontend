@@ -57,6 +57,7 @@ import { driverPaymentLabel } from "@/utils/driverPayment";
 import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
 import type { CaptureLeadPaymentInput, LeadPaymentCapabilities } from "@/types/leadPayments";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 
 interface Payment {
   id: string;
@@ -952,7 +953,7 @@ export default function PaymentVerificationModal({
                                 disabled={!canRecord||savingAmountForId === payment.id}
                               />
                               <span className="text-sm text-amber-900">
-                                {payment.paymentMethod}
+                                {orderMethodLabel(payment.paymentMethod)}
                               </span>
                               <Button
                                 size="sm"
@@ -983,7 +984,7 @@ export default function PaymentVerificationModal({
                             <div className="flex items-center gap-2">
                               <p className="text-sm font-medium text-amber-900">
                                 {formatCurrency(Number(payment.amount))} -{" "}
-                                {payment.paymentMethod}
+                                {orderMethodLabel(payment.paymentMethod)}
                               </p>
                               {finalCanApprove && (payment.leadId || hasPermission("VIEW_FINANCES")) && (
                                 <button
@@ -1081,7 +1082,7 @@ export default function PaymentVerificationModal({
                         <div className="flex flex-col gap-0.5">
                           <span>
                             {formatCurrency(Number(payment.amount))} -{" "}
-                            {payment.paymentMethod}
+                            {orderMethodLabel(payment.paymentMethod)}
                           </span>
                           {renderPaymentDetails(payment)}
                           {driverPaymentLabel(payment) && (

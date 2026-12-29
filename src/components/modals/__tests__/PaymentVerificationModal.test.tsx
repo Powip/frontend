@@ -390,7 +390,7 @@ describe('PaymentVerificationModal — corregir monto de un pago PENDING', () =>
     renderModal({ canApprove: false });
 
     // El resumen del pago se renderiza (esperamos a que cargue).
-    expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+    expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /corregir monto/i }),
     ).not.toBeInTheDocument();
@@ -537,11 +537,11 @@ describe('PaymentVerificationModal — comprobantes con sesión autenticada', ()
     rerender(<PaymentVerificationModal open onClose={onClose} orderId="order-2" orderNumber="ORD-002" />);
     await waitFor(() => expect(mockedAxiosAuth.get).toHaveBeenCalledTimes(2));
     await act(async () => { resolveSecond({ data: secondOrder }); });
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     await act(async () => { resolveFirst({ data: firstOrder }); });
 
     expect(screen.getByRole('heading', { name: /ORD-002/ })).toBeInTheDocument();
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ver comprobante' })).not.toBeInTheDocument();
     const file = new File(['receipt'], 'comprobante.jpg', { type: 'image/jpeg' });
     await userEvent.upload(container.querySelector('input[type="file"].hidden') as HTMLInputElement, file);
@@ -621,7 +621,7 @@ describe('PaymentVerificationModal — restricción de Aprobar/Rechazar a /finan
 
       // El resto del modal (crear pago, subir comprobante) sigue disponible
       // fuera de Finanzas — el resumen del pago carga igual.
-      expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+      expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /aprobar/i }),
       ).not.toBeInTheDocument();

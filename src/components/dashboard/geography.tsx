@@ -122,6 +122,7 @@ const PAYMENT_COLORS: Record<string, string> = {
   BANCO_NACION: "#dc2626",
   MERCADO_PAGO: "#00b4e7",
   POS: "#6b7280",
+  SALDO_FAVOR: "#0d9488",
   OTRO: "#9ca3af",
 };
 

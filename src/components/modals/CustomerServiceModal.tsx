@@ -138,6 +138,7 @@ import { OrderWhatsAppMessages } from "@/components/whatsapp/OrderWhatsAppMessag
 import { channelLabel, orderOriginLabel, saleOriginLabel } from "@/utils/saleLabels";
 import { historyActor, historyAuthor, isRawHistoryCode } from "@/lib/orderHistory";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 
 type CustomerServiceReceipt = Omit<OrderReceipt, "items"> & {
   items: (OrderReceipt["items"][number] & {
@@ -3424,7 +3425,7 @@ export default function CustomerServiceModal({
                           className="flex items-center justify-between text-sm py-2 border-b last:border-0 border-dashed border-border"
                         >
                           <div>
-                            <div className="font-medium">Método registrado en recaudo: {p.paymentMethod}</div>
+                            <div className="font-medium">Método registrado en recaudo: {orderMethodLabel(p.paymentMethod)}</div>
                             <div className="text-muted-foreground text-xs">
                               {new Date(p.paymentDate).toLocaleDateString("es-PE")}
                             </div>
