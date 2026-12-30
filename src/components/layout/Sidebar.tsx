@@ -129,6 +129,8 @@ interface NavigationItem {
   icon: React.ElementType;
   /** Módulo que se contrata aparte: lleva la etiqueta «Add-on» junto al nombre. */
   addon?: boolean;
+  /** Enlace directo que sigue activo en todas las rutas bajo este prefijo. */
+  activePrefix?: string;
   children?: {
     name: string;
     href: string;
@@ -280,6 +282,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       router.push("/login");
     });
 
+  // Dentro del CRM su menú propio ya lista las pantallas: aquí queda una sola entrada.
+  const insideCrm = !!pathname?.startsWith(VENTAS_CHAT_ROOT);
+
   const navigation: NavigationItem[] = useMemo(
     () => [
       {
@@ -346,9 +351,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         ],
       },
       // CRM: un módulo más del menú, con sus pantallas en desplegable por grupo (v16, capítulo 5).
-      // Solo con acceso confirmado por ms-crm (correo permitido y pago).
+      // Solo con acceso confirmado por ms-crm (correo permitido y pago). Dentro del CRM el menú
+      // propio muestra las pantallas, así que aquí queda un solo enlace a la bandeja (v19).
       ...(crmChildren.length > 0
-        ? [{ name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren }]
+        ? [
+            insideCrm
+              ? {
+                  name: CRM_MODULE_NAME,
+                  icon: MessageCircle,
+                  addon: true,
+                  href: crmChildren[0]?.href ?? `${VENTAS_CHAT_ROOT}/bandeja`,
+                  activePrefix: VENTAS_CHAT_ROOT,
+                }
+              : { name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren },
+          ]
         : []),
       {
         name: "Operaciones",
@@ -518,7 +534,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         href: "/superadmin",
       },
     ],
-    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren],
+    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren, insideCrm],
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
@@ -760,7 +776,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             const hasChildren = item.children && item.children.length > 0;
             const isOpen = openSubmenus[item.name] || false;
             const isActive = item.href
-              ? pathname === item.href
+              ? pathname === item.href ||
+                (!!item.activePrefix && !!pathname?.startsWith(item.activePrefix))
               : item.children?.some(
                   (c: { href: string }) => isChildActive(pathname, c.href),
                 );
@@ -967,6 +984,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 ) : (
                   <Link
                     href={item.href || "#"}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(isCollapsed ? "w-auto" : "w-full")}
                   >
                     <Button
@@ -992,6 +1010,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                           {item.name}
                         </span>
                       )}
+                      {!isCollapsed && item.addon && <AddonBadge compact />}
                     </Button>
                   </Link>
                 )}
