@@ -928,11 +928,11 @@ describe('ExcelImportWizard', () => {
       ['Ropa', 'Polos', 'Polo', 'POL', 'M', 10, 30, 5, '', '', '', '', ''],
     ];
 
-    async function reachServerPreview(beforeReview?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    async function reachServerPreview(beforeReview?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>, rows = ROWS) {
       mockAxiosGetImplementation(CATALOG);
       const { onBack } = renderWizard();
       await goToStep2();
-      mockExcelJS.__setParseFixture({ headers: HEADERS, rows: ROWS });
+      mockExcelJS.__setParseFixture({ headers: HEADERS, rows });
       const user = userEvent.setup();
       await user.upload(getFileInput(), buildExcelFile());
       const review = await screen.findByRole('button', { name: /revisar antes de importar \(2 filas\)/i });
@@ -996,6 +996,17 @@ describe('ExcelImportWizard', () => {
         if (sent) expect(body).toHaveProperty('costsIncludeIgv', true);
         else expect(body).not.toHaveProperty('costsIncludeIgv');
       }
+    });
+
+    it('sin costos mayores a 0 no pregunta por el IGV ni manda la opción', async () => {
+      mockBulkImport([{ status: 'crear' }, { status: 'crear' }]);
+      const sinCosto = ROWS.map((row) => row.map((cell, index) => (HEADERS[index] === 'Precio Compra *' ? 0 : cell)));
+      const { user } = await reachServerPreview(async () => {
+        expect(screen.queryByRole('radio', { name: 'Con IGV' })).not.toBeInTheDocument();
+      }, sinCosto);
+      await user.click(await screen.findByRole('button', { name: /^importar \(2 filas\)/i }));
+      await waitFor(() => expect(mockAxiosPost).toHaveBeenCalledTimes(2));
+      for (const [, body] of mockAxiosPost.mock.calls) expect(body).not.toHaveProperty('costsIncludeIgv');
     });
 
     it('«Volver» descarta la vista previa y deja corregir', async () => {

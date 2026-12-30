@@ -66,6 +66,25 @@ async function buildVariants(values: string) {
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
 }
 
+/** Edición con dos variantes guardadas (S y M). */
+async function editVariants(values: string) {
+  const saved = ["S", "M"].map((size) => ({ id: `v-${size}`, attributeValues: { Talla: size }, priceBase: 12, priceVta: 30 }));
+  const product = { id: "p1", companyId: "company-a", name: "Casaca", inventory_id: "warehouse" };
+  const catalog = jest.mocked(axiosAuth.get).getMockImplementation()!;
+  jest.mocked(axiosAuth.get).mockImplementation(async (url, config) => (String(url).includes("/by-product/") ? { data: saved } : catalog(url, config)));
+  jest.mocked(axiosAuth.post).mockImplementation(async (url) => ({
+    data: String(url).endsWith("/multiple/by-ids")
+      ? [{ ...saved[0], product }]
+      : String(url).endsWith("/products/details")
+        ? [{ ...product, subcategory: { id: "subcategory", category: { id: "category" } } }]
+        : [],
+  }));
+  render(<ProductCreateForm editVariantId="v-S" />);
+  await screen.findByText("Variante 2");
+  fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: values } });
+  fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
+}
+
 const values = (label: string) => screen.getAllByLabelText(label).map((input) => (input as HTMLInputElement).value);
 
 function applySale(price: string) {
@@ -74,15 +93,15 @@ function applySale(price: string) {
 }
 
 function applyCost(price: string) {
-  fireEvent.change(screen.getByLabelText("Precio base para todas"), { target: { value: price } });
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar precio base a todas" }));
+  fireEvent.change(screen.getByLabelText("Costo para todas"), { target: { value: price } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar costo a todas" }));
 }
 
 it("copia el precio de venta a todas las variantes", async () => {
   await buildVariants("S, M, L");
   applySale("89,90");
   expect(values("Precio venta")).toEqual(["89.9", "89.9", "89.9"]);
-  expect(values("Precio base")).toEqual(["", "", ""]);
+  expect(values("Costo")).toEqual(["", "", ""]);
   expect(toast.success).toHaveBeenCalledWith("Precio venta S/ 89.90 aplicado a las 3 variantes.");
 });
 
@@ -90,7 +109,7 @@ it("copia el costo y se crea el producto con los dos precios en todas", async ()
   await buildVariants("S, M, L");
   applyCost("40");
   applySale("89.90");
-  expect(values("Precio base")).toEqual(["40", "40", "40"]);
+  expect(values("Costo")).toEqual(["40", "40", "40"]);
   fireEvent.click(screen.getByRole("button", { name: "Crear Producto" }));
   await waitFor(() => expect(axiosAuth.post).toHaveBeenCalledTimes(1));
   const payload = jest.mocked(axiosAuth.post).mock.calls[0][1] as { variants: { priceBase: number; priceVta: number }[] };
@@ -139,7 +158,28 @@ it("con una sola variante no aparece", async () => {
 it("quien no ve costos solo puede copiar el precio de venta", async () => {
   mockRole = "VENTAS";
   await buildVariants("S, M");
-  expect(screen.queryByLabelText("Precio base para todas")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Costo para todas")).not.toBeInTheDocument();
   applySale("45");
   expect(values("Precio venta")).toEqual(["45", "45"]);
+});
+
+it("en edición, el costo se copia solo a las variantes nuevas y el precio de venta a todas", async () => {
+  await editVariants("S, M, L, XL");
+  expect(screen.getByText("El costo se aplica solo a las variantes nuevas (2).")).toBeInTheDocument();
+  applyCost("40");
+  expect(toast.success).toHaveBeenCalledWith("Costo S/ 40.00 aplicado a las 2 variantes nuevas.");
+  applySale("90");
+  expect(values("Costo")).toEqual(["40", "40"]);
+  expect(values("Precio venta")).toEqual(["90", "90", "90", "90"]);
+  fireEvent.click(screen.getByRole("button", { name: /Actualizar/ }));
+  await waitFor(() => expect(jest.mocked(axiosAuth.patch).mock.calls.filter(([url]) => String(url).includes("/product-variant/"))).toHaveLength(2));
+  for (const [url, body] of jest.mocked(axiosAuth.patch).mock.calls) {
+    if (String(url).includes("/product-variant/")) expect(body).not.toHaveProperty("priceBase");
+  }
+});
+
+it("en edición sin variantes nuevas solo se copia el precio de venta", async () => {
+  await editVariants("S, M");
+  expect(screen.getByLabelText("Precio venta para todas")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Costo para todas")).not.toBeInTheDocument();
 });

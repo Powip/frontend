@@ -81,7 +81,7 @@ it.each(["NONE", "IMEI"])("creates %s with compatible stock and tracking payload
   });
   fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: "Negro" } });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "10" } });
   fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "15" } });
   fireEvent.change(screen.getByLabelText("Stock"), { target: { value: "5" } });
   if (mode === "IMEI") {
@@ -109,7 +109,7 @@ it("FEAT-24 H5-L: «Maneja lotes» viaja en el alta y no se puede con IMEI", asy
   fireEvent.change(screen.getByText("Nombre del atributo").parentElement!.querySelector("input")!, { target: { value: "Tamaño" } });
   fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: "50 ml" } });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "10" } });
   fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "15" } });
   const lots = screen.getByLabelText("Este producto maneja lotes (lote y vencimiento)");
   fireEvent.click(lots);

@@ -72,7 +72,7 @@ async function fillNewProduct(stock: string) {
   fireEvent.change(screen.getByText("Nombre del atributo").parentElement!.querySelector("input")!, { target: { value: "Color" } });
   fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: "Rojo" } });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "10" } });
   fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "15" } });
   fireEvent.change(screen.getByLabelText("Stock"), { target: { value: stock } });
 }

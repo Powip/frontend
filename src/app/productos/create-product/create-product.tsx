@@ -39,6 +39,8 @@ import VariantStatusControl from "@/components/products/VariantStatusControl";
 import VariantCodes from "@/components/products/VariantCodes";
 import VariantCostField from "@/components/products/VariantCostField";
 import { isCompanyAdminRole, MAX_PURCHASE_FACTOR, MAX_PURCHASE_UNIT_LENGTH, parseWhole } from "@/lib/purchaseOrders";
+import { getStockByVariants, minStockInWarehouse } from "@/services/inventoryItems.service";
+import { writtenCost } from "@/lib/catalog/productCost";
 import { getVariantCosts } from "@/services/purchasesService";
 import { PrintLabelsDialog } from "@/components/labels/PrintLabelsDialog";
 import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needsQuantityConfirmation } from "@/lib/stockLimits";
@@ -47,7 +49,7 @@ import CategoryTreeSelect from "@/components/catalog/CategoryTreeSelect";
 import CategoryQuickCreate from "@/components/catalog/CategoryQuickCreate";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
 import { apiErrorInfo, buildVariantPatch, duplicateSkuKeys, skuKey } from "@/lib/catalog/catalogPayloads";
-import { applyPriceToVariants, type BulkPriceField } from "@/lib/catalog/variantBulkPrice";
+import { applyPriceToVariants, takesBulkPrice, type BulkPriceField } from "@/lib/catalog/variantBulkPrice";
 import { VariantBulkPrice } from "@/components/products/VariantBulkPrice";
 
 interface Category {
@@ -87,9 +89,11 @@ interface CustomAttribute {
 interface VariantForm {
   id?: string; // ID de la variante (solo en modo edición)
   attributes: Record<string, string>; // { Talle: "M", Color: "Negro" }
+  /** Costo de una variante nueva. El de una guardada es el promedio de Inventario (`variantCosts`). */
   priceBase: number;
   priceVta: number;
   stock: number;
+  /** Mínimo de una variante nueva. El de una guardada está en `savedMinStocks`. */
   minStock: number;
   imageFile: File | null;
   // FEAT-24 H0: estado de la variante guardada (FEAT-17: unificada = mergedInto).
@@ -138,7 +142,7 @@ export default function ProductCreateForm(props: ProductCreateFormProps) {
 
 function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) {
   const { auth } = useAuth();
-  // El costo (precio base) solo lo ven y lo escriben Administrador y Operaciones. Quien no lo ve crea
+  // El costo solo lo ven y lo escriben Administrador y Operaciones. Quien no lo ve crea
   // variantes con costo 0 (el servidor lo acepta) y las variantes que ya existen conservan el suyo.
   const canSeeCosts = canSeeProductCosts(auth?.user);
   const warehouseQuery = useBusinessInventories();
@@ -216,6 +220,13 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
   const loadedPurchase = useRef<{ unit: string; factor: string }>({ unit: "", factor: "1" });
   // FEAT-24 H3 (H3-D17): costo promedio de las variantes guardadas (Map) o "error" si no se pudo leer.
   const [variantCosts, setCostsByVariant] = useState<Map<string, number | null> | "error" | undefined>(undefined);
+  /** Costo escrito al crear de cada variante guardada: se muestra si todavía no hay promedio. */
+  const [writtenCosts, setWrittenCosts] = useState<Map<string, number | null>>(new Map());
+  // Stock mínimo guardado en el almacén del producto (la variante que falta no se pudo leer) y lo escrito.
+  const [savedMinStocks, setSavedMinStocks] = useState<Map<string, number> | undefined>(undefined);
+  const [minStockDrafts, setMinStockDrafts] = useState<Record<string, string>>({});
+  /** Un pack no tiene costo ni stock propios: salen de sus componentes. */
+  const [isPackProduct, setIsPackProduct] = useState(false);
   const canEditCosts = canSeeCosts && isCompanyAdminRole(auth?.user?.role);
   // FEAT-24 H4: tipo de producto (solo en el alta), categoría propia y SKU base guardados (edición).
   const [productKind, setProductKind] = useState<ProductKindChoice>("variantes");
@@ -337,6 +348,8 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
         setCatalogCategoryId(ownCategory);
         setOriginalCatalogCategoryId(ownCategory);
 
+        setIsPackProduct((productDetails.type ?? product.type) === "pack");
+
         // FEAT-24 H3: unidad de compra del producto.
         const unit = String(productDetails.purchaseUnit ?? product.purchaseUnit ?? "");
         const factor = String(Number(productDetails.purchaseFactor ?? product.purchaseFactor) || 1);
@@ -356,7 +369,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
           priceBase: Number(v.priceBase) || 0,
           priceVta: Number(v.priceVta) || 0,
           stock: Number(v.stock) || 0,
-          minStock: Number(v.minStock) || 0,
+          minStock: 0,
           imageFile: null,
           isActive: v.isActive !== false,
           mergedInto: v.mergedInto ?? null,
@@ -370,6 +383,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
           originalBarcode: v.barcode ?? "",
         }));
         setVariants(variantForms);
+        setWrittenCosts(new Map(allVariants.map((v: any) => [v.id, writtenCost(v)])));
 
         // Llenar los valores de atributos de forma agregada para permitir "regenerar" o ver qué valores existen
         const attrVals: Record<string, string[]> = {};
@@ -647,12 +661,13 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
   const applyBulkPrice = (field: BulkPriceField, price: number) => {
     const { variants: next, applied } = applyPriceToVariants(variants, field, price);
     setVariants(next);
-    const label = field === "priceBase" ? "Precio base" : "Precio venta";
-    toast.success(
-      `${label} S/ ${price.toFixed(2)} aplicado a ${applied === 1 ? "1 variante" : `las ${applied} variantes`}.`,
-    );
+    const label = field === "priceBase" ? "Costo" : "Precio venta";
+    const onlyNew = applied < editableVariantCount;
+    const target = applied === 1 ? `1 variante${onlyNew ? " nueva" : ""}` : `las ${applied} variantes${onlyNew ? " nuevas" : ""}`;
+    toast.success(`${label} S/ ${price.toFixed(2)} aplicado a ${target}.`);
   };
   const editableVariantCount = variants.filter((v) => !v.mergedInto).length;
+  const bulkCostCount = canSeeCosts ? variants.filter((v) => takesBulkPrice(v, "priceBase")).length : 0;
 
   const resetForm = () => {
     setForm({
@@ -698,7 +713,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
     .map((variant) => variant.id as string)
     .join(",");
   useEffect(() => {
-    if (!canSeeCosts || !isEditMode || !savedVariantIds) return;
+    if (!canSeeCosts || !isEditMode || isPackProduct || !savedVariantIds) return;
     let cancelled = false;
     getVariantCosts(savedVariantIds.split(","))
       .then((rows) => {
@@ -710,7 +725,45 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
     return () => {
       cancelled = true;
     };
-  }, [canSeeCosts, isEditMode, savedVariantIds]);
+  }, [canSeeCosts, isEditMode, isPackProduct, savedVariantIds]);
+
+  // El stock mínimo se guarda por almacén: aquí se ve y se cambia el del almacén del producto.
+  useEffect(() => {
+    if (!isEditMode || isPackProduct || !savedVariantIds) return;
+    let cancelled = false;
+    getStockByVariants(savedVariantIds.split(","))
+      .then((rows) => {
+        if (!cancelled) setSavedMinStocks(minStockInWarehouse(rows, form.inventory_id));
+      })
+      .catch(() => {
+        if (!cancelled) setSavedMinStocks(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditMode, isPackProduct, savedVariantIds, form.inventory_id]);
+
+  /** Mínimo que se ve en una variante guardada; vacío si no se pudo leer. */
+  const savedMinStockText = (variantId: string) => {
+    const saved = savedMinStocks?.get(variantId);
+    return saved === undefined ? "" : (minStockDrafts[variantId] ?? String(saved));
+  };
+  const productWarehouse = inventories.find((inventory) => inventory.id === form.inventory_id)?.name;
+  const minStockNote = (variantId?: string) => {
+    if (isPackProduct) return "Un pack no tiene stock mínimo propio.";
+    if (variantId && savedMinStocks && !savedMinStocks.has(variantId)) return "No se pudo leer el stock mínimo de este almacén.";
+    return productWarehouse ? `Del almacén ${productWarehouse}.` : "Del almacén del producto.";
+  };
+  /** Mínimo a enviar: siempre el de una nueva; el de una guardada solo si cambió. `null` = no es válido. */
+  const minStockToSend = (variant: VariantForm): number | null | undefined => {
+    if (isPackProduct || variant.mergedInto) return undefined;
+    if (!variant.id) return parseWhole(String(variant.minStock), 0, MAX_ITEM_UNITS);
+    const saved = savedMinStocks?.get(variant.id);
+    if (saved === undefined) return undefined;
+    // Borrar el campo es quitar el mínimo.
+    const next = parseWhole(savedMinStockText(variant.id).trim() || "0", 0, MAX_ITEM_UNITS);
+    return next === saved ? undefined : next;
+  };
 
   // =========================
   // Submit
@@ -749,12 +802,20 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
 
     // Validar precios (y stock solo en modo creación)
     for (const v of submitVariants) {
-      if ((canSeeCosts && v.priceBase <= 0) || v.priceVta <= 0) {
+      // El costo de una variante guardada se registra aparte (Inventario): que falte no impide guardar.
+      const needsCost = canSeeCosts && !v.id && v.priceBase <= 0;
+      if (needsCost || v.priceVta <= 0) {
         toast.error(
-          canSeeCosts
-            ? "Todas las variantes deben tener precio base y precio venta mayor a 0."
-            : "Todas las variantes deben tener precio de venta mayor a 0.",
+          !canSeeCosts || (isEditMode && v.priceVta <= 0)
+            ? "Todas las variantes deben tener precio de venta mayor a 0."
+            : isEditMode
+              ? "Las variantes nuevas deben tener costo mayor a 0."
+              : "Todas las variantes deben tener costo y precio de venta mayor a 0.",
         );
+        return;
+      }
+      if (minStockToSend(v) === null) {
+        toast.error(`El stock mínimo va de 0 a ${MAX_ITEM_UNITS.toLocaleString("es-PE")}, sin decimales.`);
         return;
       }
       // Solo validar stock en modo creación
@@ -890,10 +951,12 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
             const codes = v.id
               ? buildVariantPatch({ companySku: v.originalCompanySku ?? "", barcode: v.originalBarcode ?? "" }, { companySku: v.companySku, barcode: v.barcode }).patch
               : { ...(optionalCode(v.companySku) ? { companySku: optionalCode(v.companySku) } : {}), ...(v.barcode.trim() ? { barcode: v.barcode.replace(/\s+/g, "") } : {}) };
+            const minStock = minStockToSend(v);
             const variantPayload = {
-              priceBase: Number(v.priceBase),
               priceVta: Number(v.priceVta),
               attributeValues: v.attributes,
+              // Una variante nueva nace con mínimo 0: solo viaja si se escribió otro.
+              ...(typeof minStock === "number" && (v.id || minStock > 0) ? { minStock } : {}),
               ...codes,
             };
 
@@ -906,7 +969,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
               return axiosAuth.post(
                 `${(process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products)}/product-variant`,
                 // En este camino la opción va dentro de cada variante.
-                { ...variantPayload, ...(costsIncludeIgv && canSeeCosts && Number(v.priceBase) > 0 ? { costsIncludeIgv: true } : {}), productId: editProductId },
+                { ...variantPayload, priceBase: Number(v.priceBase), ...(costsIncludeIgv && canSeeCosts && Number(v.priceBase) > 0 ? { costsIncludeIgv: true } : {}), productId: editProductId },
               );
             }
           }),
@@ -1323,7 +1386,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
               <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {canSeeCosts ? (
                   <div className="space-y-1">
-                    <Label htmlFor="simple-base-price">Precio base</Label>
+                    <Label htmlFor="simple-base-price">Costo</Label>
                     <Input id="simple-base-price" type="number" value={simpleVariant.priceBase || ""} onChange={(e) => setSimpleVariant((prev) => ({ ...prev, priceBase: Number(e.target.value) }))} />
                     <InitialCostIgv includesIgv={costsIncludeIgv} onChange={setCostsIncludeIgv} cost={simpleVariant.priceBase} disabled={isSubmitting} />
                   </div>
@@ -1476,7 +1539,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                   {editableVariantCount >= 2 && (
                     <VariantBulkPrice
                       editableCount={editableVariantCount}
-                      canSeeCosts={canSeeCosts}
+                      costCount={bulkCostCount}
                       onApply={applyBulkPrice}
                     />
                   )}
@@ -1526,13 +1589,14 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                       ) : null}
 
                       {/* FEAT-24 H3 (H3-D17): costo promedio; solo el Administrador lo carga a mano */}
-                      {variant.id && canSeeCosts && !variant.mergedInto ? (
+                      {variant.id && canSeeCosts && !variant.mergedInto && !isPackProduct ? (
                         variantCosts === "error" ? (
                           <p className="text-xs text-muted-foreground">No se pudo leer el costo promedio.</p>
                         ) : (
                           <VariantCostField
                             variantId={variant.id}
                             cost={variantCosts === undefined ? undefined : (variantCosts.get(variant.id) ?? null)}
+                            writtenCost={writtenCosts.get(variant.id) ?? null}
                             canEdit={canEditCosts}
                             onSaved={(cost) =>
                               setCostsByVariant((current) => {
@@ -1547,13 +1611,12 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
 
                       {/* Datos de la variante */}
                       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                        {canSeeCosts && (
+                        {canSeeCosts && !variant.id && (
                         <div className="space-y-1">
-                          <Label htmlFor={`variant-${index}-base-price`} className="text-xs">Precio base</Label>
+                          <Label htmlFor={`variant-${index}-base-price`} className="text-xs">Costo</Label>
                           <Input
                             id={`variant-${index}-base-price`}
                             type="number"
-                            disabled={Boolean(variant.mergedInto)}
                             value={variant.priceBase || ""}
                             onChange={(e) =>
                               updateVariantField(
@@ -1563,7 +1626,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                               )
                             }
                           />
-                          {!variant.id && <InventoryCostHint includesIgv={costsIncludeIgv} cost={variant.priceBase} />}
+                          <InventoryCostHint includesIgv={costsIncludeIgv} cost={variant.priceBase} />
                         </div>
                         )}
 
@@ -1603,21 +1666,23 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                         </div>
 
                         <div className="space-y-1">
-                          <Label className="text-xs">
+                          <Label htmlFor={`variant-${index}-min-stock`} className="text-xs">
                             Stock mínimo (Alerta por stock mínimo)
                           </Label>
                           <Input
+                            id={`variant-${index}-min-stock`}
                             type="number"
-                            disabled={Boolean(variant.mergedInto)}
-                            value={variant.minStock || ""}
+                            disabled={isPackProduct || Boolean(variant.mergedInto) || (Boolean(variant.id) && !savedMinStocks?.has(variant.id as string))}
+                            value={variant.id ? savedMinStockText(variant.id) : variant.minStock || ""}
                             onChange={(e) =>
-                              updateVariantField(
-                                index,
-                                "minStock",
-                                e.target.value,
-                              )
+                              variant.id
+                                ? setMinStockDrafts((prev) => ({ ...prev, [variant.id as string]: e.target.value }))
+                                : updateVariantField(index, "minStock", e.target.value)
                             }
                           />
+                          {isEditMode && !variant.mergedInto ? (
+                            <p className="text-[10px] text-muted-foreground mt-1">{minStockNote(variant.id)}</p>
+                          ) : null}
                         </div>
 
                         {/* FEAT-24 H4 (H4-D12): SKU y código de barras propios de la variante. */}
