@@ -86,7 +86,8 @@ export function CrmSideMenu({ tabs, pathname, focused }: { tabs: VentasChatTab[]
         aria-label="Ventas por chat"
         className={cn(
           "sticky top-0 flex max-h-screen flex-col gap-0.5 overflow-y-auto",
-          focused ? "items-center px-2 py-3" : "px-2.5 pb-4 pt-3.5",
+          // Pantallas bajas (1366×768): todo el menú, «Ajustes» incluido, entra sin descubrir un scroll.
+          focused ? "items-center px-2 py-3" : "px-2.5 pb-4 pt-3.5 [@media(max-height:820px)]:pb-2 [@media(max-height:820px)]:pt-2",
         )}
       >
         {!focused && (
@@ -100,7 +101,7 @@ export function CrmSideMenu({ tabs, pathname, focused }: { tabs: VentasChatTab[]
             {focused ? (
               gi > 0 && <div aria-hidden className="my-1.5 w-9 border-t" />
             ) : (
-              <div className="px-2 pb-0.5 pt-3 text-[11.5px] font-semibold text-muted-foreground">{group}</div>
+              <div className="px-2 pb-0.5 pt-3 text-[11.5px] font-semibold text-muted-foreground [@media(max-height:820px)]:pt-1.5">{group}</div>
             )}
             {items.map((t) => {
               const active = isCrmTabActive(pathname, t.href);
@@ -115,7 +116,7 @@ export function CrmSideMenu({ tabs, pathname, focused }: { tabs: VentasChatTab[]
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative flex items-center rounded-[9px] text-[13.5px] transition-colors",
-                    focused ? "h-11 w-11 justify-center" : "w-full gap-2 px-2 py-[7px] leading-tight",
+                    focused ? "h-11 w-11 justify-center [@media(max-height:820px)]:h-10 [@media(max-height:820px)]:w-10" : "w-full gap-2 px-2 py-[7px] leading-tight [@media(max-height:820px)]:py-[5px]",
                     active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted",
                   )}
                 >
@@ -138,8 +139,8 @@ export function CrmSideMenu({ tabs, pathname, focused }: { tabs: VentasChatTab[]
           </div>
         ))}
         {!focused && (
-          <div className="mt-3 border-t px-1 pt-2.5">
-            <Button type="button" variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => setCambios(true)}>
+          <div className="mt-3 border-t px-1 pt-2.5 [@media(max-height:820px)]:mt-2 [@media(max-height:820px)]:pt-2">
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 w-full justify-start gap-2 whitespace-normal py-1.5 text-left leading-tight" onClick={() => setCambios(true)}>
               <Layers className="h-4 w-4" aria-hidden />
               Qué cambió y dónde quedó
             </Button>
