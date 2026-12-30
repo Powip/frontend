@@ -1,5 +1,7 @@
 // CRM v19 (caps. 35, 36, 38, 41, 42, 44 y 47): tipos de ms-crm /crm/sale-product y vecinos.
 
+import type { Message } from "./crm";
+
 export type CompletenessKey = "guion" | "objeciones" | "manual" | "material" | "ficha" | "seguimiento" | "venta";
 
 export interface CompletenessRow {
@@ -156,6 +158,8 @@ export interface Complaint {
   createdAt: string;
   resolvedByName: string | null;
   resolvedAt: string | null;
+  /** Fotos del chat adjuntas al registrar (cap. 44). Ausente en respuestas de un ms-crm anterior. */
+  photos?: Message[];
 }
 
 export type SaleRole = "admin" | "supervisor" | "agent";

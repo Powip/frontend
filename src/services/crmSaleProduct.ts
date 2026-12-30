@@ -121,8 +121,13 @@ export async function createComplaint(input: {
   orderId?: string | null;
   reason: ComplaintReason;
   detail: string;
+  mediaMessageIds?: string[];
 }): Promise<Complaint> {
-  const body = { ...input, orderId: input.orderId || undefined };
+  const body = {
+    ...input,
+    orderId: input.orderId || undefined,
+    mediaMessageIds: input.mediaMessageIds?.length ? input.mediaMessageIds : undefined,
+  };
   return (await axiosAuth.post<Complaint>(CP, body)).data;
 }
 

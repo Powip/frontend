@@ -217,7 +217,8 @@ export function useComplaintActions(conversationId: string) {
   };
   return {
     create: useMutation({
-      mutationFn: (x: { orderId?: string | null; reason: ComplaintReason; detail: string }) => createComplaint({ conversationId, ...x }),
+      mutationFn: (x: { orderId?: string | null; reason: ComplaintReason; detail: string; mediaMessageIds?: string[] }) =>
+        createComplaint({ conversationId, ...x }),
       onSuccess: refresh,
     }),
     resolve: useMutation({

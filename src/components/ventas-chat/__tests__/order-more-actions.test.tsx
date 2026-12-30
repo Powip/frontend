@@ -22,6 +22,13 @@ jest.mock("@/hooks/useCambios", () => ({ useCambiosPedido: () => ({ data: { camb
 const create = jest.fn();
 const resolve = jest.fn();
 let mockComplaints: Complaint[] = [];
+let mockMessages: unknown[] = [];
+jest.mock("@/hooks/useCrmChat", () => ({ useMessages: () => ({ data: { items: mockMessages } }) }));
+jest.mock("@/components/ventas-chat/WhatsAppMedia", () => ({ useBlobUrl: (u: string) => ({ url: `blob:${u}`, failed: false }) }));
+const foto = (id: string, over: Record<string, unknown> = {}) => ({
+  id, conversationId: "c1", direction: "in", type: "image", body: null, mediaMime: "image/jpeg",
+  mediaUrl: `/crm/conversations/c1/messages/${id}/media`, createdAt: "2026-12-29T10:00:00Z", ...over,
+});
 jest.mock("@/hooks/useCrmSaleProduct", () => ({
   useComplaints: () => ({ data: mockComplaints }),
   useComplaintActions: () => ({ create: { mutate: create, isPending: false }, resolve: { mutate: resolve, isPending: false } }),
@@ -38,6 +45,7 @@ describe("Más acciones del pedido (CRM v19, cap. 44)", () => {
     resolve.mockReset();
     mockComplaints = [];
     mockSolicitudes = [];
+    mockMessages = [];
   });
 
   it("lista las 5 acciones y abre el formulario de Core para cambiar destino", async () => {
@@ -72,6 +80,39 @@ describe("Más acciones del pedido (CRM v19, cap. 44)", () => {
     fireEvent.change(screen.getByLabelText("Qué dice el cliente"), { target: { value: "  No llega hace 5 días " } });
     fireEvent.click(btn);
     expect(create).toHaveBeenCalledWith({ orderId: "o1", reason: "demora", detail: "No llega hace 5 días" }, expect.anything());
+  });
+
+  it("adjunta fotos que mandó el cliente; no ofrece las enviadas por la tienda ni los textos", async () => {
+    mockMessages = [
+      foto("m1"),
+      foto("m2", { direction: "out" }),
+      { ...foto("m3"), type: "text", mediaMime: null, mediaUrl: null },
+      foto("m4"),
+    ];
+    render(<OrderMoreActions conversationId="c1" order={order()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Más acciones/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Registrar reclamo" }));
+    const picks = screen.getAllByRole("button", { name: "Adjuntar foto al reclamo" });
+    expect(picks).toHaveLength(2);
+    fireEvent.click(picks[1]);
+    expect(screen.getByRole("button", { name: "Quitar foto del reclamo" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByLabelText("Qué dice el cliente"), { target: { value: "Llegó roto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar reclamo" }));
+    expect(create).toHaveBeenCalledWith(
+      { orderId: "o1", reason: "danado", detail: "Llegó roto", mediaMessageIds: ["m1"] },
+      expect.anything(),
+    );
+  });
+
+  it("las fotos del reclamo se ven en el chip y al resolver", async () => {
+    mockComplaints = [
+      { id: "k1", conversationId: "c1", orderId: "o1", reason: "danado", reasonLabel: "Llegó dañado o con falla", detail: "Llegó roto", status: "open", chip: "Reclamo · Llegó dañado · abierto", resolution: null, resolutionLabel: null, resolutionNote: null, createdByName: null, createdAt: "", resolvedByName: null, resolvedAt: null, photos: [foto("m1"), foto("m4")] as never },
+    ];
+    render(<OrderProgressChips conversationId="c1" orderId="o1" />);
+    expect(screen.getByTestId("complaint-chip")).toHaveTextContent("2");
+    await userEvent.click(screen.getByRole("button", { name: "Resolver" }));
+    expect(screen.getByText("Llegó roto")).toBeInTheDocument();
+    expect(screen.getByTestId("complaint-photos").querySelectorAll("img")).toHaveLength(2);
   });
 
   it("chip del reclamo abierto con Resolver; la solicitud muestra su estado", async () => {

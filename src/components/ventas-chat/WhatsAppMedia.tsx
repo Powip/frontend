@@ -21,7 +21,7 @@ export function canBeReceipt(m: Pick<Message, "mediaMime" | "direction">) {
 }
 
 /** Baja el archivo con el token y devuelve una URL local (blob) mientras el componente viva. */
-function useBlobUrl(mediaUrl: string | null | undefined) {
+export function useBlobUrl(mediaUrl: string | null | undefined) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
