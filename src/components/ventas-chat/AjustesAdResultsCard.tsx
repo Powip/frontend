@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -124,7 +125,12 @@ export default function AdResultsCard() {
       )}
       {data?.spendError && (
         <p role="status" className="text-xs text-amber-700" data-testid="ad-results-spend-error">
-          {data.spendError} Se muestran solo los datos del CRM.
+          {data.spendError} Se muestran solo los datos del CRM.{" "}
+          {/conecta tu cuenta publicitaria/i.test(data.spendError) && (
+            <Link href="/publicidad/conexiones" className="font-medium text-primary underline-offset-2 hover:underline">
+              Ir a Publicidad
+            </Link>
+          )}
         </p>
       )}
 

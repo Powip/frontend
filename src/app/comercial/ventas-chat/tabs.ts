@@ -4,10 +4,10 @@ import {
   CalendarDays,
   ChartColumn,
   Clock,
+  Eye,
   FileText,
   Megaphone,
   MessageSquare,
-  Package,
   Phone,
   Settings,
   ShieldCheck,
@@ -58,7 +58,8 @@ export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   },
   // v16 capítulo 15: la ve todo el equipo; la cambia supervisora o administradora.
   { label: "Productos en venta", href: "/comercial/ventas-chat/productos", icon: Boxes, group: "Qué vendemos" },
-  { label: "Ficha de venta", href: "/comercial/ventas-chat/ficha", icon: Package, group: "Qué vendemos" },
+  // v19 (cap. 34.2): ícono de ojo para que no se repita la caja de Productos en venta.
+  { label: "Ficha de venta", href: "/comercial/ventas-chat/ficha", icon: Eye, group: "Qué vendemos" },
   { label: "Seguimientos", href: "/comercial/ventas-chat/seguimientos", icon: Bell, group: "Automático" },
   { label: "Difusiones", href: "/comercial/ventas-chat/difusiones", icon: Megaphone, group: "Automático" },
   { label: "Pau", href: PAU_TAB_HREF, icon: Sparkles, group: "Automático" },

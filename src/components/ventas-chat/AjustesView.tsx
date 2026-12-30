@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import AjustesExportCard from "./AjustesExportCard";
 import AdResultsCard from "./AjustesAdResultsCard";
 import { MetaAudienceCard, MetaCapiCard } from "./AjustesMetaAdsCards";
 import { ChannelAccountsCard, PlanCard } from "./AjustesPlanCards";
-import { AjustesMapa, PorQuePowip } from "./AjustesMapa";
+import { AjustesIrA, AjustesMapa, NumerosEnCoreAviso, PorQuePowip } from "./AjustesMapa";
 import {
   AttributionCard,
   CodCard,
@@ -36,9 +37,11 @@ import {
 function AjustesContent() {
   const { data, isLoading, isError, error, refetch } = useCrmSettings();
   const err = isError ? crmError(error) : null;
+  const rootRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="w-full space-y-4">
+    <div ref={rootRef} className="w-full space-y-4">
       <h1 className="text-lg font-semibold">Ajustes</h1>
+      <AjustesIrA rootRef={rootRef} />
       {/* J1: mapa arriba; J15: todo el ancho, en secciones. */}
       <AjustesMapa />
       <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -47,6 +50,7 @@ function AjustesContent() {
           <PorQuePowip />
         </div>
         <div id="aj-canales" className="scroll-mt-4 space-y-4">
+          <NumerosEnCoreAviso />
           <StoresChannelsCard settings={data} />
           <AjustesWhatsAppCard />
           <AjustesMetaCard />

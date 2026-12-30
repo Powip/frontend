@@ -161,12 +161,14 @@ describe("AdResultsCard", () => {
     expect(m.getAdResults).toHaveBeenLastCalledWith({ from: limaDay(29), to: limaDay(0), adAccountId: "act_1" });
   });
 
-  it("explica la clave que falta y no rompe", async () => {
+  it("pide conectar la cuenta publicitaria sin textos técnicos y no rompe", async () => {
     m.getAdResults.mockResolvedValue(
-      results({ spendError: "Falta META_ADS_ACCESS_TOKEN: el gasto de Meta no se puede leer.", totals: { ...results().totals, spend: null, roas: null } }),
+      results({ spendError: "Conecta tu cuenta publicitaria en Publicidad para ver los resultados por anuncio.", totals: { ...results().totals, spend: null, roas: null } }),
     );
     renderWith(<AdResultsCard />);
-    expect(await screen.findByTestId("ad-results-spend-error")).toHaveTextContent("META_ADS_ACCESS_TOKEN");
+    expect(await screen.findByTestId("ad-results-spend-error")).toHaveTextContent("Conecta tu cuenta publicitaria en Publicidad");
+    expect(screen.getByTestId("ad-results-spend-error")).not.toHaveTextContent("META_ADS");
+    expect(screen.getByRole("link", { name: "Ir a Publicidad" })).toHaveAttribute("href", "/publicidad/conexiones");
     expect(screen.getByTestId("kpi-spend")).toHaveTextContent("—");
   });
 
