@@ -16,7 +16,7 @@ import ChatPanel from "./ChatPanel";
 import PauProviderAlerts from "./PauProviderAlerts";
 import CrmHealthBanner from "./CrmHealthBanner";
 import SoundsControl from "./SoundsControl";
-import { CRM_TOP_STATUS_ID, useVista } from "./VistaContext";
+import { CRM_TOP_STATUS_ID, useCrmNarrowWindow, useVista } from "./VistaContext";
 
 export default function Bandeja() {
   const router = useRouter();
@@ -39,6 +39,9 @@ export default function Bandeja() {
   );
   // Vista enfocada o completa: la elige el control de la cabecera (layout).
   const { focused, detail, setDetail } = useVista();
+  // Bajo 1440 px el resumen del día va en una franja también en vista completa: la lista se ve sin bajar.
+  const narrowWindow = useCrmNarrowWindow();
+  const stripDay = focused || narrowWindow;
   const live = useCrmEvents();
   const gridRef = useRef<HTMLDivElement>(null);
   // Al abrir un chat, la bandeja sube hasta quedar a la vista completa (en laptop, bajo el encabezado de la página).
@@ -90,12 +93,12 @@ export default function Bandeja() {
       {/* Con un chat abierto, el resumen del día se oculta (sigue montado) para dejar el alto a los mensajes. */}
       <div className={cn("flex flex-col gap-2", selectedId && "hidden")}>
         {/* v19 (5.3): en la vista enfocada, una franja de una línea; «Ver detalle» muestra las tarjetas de antes. */}
-        {focused && !detail ? (
+        {stripDay && !detail ? (
           <DayStrip storeId={storeId} queue={queue} onDetail={() => setDetail(true)} onIndicator={setIndicator} />
         ) : (
           <>
             <MyDay onOpenChat={(id) => select(id)} compact={focused} />
-            {focused && (
+            {stripDay && (
               <button
                 type="button"
                 onClick={() => setDetail(false)}
@@ -107,7 +110,7 @@ export default function Bandeja() {
           </>
         )}
 
-        {(!focused || detail) && (
+        {(!stripDay || detail) && (
           <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} queue={queue} />
         )}
       </div>
@@ -119,9 +122,10 @@ export default function Bandeja() {
           a todo el ancho, con tope de alto y scroll propio, para que el chat no quede angosto. */}
       <div
         className={cn(
-          // Con un chat abierto (laptop) la grilla toma el alto que queda: no se sale de la ventana.
-          selectedId ? "md:min-h-[420px]" : "md:min-h-[max(420px,calc(100dvh-1.5rem))]",
-          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
+          // Con un chat abierto la grilla toma el alto que queda: no se sale de la ventana. Revisión 3: también
+          // en celular, así la caja de escribir se ve sin bajar la página (solo scrollea el hilo).
+          selectedId ? "min-h-[360px] md:min-h-[420px]" : "min-h-[max(420px,calc(100dvh-1.5rem))]",
+          "grid flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
           focused
             ? "md:grid-cols-[300px_minmax(0,1fr)]"
             : "md:grid-cols-[300px_minmax(0,1fr)] min-[87.5rem]:grid-cols-[330px_minmax(0,1fr)]",

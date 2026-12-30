@@ -81,6 +81,44 @@ describe("Ventas por chat · pantallas por rol", () => {
     expect(nav.querySelector('[aria-current="page"]')).toHaveAttribute("href", "/comercial/ventas-chat/bandeja");
   });
 
+  describe("Revisión 3: menú en íconos bajo 1440 px", () => {
+    const original = window.matchMedia;
+    const setWidth = (narrow: boolean) => {
+      window.matchMedia = ((q: string) => ({
+        matches: narrow && q.includes("max-width: 1439px"),
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+    };
+    // Vista completa elegida: sin esto, sobre 900 px se abre la enfocada.
+    beforeEach(() => localStorage.setItem("crm_mode", "full"));
+    afterEach(() => {
+      window.matchMedia = original;
+      localStorage.removeItem("crm_mode");
+    });
+
+    it("en la bandeja, con ventana angosta, el menú va en íconos aunque la vista sea completa", async () => {
+      setWidth(true);
+      wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "focus");
+    });
+
+    it("en la bandeja con ventana ancha, o fuera de la bandeja, el menú sigue con texto", async () => {
+      setWidth(false);
+      const { unmount } = wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "full");
+      unmount();
+      setWidth(true);
+      mockPath = "/comercial/ventas-chat/agenda";
+      wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "full");
+    });
+  });
+
   it("el administrador ve todas las pantallas en el selector, como «Grupo · Pantalla»", async () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
     expect(await opciones()).toEqual([

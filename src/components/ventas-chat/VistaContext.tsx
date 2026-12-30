@@ -10,6 +10,8 @@ const STORAGE_KEY = "crm_mode";
 const DETAIL_KEY = "crm_day_detail";
 /** CRM v19 (5.2): sobre este ancho, sin vista elegida, se abre la vista enfocada. */
 export const FOCUS_DEFAULT_MIN_WIDTH = 900;
+/** CRM v19: bajo este ancho, dentro de Ventas por chat, el lateral de Powip va en íconos también en vista completa. */
+export const CRM_WIDE_MIN_WIDTH = 1440;
 
 function readStored(): "focus" | "full" | null {
   try {
@@ -74,7 +76,7 @@ export function VistaProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(STORAGE_KEY, next ? "focus" : "full");
     } catch {}
     void saveViewPrefs({ view: next ? "focus" : "full" }).catch(() => {});
-    window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused: next } }));
+    window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused: next, inCrm: true } }));
   }, []);
   const setDetail = useCallback((next: boolean) => {
     setDetailState(next);
@@ -85,11 +87,11 @@ export function VistaProvider({ children }: { children: ReactNode }) {
   }, []);
   // Al salir de Ventas por chat la barra lateral vuelve a su tamaño normal.
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused } }));
+    window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused, inCrm: true } }));
   }, [focused]);
   useEffect(
     () => () => {
-      window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused: false } }));
+      window.dispatchEvent(new CustomEvent(CRM_VIEW_EVENT, { detail: { focused: false, inCrm: false } }));
     },
     [],
   );
@@ -98,4 +100,18 @@ export function VistaProvider({ children }: { children: ReactNode }) {
 
 export function useVista() {
   return useContext(VistaContext);
+}
+
+/** CRM v19 (Revisión 3): true si la ventana mide menos de CRM_WIDE_MIN_WIDTH (sin matchMedia, como en pruebas: false). */
+export function useCrmNarrowWindow() {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(`(max-width: ${CRM_WIDE_MIN_WIDTH - 1}px)`);
+    const apply = () => setNarrow(mq.matches);
+    apply();
+    mq.addEventListener?.("change", apply);
+    return () => mq.removeEventListener?.("change", apply);
+  }, []);
+  return narrow;
 }

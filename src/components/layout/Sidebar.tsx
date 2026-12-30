@@ -78,7 +78,7 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
 import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
-import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CRM_VIEW_EVENT, CRM_WIDE_MIN_WIDTH, readCrmFocused } from "@/components/ventas-chat/VistaContext";
 import { CrmNavCount } from "@/components/ventas-chat/CrmNavCounts";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -538,12 +538,17 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
+  // CRM v19: dentro de Ventas por chat, bajo 1440 px, también en vista completa (el chat no queda angosto).
   useEffect(() => {
-    let crmFocused = window.location.pathname.startsWith("/comercial/ventas-chat") && readCrmFocused();
-    const apply = () => setIsCollapsed(window.innerWidth < 1024 || crmFocused);
+    let inCrm = window.location.pathname.startsWith(VENTAS_CHAT_ROOT);
+    let crmFocused = inCrm && readCrmFocused();
+    const apply = () =>
+      setIsCollapsed(window.innerWidth < 1024 || crmFocused || (inCrm && window.innerWidth < CRM_WIDE_MIN_WIDTH));
     const handleResize = () => apply();
     const handleView = (e: Event) => {
-      crmFocused = Boolean((e as CustomEvent<{ focused: boolean }>).detail?.focused);
+      const d = (e as CustomEvent<{ focused: boolean; inCrm?: boolean }>).detail;
+      crmFocused = Boolean(d?.focused);
+      if (typeof d?.inCrm === "boolean") inCrm = d.inCrm;
       apply();
     };
 

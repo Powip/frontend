@@ -8,7 +8,7 @@ import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { CrmPaywall, PauPaywall } from "@/components/ventas-chat/CrmPaywall";
 import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
 import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
-import { CRM_TOP_STATUS_ID, VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
+import { CRM_TOP_STATUS_ID, VistaProvider, useCrmNarrowWindow, useVista } from "@/components/ventas-chat/VistaContext";
 import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { CrmSideMenu } from "@/components/ventas-chat/CrmSideMenu";
 import { PAU_TAB_HREF, isCrmTabActive, visibleCrmTabs } from "./tabs";
@@ -56,6 +56,7 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { isAdmin } = useCrmMe();
   const { focused } = useVista();
+  const narrowWindow = useCrmNarrowWindow();
   const access = useCrmAccess();
   // Sin Pau pagado la pantalla de Pau no se muestra (y su ruta enseña cómo agregarlo).
   const pauPaid = access.data?.pau === true;
@@ -102,7 +103,8 @@ function VentasChatShell({ children }: { children: ReactNode }) {
       )}
       data-crm-view={focused ? "focus" : "full"}
     >
-      <CrmSideMenu tabs={tabs} pathname={pathname} focused={focused} />
+      {/* Revisión 3: en la bandeja, bajo 1440 px, el menú va en íconos también en vista completa (el chat no queda angosto). */}
+      <CrmSideMenu tabs={tabs} pathname={pathname} focused={focused || (onInbox && narrowWindow)} />
       <div
         className={cn(
           "min-w-0 flex-1",

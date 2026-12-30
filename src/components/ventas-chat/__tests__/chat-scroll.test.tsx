@@ -24,7 +24,7 @@ jest.mock("@/hooks/useCrmChat", () => ({
 }));
 jest.mock("@/hooks/useCallSessions", () => ({ useCallPermission: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useChatSuggestion", () => ({ useChatSuggestion: () => null }));
-jest.mock("../VistaContext", () => ({ useVista: () => ({ focused: false }) }));
+jest.mock("../VistaContext", () => ({ useVista: () => ({ focused: false }), useCrmNarrowWindow: () => false }));
 jest.mock("../ConversationList", () => ({ CRM_UNREACHABLE: "sin conexión" }));
 jest.mock("../ChatHeader", () => ({ __esModule: true, default: () => null }));
 jest.mock("../CallBubble", () => ({ CallBubble: () => null, isCallNote: () => false }));
