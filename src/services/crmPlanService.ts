@@ -108,3 +108,11 @@ export interface DeletedChannelAccount {
 export async function deleteChannelAccount(id: string): Promise<DeletedChannelAccount> {
   return (await axiosAuth.delete<DeletedChannelAccount>(`${CHANNELS}/${id}`)).data;
 }
+
+/**
+ * CRM v19 (U.6, Revisión 4): avisa una vez que la persona abrió el CRM. Si la empresa tiene
+ * «Sumar al reparto a cada Asesora nueva», ms-crm la suma (solo nivel Asesora) con este nombre.
+ */
+export async function openCrm(userName?: string): Promise<{ enrolled: boolean }> {
+  return (await axiosAuth.post<{ enrolled: boolean }>(`${API.crm}/crm/team/me/open`, userName ? { userName } : {})).data;
+}

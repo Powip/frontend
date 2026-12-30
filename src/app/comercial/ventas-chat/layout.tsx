@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Bell, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useCrmOpen } from "@/hooks/useCrmOpen";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { CrmPaywall, PauPaywall } from "@/components/ventas-chat/CrmPaywall";
 import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
@@ -54,13 +55,15 @@ function ViewModeControl() {
 function VentasChatShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAdmin } = useCrmMe();
+  const { isAdmin, level, fromServer } = useCrmMe();
   const { focused } = useVista();
   const narrowWindow = useCrmNarrowWindow();
   const access = useCrmAccess();
   // Sin Pau pagado la pantalla de Pau no se muestra (y su ruta enseña cómo agregarlo).
   const pauPaid = access.data?.pau === true;
   const exportAccess = useSaleAccess(access.data?.allowed === true && !isAdmin);
+  // U.6: con acceso confirmado, la Asesora avisa una vez que abrió el CRM (ms-crm decide si la suma).
+  useCrmOpen(access.data?.allowed === true && fromServer && level === "agent");
   const tabs = visibleCrmTabs({ isAdmin, pauPaid, canExport: exportAccess.can("crm.data.export") === true });
   const onPau = pathname === PAU_TAB_HREF || pathname.startsWith(`${PAU_TAB_HREF}/`);
   // La bandeja se fija al alto de la ventana: la página no scrollea, solo lista, hilo y panel.

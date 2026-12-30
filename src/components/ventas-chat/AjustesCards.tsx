@@ -337,7 +337,8 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
           <span>
             Sumar al reparto a cada Asesora nueva
             <span className="block text-xs text-muted-foreground">
-              Entra sola la primera vez que abre el CRM, con todas las tiendas. Si la quitas de la lista, no vuelve a entrar.
+              Entra sola la primera vez que abre el CRM: a todas las tiendas y solo a la cola de Venta (Rescate,
+              Atención y COD se los das tú en «Equipo y colas»). Si la quitas de la lista, no vuelve a entrar.
             </span>
           </span>
           <Switch
