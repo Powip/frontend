@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import VariablesHint from "./VariablesHint";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { useObjectionActions, useObjectionStats, useObjections } from "@/hooks/useCrmContent";
 import { useObjectionBlockDActions, useObjectionStatsD } from "@/hooks/useCrmBlockD";
@@ -84,6 +85,7 @@ function ObjectionForm({ objection, busy, onSave, onClose }: FormProps) {
         <p className="text-right text-[11px] text-muted-foreground">
           {response.length}/{OBJECTION_RESPONSE_MAX}
         </p>
+        <VariablesHint text={response} testId="ob-variables" />
       </div>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onClose}>

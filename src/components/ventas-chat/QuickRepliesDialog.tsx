@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import VariablesHint from "./VariablesHint";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
@@ -180,9 +181,10 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
               value={draft.body}
               maxLength={QUICK_REPLY_BODY_MAX}
               onChange={(e) => set({ body: e.target.value })}
-              placeholder="Hola, el polo cuesta S/ 79 y el envío a Lima es gratis."
+              placeholder="Hola, el polo cuesta {precio} y el envío a Lima es gratis."
             />
             <p className="text-right text-xs text-muted-foreground">{draft.body.length}/{QUICK_REPLY_BODY_MAX}</p>
+            <VariablesHint text={draft.body} testId="qr-variables" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="qr-material" className="flex items-center gap-1">

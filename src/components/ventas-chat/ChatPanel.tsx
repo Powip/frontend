@@ -47,6 +47,8 @@ import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
 import { SendAudioButton } from "./SendAudioButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
+import { PRODUCT_REQUIRED_NOTICE, fillVariables, firstName } from "./ContentLib";
+import { useConversationContext } from "@/hooks/useCrmContext";
 import ContentChatBar from "./ContentChatBar";
 import QuickRepliesBar from "./QuickRepliesBar";
 import { PresenceBanner } from "./Presence";
@@ -247,6 +249,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Llegó un mensaje mientras la persona leía más arriba: no se le mueve la pantalla, se le avisa. */
   const [newBelow, setNewBelow] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  // CRM v19 (cap. 37): el producto del anuncio llena {producto} y {precio} al poner un texto en la caja.
+  const ctxQuery = useConversationContext(conversationId);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   // Caja de texto grande que crece al escribir (v16 cap. 14): de 84 px hasta 240 px; después hace scroll.
   useLayoutEffect(() => {
@@ -343,10 +347,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   // Chat asignado a otra persona: el agente solo lo ve; puede tomarlo con el botón del aviso.
   const readOnlyOther = !isSupervisor && !!conversation.assignedUserId && !mine;
   const canType = windowOpen && !readOnlyOther;
+  /** Texto de respuestas, guion o material con sus variables ya llenas (la vendedora ve el final). */
+  const fillContent = (t: string) => {
+    const ad = ctxQuery.data?.adProduct;
+    return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: ad?.price ?? null }).text;
+  };
+  const setContentText = (t: string) => setText(fillContent(t));
+  /** Quedó {producto} o {precio} sin llenar: no se puede enviar hasta elegir el producto. */
+  const needsProduct = /\{(producto|precio)\}/.test(text);
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !canType || send.isPending || sendMaterial.isPending) return;
+    if (!body || !canType || needsProduct || send.isPending || sendMaterial.isPending) return;
     // Lo que uno mismo envía siempre se ve: baja al final.
     pinned.current = true;
     if (pendingMedia) {
@@ -422,7 +434,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           setText(t);
         }}
       />
-      <SaleStepsBar conversation={conversation} text={text} onFill={setText} windowOpen={windowOpen && !closed} />
+      <SaleStepsBar conversation={conversation} text={text} onFill={setContentText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
       <ChatBanners
         conversation={conversation}
@@ -608,7 +620,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           disabled={!canType}
           pending={pendingMedia}
           onPick={(reply) => {
-            setText(reply.body);
+            setContentText(reply.body);
             setPendingMedia(reply.material);
             boxRef.current?.focus();
           }}
@@ -644,7 +656,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
-            <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
+            <ContentChatBar conversation={conversation} text={text} onFill={setContentText} windowOpen={canType} compact />
             {IMAGE_CHANNELS.includes(conversation.channel) && (
               <>
                 <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
@@ -653,13 +665,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             )}
             <Button
               onClick={submit}
-              disabled={!canType || !text.trim() || sendMaterial.isPending}
+              disabled={!canType || !text.trim() || needsProduct || sendMaterial.isPending}
               aria-label="Enviar mensaje"
             >
               <Send />
             </Button>
           </div>
         </div>
+        {needsProduct && (
+          <p role="alert" data-testid="needs-product" className="mt-1 text-xs font-medium text-amber-700">
+            {PRODUCT_REQUIRED_NOTICE}
+          </p>
+        )}
         <SendLinkButton conversation={conversation} onInsert={insertInMessage} disabled={!canType} />
         </>
         )}

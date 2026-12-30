@@ -9,6 +9,7 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { useSaveScript, useSaveScriptOverride, useScript, useSheets } from "@/hooks/useCrmContent";
 import type { Script, ScriptStep, ScriptStepOverride, Sheet } from "@/types/crmContent";
 import ConfirmDialog from "./ConfirmDialog";
+import VariablesHint from "./VariablesHint";
 import {
   SCRIPT_MAX_STEPS,
   SCRIPT_MESSAGE_MAX,
@@ -102,6 +103,7 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
               <p className="text-right text-[11px] text-muted-foreground">
                 {s.message.length}/{SCRIPT_MESSAGE_MAX}
               </p>
+              <VariablesHint text={`${s.message} ${s.question}`} showHelp={i === 0} testId={`gs-variables-${i}`} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`gs-q-${i}`}>Pregunta (opcional)</Label>

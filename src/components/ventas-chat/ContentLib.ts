@@ -97,6 +97,58 @@ export const SCRIPT_SELLER_NOTE_MAX = 300;
 export const GUION_HELP =
   "Qué dice la vendedora es lo único que se pone en el mensaje. Las indicaciones para ella van en Nota para la vendedora. Puedes usar {producto}, {precio}, {precio_regular} y {pack}.";
 
+/** CRM v19 (cap. 37): ayuda visible en Objeciones, Manual, Guion y Respuestas. */
+export const VARIABLES_HELP =
+  "Escribe {precio}, {precio_regular}, {pack} o {producto} en vez del número: se llenan solos.";
+
+/** Aviso no bloqueante al guardar un texto con un monto escrito a mano (cap. 37). */
+export const HAND_PRICE_WARNING = "Este texto tiene un precio escrito a mano. Usa {precio} para que se actualice solo.";
+
+/** true si el texto trae un monto «S/ número» escrito a mano (S/125.30, S/ 199, s/89). */
+export function hasHandPrice(text: string | null | undefined): boolean {
+  return /S\/\s?\d/i.test(text ?? "");
+}
+
+/** Datos del chat para llenar las variables del cap. 37. Lo que falta queda undefined. */
+export interface VariableContext {
+  nombre?: string;
+  producto?: string;
+  precio?: number | null;
+  precioRegular?: number | null;
+  pack?: { name: string; price: number } | null;
+  metodosPago?: string[];
+}
+
+export const PRODUCT_REQUIRED_NOTICE = "Elige el producto del chat";
+export const DEFAULT_PAYMENT_METHODS_TEXT = "Puedes pagar desde tu link de pedido";
+
+export function formatSoles(n: number): string {
+  return `S/ ${n.toFixed(2)}`;
+}
+
+/**
+ * Reemplaza {nombre} {producto} {precio} {precio_regular} {pack} {metodos_pago} con los datos del chat.
+ * `missingProduct` = el texto pide {producto} o {precio} y el chat no tiene producto: no se puede enviar.
+ */
+export function fillVariables(text: string, ctx: VariableContext): { text: string; missingProduct: boolean } {
+  let out = fillName(text, ctx.nombre ?? "");
+  const needsProduct = /\{(producto|precio)\}/.test(out);
+  const price = ctx.precio ?? ctx.precioRegular ?? null;
+  const missingProduct = needsProduct && (!ctx.producto || (/\{precio\}/.test(out) && price == null));
+  if (ctx.producto) out = out.replace(/\{producto\}/g, ctx.producto);
+  if (price != null) out = out.replace(/\{precio\}/g, formatSoles(price));
+  if (ctx.precioRegular != null) {
+    out = out.replace(/\{precio_regular\}/g, formatSoles(ctx.precioRegular));
+  } else {
+    // [ASUMIDO] en el doc: sin precio de tienda se quita la frase entre paréntesis que lo trae.
+    out = out.replace(/\s*\([^()]*\{precio_regular\}[^()]*\)/g, "").replace(/\{precio_regular\}/g, "");
+  }
+  out = out.replace(/\{pack\}/g, ctx.pack ? `${ctx.pack.name} a ${formatSoles(ctx.pack.price)}` : "");
+  const methods = ctx.metodosPago?.filter(Boolean) ?? [];
+  out = out.replace(/\{metodos_pago\}/g, methods.length ? methods.join("\n") : DEFAULT_PAYMENT_METHODS_TEXT);
+  return { text: out.replace(/ {2,}/g, " "), missingProduct };
+}
+
 export function isHttpUrl(v: string): boolean {
   try {
     const u = new URL(v);

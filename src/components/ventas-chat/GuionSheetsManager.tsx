@@ -22,6 +22,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { SHEET_NAME_MAX, SHEET_TEXT_MAX } from "./ContentLib";
 import { ContentError, ContentLoading } from "./ContentStatus";
 import GuionMaterialList from "./GuionMaterialList";
+import VariablesHint from "./VariablesHint";
 
 const TEXT_FIELDS: Array<{ key: "forWhom" | "highlights" | "alternatives" | "complements" | "offers"; label: string; hint?: string }> = [
   { key: "forWhom", label: "Para quién es" },
@@ -110,6 +111,7 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
         <Label htmlFor="sh-price">Precio</Label>
         <Input id="sh-price" maxLength={SHEET_TEXT_MAX} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Ej.: S/ 89" />
       </div>
+      <VariablesHint text="" testId="sh-variables" />
       {TEXT_FIELDS.map((f) => (
         <div key={f.key} className="space-y-1">
           <Label htmlFor={`sh-${f.key}`}>{f.label}</Label>
@@ -121,6 +123,7 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
             onChange={(e) => setTexts((t) => ({ ...t, [f.key]: e.target.value }))}
           />
           {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
+          <VariablesHint text={texts[f.key]} showHelp={false} testId={`sh-${f.key}-variables`} />
         </div>
       ))}
       {sheet && (
