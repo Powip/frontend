@@ -42,6 +42,7 @@ import { ReconciliationMergeDialog } from "./ReconciliationMergeDialog";
 import { ReconciliationProvisionalCard } from "./ReconciliationProvisionalCard";
 import { ReconciliationRejectDialog } from "./ReconciliationRejectDialog";
 import { ManualUnificationDialog } from "./ManualUnificationDialog";
+import { ProductUnificationDialog } from "./ProductUnificationDialog";
 import { SkuConflictGroups } from "./SkuConflictGroups";
 import { UNIFICATION_HISTORY_QUERY_KEY, UnificationHistoryTable } from "./UnificationHistoryTable";
 import { pickFromSkuConflict, type UnificationPick } from "./unificationRules";
@@ -130,6 +131,7 @@ export function ReconciliationTab({ companyId }: ReconciliationTabProps) {
     origin: UnificationPick | null;
   } | null>(null);
   const manualKey = useRef(0);
+  const [productOpen, setProductOpen] = useState(false);
   // Página 1 sin búsqueda: misma clave que la lista de «SKU repetido», un solo pedido.
   const skuSummary = useSkuConflictGroups({ companyId, page: 1, q: "" });
   const skuTotal = skuSummary.data?.meta.total ?? 0;
@@ -427,10 +429,16 @@ export function ReconciliationTab({ companyId }: ReconciliationTabProps) {
             madre de POWIP. Así todas las ventas descuentan del mismo stock.
           </p>
         </div>
-        <Button onClick={() => openManual(null)}>
-          <Plus className="mr-1 h-4 w-4" />
-          Unificar manualmente
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setProductOpen(true)}>
+            <GitMerge className="mr-1 h-4 w-4" />
+            Unir producto completo
+          </Button>
+          <Button onClick={() => openManual(null)}>
+            <Plus className="mr-1 h-4 w-4" />
+            Unificar manualmente
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
@@ -520,6 +528,10 @@ export function ReconciliationTab({ companyId }: ReconciliationTabProps) {
           onClose={() => setManual(null)}
           onUnified={handleUnified}
         />
+      ) : null}
+
+      {productOpen ? (
+        <ProductUnificationDialog open onClose={() => setProductOpen(false)} onUnified={handleUnified} />
       ) : null}
 
       <AlertDialog
