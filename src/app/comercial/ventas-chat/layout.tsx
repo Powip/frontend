@@ -10,6 +10,7 @@ import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
 import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
 import { VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
 import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
+import { CrmSideMenu } from "@/components/ventas-chat/CrmSideMenu";
 import { PAU_TAB_HREF, isCrmTabActive, visibleCrmTabs } from "./tabs";
 
 const INBOX_HREF = "/comercial/ventas-chat/bandeja";
@@ -68,8 +69,8 @@ function VentasChatShell({ children }: { children: ReactNode }) {
     return <CrmPaywall access={access.data} loading={access.isLoading} />;
   }
   const current = tabs.find((t) => isCrmTabActive(pathname, t.href));
-  // Las pantallas del CRM están en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5).
-  // En celular (≤900 px) el menú lateral queda en íconos: aquí va el selector «Pantalla».
+  // CRM v19 (cap. 5): menú propio a la izquierda (212 px; en vista enfocada, íconos de 60 px).
+  // Las pantallas siguen también en el menú lateral de Powip. Hasta 900 px manda el selector «Pantalla».
   const screenPicker = (
     <label className="flex min-w-0 flex-1 basis-full items-center gap-2 text-sm sm:basis-auto min-[901px]:hidden" data-testid="crm-screen-picker">
       <span className="shrink-0 font-medium text-muted-foreground">Pantalla</span>
@@ -93,33 +94,42 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        focused ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6",
+        "flex min-w-0",
         // «h-screen» lo toma el contenedor de la app como «el alto que queda» (sin sumar otro scroll).
-        onInbox && "flex h-screen flex-col overflow-y-auto",
+        onInbox && "h-screen",
       )}
       data-crm-view={focused ? "focus" : "full"}
     >
-      {focused ? (
-        // Vista enfocada: sin título ni subtítulo; selector (celular) y control en una sola franja.
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {screenPicker}
-          <ViewModeControl />
-        </div>
-      ) : (
-        <div className="flex flex-col items-center gap-1 text-center">
-          <h1 className="text-2xl font-semibold">Ventas por chat</h1>
-          <p className="text-sm text-muted-foreground">
-            Vende más con tu mismo equipo · WhatsApp, Instagram y Messenger en una sola bandeja, con Pau
-          </p>
-          <div className="mt-1">
+      <CrmSideMenu tabs={tabs} pathname={pathname} focused={focused} />
+      <div
+        className={cn(
+          "min-w-0 flex-1",
+          focused ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6",
+          onInbox && "flex min-h-0 flex-col overflow-y-auto",
+        )}
+      >
+        {focused ? (
+          // Vista enfocada: sin título ni subtítulo; selector (celular) y control en una sola franja.
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {screenPicker}
             <ViewModeControl />
           </div>
-          <div className="mt-2 flex w-full max-w-md justify-center min-[901px]:hidden">{screenPicker}</div>
-        </div>
-      )}
-      {onPau && !pauPaid ? <PauPaywall /> : onInbox ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
-      {/* Llamadas reales de WhatsApp: entrantes, salientes y resultado. */}
-      <WhatsAppCallOverlay />
+        ) : (
+          <div className="flex flex-col items-center gap-1 text-center">
+            <h1 className="text-2xl font-semibold">Ventas por chat</h1>
+            <p className="text-sm text-muted-foreground">
+              Vende más con tu mismo equipo · WhatsApp, Instagram y Messenger en una sola bandeja, con Pau
+            </p>
+            <div className="mt-1">
+              <ViewModeControl />
+            </div>
+            <div className="mt-2 flex w-full max-w-md justify-center min-[901px]:hidden">{screenPicker}</div>
+          </div>
+        )}
+        {onPau && !pauPaid ? <PauPaywall /> : onInbox ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
+        {/* Llamadas reales de WhatsApp: entrantes, salientes y resultado. */}
+        <WhatsAppCallOverlay />
+      </div>
     </div>
   );
 }

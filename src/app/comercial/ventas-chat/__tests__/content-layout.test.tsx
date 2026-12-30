@@ -61,8 +61,8 @@ beforeEach(() => {
   p.getCrmAccess.mockResolvedValue(allowed());
 });
 
-// Las pantallas van en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5); dentro del
-// CRM ya no hay fila de pestañas. En celular (≤900 px, por CSS) queda el selector «Pantalla».
+// Las pantallas van en el menú lateral de Powip y, desde la v19 (cap. 5), también en el menú propio
+// del CRM a la izquierda; no hay fila de pestañas. En celular (≤900 px, por CSS) queda el selector «Pantalla».
 const opciones = async () => {
   const select = await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
   return Array.from((select as HTMLSelectElement).options).map((o) => o.textContent);
@@ -73,6 +73,12 @@ describe("Ventas por chat · pantallas por rol", () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
     await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
     expect(screen.queryByRole("navigation", { name: "Secciones de Ventas por chat" })).not.toBeInTheDocument();
+  });
+
+  it("v19 cap. 5: dibuja el menú propio «Ventas por chat» con la pantalla activa", async () => {
+    wrap(<VentasChatLayout>x</VentasChatLayout>);
+    const nav = await screen.findByRole("navigation", { name: "Ventas por chat" });
+    expect(nav.querySelector('[aria-current="page"]')).toHaveAttribute("href", "/comercial/ventas-chat/bandeja");
   });
 
   it("el administrador ve todas las pantallas en el selector, como «Grupo · Pantalla»", async () => {
