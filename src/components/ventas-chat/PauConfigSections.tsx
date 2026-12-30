@@ -473,7 +473,12 @@ export function CapabilitiesSection() {
                 aria-label="Preguntar por cuál producto escribe"
                 checked={config.askProduct === true}
                 disabled={saving}
-                onCheckedChange={(v) => save({ askProduct: v }, "Permisos guardados")}
+                onCheckedChange={(v) =>
+                  save(
+                    { askProduct: v },
+                    v ? "Pau preguntará por cuál producto escribe" : "Pau ya no preguntará por cuál producto escribe",
+                  )
+                }
               />
             </Row>
           </div>
