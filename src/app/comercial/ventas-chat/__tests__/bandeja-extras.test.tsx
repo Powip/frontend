@@ -626,6 +626,8 @@ describe("Bandeja por colas (CRM v16)", () => {
     s.getInboxSummary.mockResolvedValue(queuesOn());
     setup(conv({ queue: "venta", assignedUserId: "u1", assignedUserName: "Jairo" }));
     const bar = within(await screen.findByTestId("queue-reason-bar"));
+    // v19: sin motivo, la cola y «Mover a…» van al final de la fila de contexto (no suman otra franja).
+    expect(screen.getByTestId("chat-context-bar")).toContainElement(screen.getByTestId("queue-reason-bar"));
     expect(bar.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
     const select = bar.getByRole("combobox", { name: "Mover a otra cola" });
     expect([...(select as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([

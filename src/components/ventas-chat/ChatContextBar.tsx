@@ -73,28 +73,43 @@ export function provinciaPolicyText(p: Pick<StorePolicy, "firstOffer" | "deposit
   return `Política ${store}: ${first}${extra}`;
 }
 
-function zoneText(z: NonNullable<ConversationContext["zone"]>) {
-  return z.zone === "lima" ? `Lima · ${z.label}` : `Provincia${z.city ? ` · ${z.city}` : ""} · ${z.label}`;
+function zoneText(z: NonNullable<ConversationContext["zone"]>, withSource = true) {
+  const place = z.zone === "lima" ? "Lima" : `Provincia${z.city ? ` · ${z.city}` : ""}`;
+  return withSource ? `${place} · ${z.label}` : place;
+}
+
+/** El producto del anuncio es el mismo que el de la conversación: se muestra una sola vez. */
+function sameAsAd(ctx: ConversationContext): boolean {
+  const p = ctx.product;
+  const ad = ctx.adProduct;
+  if (!p?.productId || !ad?.name) return false;
+  return ad.productId ? ad.productId === p.productId : ad.name === p.name;
 }
 
 /**
  * Contexto del cliente en el chat (CRM v16, capítulos 10 a 13): pedido abierto por teléfono,
  * Lima o provincia con su fuente, producto del anuncio y agencias cerca. Lo que escribe
  * («Enviar estado», agencia elegida) va a la caja de texto: nunca se envía solo.
+ * v19: una o dos líneas; la fuente del producto, la política y el resto quedan detrás de «más»,
+ * para que el hilo de mensajes tenga alto.
  */
 export default function ChatContextBar({
   conversation,
   windowOpen,
   onFill,
   extra,
+  trailing,
 }: {
   conversation: Conversation;
   windowOpen: boolean;
   onFill: (text: string) => void;
   /** Controles que van al final de la fila de contexto (cap. 8: «Pau activo / pausado en este chat»). */
   extra?: ReactNode;
+  /** Va al final de la fila, a la derecha (la cola del chat cuando no hay motivo que avisar). */
+  trailing?: ReactNode;
 }) {
   const q = useConversationContext(conversation.id);
+  const [more, setMore] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
@@ -107,13 +122,28 @@ export default function ChatContextBar({
   const ctx = q.data;
   // Sin contexto (cargando o ms-crm no responde) el interruptor de Pau sigue a mano; vacío no ocupa alto.
   if (!ctx)
-    return extra ? (
-      <div data-testid="chat-context-bar" className="flex flex-wrap items-center gap-1.5 border-b px-3 py-1.5 empty:hidden">
+    return extra || trailing ? (
+      <div data-testid="chat-context-bar" className="flex flex-wrap items-center gap-1.5 border-b px-3 py-1 empty:hidden">
         {extra}
+        {trailing && <span className="ml-auto inline-flex items-center gap-1.5">{trailing}</span>}
       </div>
     ) : null;
   const order = ctx.openOrder;
   const city = ctx.zone?.zone === "provincia" ? (ctx.zone.city ?? "") : "";
+  // Con el mismo producto en el chat y en el anuncio, una sola pastilla con el precio de pauta.
+  const adIsProduct = sameAsAd(ctx);
+  const adPrice = adIsProduct && ctx.adProduct?.price != null ? ctx.adProduct.price : null;
+  // El anuncio con otro producto se ve en «más» si ya hay producto; si no, es lo único y va a la vista.
+  const adPill = !!ctx.adProduct?.name && !adIsProduct;
+  const adInMore = adPill && !!ctx.product;
+  const hasMore =
+    !!ctx.zone || // la fuente de la zona y «Lima: contraentrega»
+    !!ctx.product?.productId ||
+    (provincia && !!policy) ||
+    adInMore ||
+    ctx.coreUnavailable ||
+    ctx.showAgencies;
+  const detail = (cls?: string) => cn(cls, !more && "hidden");
 
   return (
     // En celular la franja tiene tope de alto y scroll propio: los mensajes siguen a la vista.
@@ -160,10 +190,12 @@ export default function ChatContextBar({
       )}
       <OrderProgressChips conversationId={conversation.id} orderId={order?.id ?? null} />
 
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1">
         {ctx.product && (
           <ProductChip
             product={ctx.product}
+            price={adPrice}
+            showReason={more}
             onOpen={() => setProductOpen(true)}
             onPick={(productId, name) => setProduct.mutate({ productId, name })}
             busy={setProduct.isPending}
@@ -179,7 +211,8 @@ export default function ChatContextBar({
             onClick={() => setZoneOpen(true)}
           >
             <MapPin className="h-3 w-3" aria-hidden />
-            {zoneText(ctx.zone)}
+            {/* La fuente («según el anuncio») va en el title y se ve al abrir «más». */}
+            {zoneText(ctx.zone, more)}
           </button>
         ) : (
           <button type="button" className={PILL_AMBER} onClick={() => setZoneOpen(true)} title="Ponerla a mano">
@@ -187,14 +220,15 @@ export default function ChatContextBar({
             Zona sin confirmar
           </button>
         )}
-        {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
+        {ctx.showAgencies && <AgenciesBar ctx={ctx} city={city} onPick={(courier) => setAgencyCourier(courier)} />}
+        {ctx.zone?.zone === "lima" && <span className={detail(PILL_NEUTRAL)}>Lima: contraentrega a domicilio</span>}
         {provincia && policy && (
-          <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
+          <span className={detail(cn(PILL_NEUTRAL, "max-w-full whitespace-normal"))} data-testid="provincia-policy-pill">
             {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
           </span>
         )}
-        {ctx.adProduct?.name && (
-          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>
+        {adPill && ctx.adProduct && (
+          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal", adInMore && !more && "hidden")}>
             Producto del anuncio: {ctx.adProduct.name}
             {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
           </span>
@@ -207,17 +241,22 @@ export default function ChatContextBar({
         )}
         {ctx.agencyLabel && <span className={PILL_NEUTRAL}>Agencia: {ctx.agencyLabel}</span>}
         {ctx.coreUnavailable && (
-          <span className="text-[11px] text-muted-foreground">No se pudo leer los pedidos ahora</span>
+          <span className={detail("text-[11px] text-muted-foreground")}>No se pudo leer los pedidos ahora</span>
         )}
+        {ctx.showAgencies && more && <AgenciesBar ctx={ctx} city={city} onPick={() => {}} errorOnly />}
+        {hasMore && (
+          <button
+            type="button"
+            aria-expanded={more}
+            data-testid="context-more"
+            onClick={() => setMore((v) => !v)}
+            className="text-[11px] font-semibold text-primary hover:underline"
+          >
+            {more ? "menos" : "más"}
+          </button>
+        )}
+        {trailing && <span className="ml-auto inline-flex items-center gap-1.5">{trailing}</span>}
       </div>
-
-      {ctx.showAgencies && (
-        <AgenciesBar
-          ctx={ctx}
-          city={city}
-          onPick={(courier) => setAgencyCourier(courier)}
-        />
-      )}
 
       {order && <OrderDialog open={orderOpen} onClose={() => setOrderOpen(false)} order={order} contact={conversation} />}
       {ctx.product && (
@@ -249,14 +288,20 @@ export default function ChatContextBar({
   );
 }
 
+/**
+ * Agencias cerca, en la misma línea del contexto (v19). Si la consulta al courier falla no ocupa
+ * lugar: el aviso queda en «más» (`errorOnly`).
+ */
 function AgenciesBar({
   ctx,
   city,
   onPick,
+  errorOnly = false,
 }: {
   ctx: ConversationContext;
   city: string;
   onPick: (c: AgencyCourier) => void;
+  errorOnly?: boolean;
 }) {
   const shalom = useAgencies("shalom", city, ctx.agencies.shalom);
   const olva = useAgencies("olva", city, ctx.agencies.olva);
@@ -270,39 +315,40 @@ function AgenciesBar({
     !!city &&
     counts.every(([, n]) => !n) &&
     ((ctx.agencies.shalom && shalom.isError) || (ctx.agencies.olva && olva.isError));
-  return (
-    <div
-      data-testid="agencies-bar"
-      className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-blue-500/45 bg-blue-50 px-3 py-1.5 text-[12.8px] dark:bg-blue-950/30"
-    >
-      <Truck className="h-4 w-4 shrink-0 text-blue-700" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <b>Agencias cerca de {city || "su ciudad"}</b>
-        {ctx.agencyLabel && (
-          <>
-            {" "}
-            · elegida: <b>{ctx.agencyLabel}</b>
-          </>
-        )}
+  if (errorOnly)
+    return failed ? (
+      <span className="text-[11px] text-muted-foreground" data-testid="agencies-error">
+        No se pudo consultar las agencias ahora · pide la dirección
       </span>
+    ) : null;
+  if (failed) return null;
+  return (
+    <span
+      data-testid="agencies-bar"
+      title={`Agencias cerca de ${city || "su ciudad"}${ctx.agencyLabel ? ` · elegida: ${ctx.agencyLabel}` : ""}`}
+      className="inline-flex flex-wrap items-center gap-1 rounded-full border border-dashed border-blue-500/45 bg-blue-50 py-px pl-2 pr-1 text-[11px] dark:bg-blue-950/30"
+    >
+      <Truck className="h-3 w-3 shrink-0 text-blue-700" aria-hidden />
+      <b className="font-semibold">Agencias{city ? ` ${city}` : ""}</b>
       {loading ? (
-        <span className="text-xs text-muted-foreground">Buscando agencias…</span>
-      ) : failed ? (
-        <span className="text-xs text-muted-foreground" data-testid="agencies-error">
-          No se pudo consultar las agencias ahora · pide la dirección
-        </span>
+        <span className="text-muted-foreground">· buscando…</span>
       ) : none ? (
-        <span className="text-xs text-muted-foreground">Sin agencias en la API para esta ciudad · pide la dirección</span>
+        <span className="text-muted-foreground">· Sin agencias en la API para esta ciudad · pide la dirección</span>
       ) : (
         counts
           .filter(([, n]) => !!n)
           .map(([courier, n]) => (
-            <Button key={courier} size="sm" variant="outline" className="h-7" onClick={() => onPick(courier)}>
+            <button
+              key={courier}
+              type="button"
+              onClick={() => onPick(courier)}
+              className="rounded-full border bg-background px-1.5 font-medium hover:bg-muted"
+            >
               {COURIER_NAME[courier]} ({n})
-            </Button>
+            </button>
           ))
       )}
-    </div>
+    </span>
   );
 }
 
@@ -364,11 +410,17 @@ function OrderDialog({
 /** CRM v19 (cap. 35): «Producto:» primero en la línea de contexto, con su fuente en gris. */
 function ProductChip({
   product,
+  price = null,
+  showReason = true,
   onOpen,
   onPick,
   busy,
 }: {
   product: ConversationProduct;
+  /** Precio del anuncio cuando el anuncio es de este mismo producto (no se repite en otra pastilla). */
+  price?: number | null;
+  /** La fuente en gris («Llegó por el anuncio…») se ve al abrir «más». */
+  showReason?: boolean;
   onOpen: () => void;
   onPick: (productId: string, name: string | null) => void;
   busy?: boolean;
@@ -386,13 +438,16 @@ function ProductChip({
       >
         <Package className="h-3 w-3" aria-hidden />
         Producto: {detected ? product.name || "elegido" : PRODUCT_UNDETECTED}
+        {detected && price != null ? ` · ${money(price)}` : ""}
       </button>
       {inactive && (
         <span className={PILL_AMBER} data-testid="product-inactive">
           {PRODUCT_INACTIVE}
         </span>
       )}
-      {detected && <span className="text-[11px] text-muted-foreground">{product.reason}</span>}
+      {detected && (
+        <span className={cn("text-[11px] text-muted-foreground", !showReason && "hidden")}>{product.reason}</span>
+      )}
       {mentioned.length > 0 && (
         <span className="inline-flex flex-wrap items-center gap-1" data-testid="product-mentioned">
           <span className="text-[11px] text-muted-foreground">También preguntó por</span>

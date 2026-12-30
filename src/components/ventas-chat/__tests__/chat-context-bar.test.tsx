@@ -136,7 +136,7 @@ describe("pastilla de provincia con la política de la tienda (cap. 11)", () => 
 });
 
 describe("producto de la conversación (CRM v19, cap. 35)", () => {
-  it("muestra el producto del anuncio primero, con su fuente en gris, y la pastilla del anuncio con su precio (mockup v19)", async () => {
+  it("producto y anuncio iguales: una sola pastilla con el precio de pauta; la fuente se ve en «más» (v19)", async () => {
     s.getConversationContext.mockResolvedValue(
       ctx({
         adProduct: { adId: "1", productId: "p-chompa", name: "Chompa Ovejera", price: 99 },
@@ -145,10 +145,29 @@ describe("producto de la conversación (CRM v19, cap. 35)", () => {
     );
     setup();
     const chip = await screen.findByTestId("conversation-product");
-    expect(chip).toHaveTextContent("Producto: Chompa Ovejera");
-    expect(chip).toHaveTextContent("Llegó por el anuncio «Chompa Ovejera Beige»");
-    // Doc v19 (cap. 35) y mockup: chip morado «Producto del anuncio: {nombre} · S/ {precio de pauta}».
-    expect(screen.getByText("Producto del anuncio: Chompa Ovejera · S/ 99.00")).toBeInTheDocument();
+    // Doc v19 (cap. 35): el precio de pauta va en la misma pastilla; no se repite «Producto del anuncio».
+    expect(chip).toHaveTextContent("Producto: Chompa Ovejera · S/ 99.00");
+    expect(screen.queryByText(/Producto del anuncio:/)).not.toBeInTheDocument();
+    const reason = screen.getByText("Llegó por el anuncio «Chompa Ovejera Beige»");
+    expect(reason).toHaveClass("hidden");
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(reason).not.toHaveClass("hidden");
+    expect(screen.getByTestId("context-more")).toHaveTextContent("menos");
+  });
+
+  it("anuncio con otro producto: su pastilla queda en «más» para no repetir producto en la fila (v19)", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({
+        adProduct: { adId: "1", productId: "p-faja", name: "Faja reductora", price: 89.9 },
+        product: { productId: "p-chompa", name: "Chompa Ovejera", source: "manual", reason: "Puesto a mano" },
+      }),
+    );
+    setup();
+    await screen.findByTestId("conversation-product");
+    const ad = screen.getByText("Producto del anuncio: Faja reductora · S/ 89.90");
+    expect(ad).toHaveClass("hidden");
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(ad).not.toHaveClass("hidden");
   });
 
   it("pone los controles extra (interruptor de Pau) en la fila de contexto", async () => {
@@ -237,7 +256,9 @@ describe("ChatContextBar (CRM v16 fase 3)", () => {
     fireEvent.change(dlg.getByLabelText("Ciudad"), { target: { value: " Arequipa " } });
     fireEvent.click(dlg.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(s.setConversationZone).toHaveBeenCalledWith("c1", "provincia", "Arequipa"));
-    expect(await screen.findByText("Provincia · Arequipa · puesta a mano")).toBeInTheDocument();
+    expect(await screen.findByText("Provincia · Arequipa")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(screen.getByText("Provincia · Arequipa · puesta a mano")).toBeInTheDocument();
   });
 
   it("Lima: muestra contraentrega y el producto del anuncio con precio", async () => {
@@ -269,9 +290,12 @@ describe("ChatContextBar (CRM v16 fase 3)", () => {
     );
     s.getAgenciesForCity.mockRejectedValue(new Error("Shalom no está configurado en el servidor"));
     setup();
-    const bar = within(await screen.findByTestId("agencies-bar"));
-    expect(await bar.findByText("No se pudo consultar las agencias ahora · pide la dirección")).toBeInTheDocument();
-    expect(bar.queryByText(/Sin agencias en la API/)).not.toBeInTheDocument();
+    // v19: si falla, la fila no pinta nada; el aviso queda en «más».
+    await waitFor(() => expect(s.getAgenciesForCity).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("agencies-bar")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(await screen.findByTestId("agencies-error")).toHaveTextContent("No se pudo consultar las agencias ahora · pide la dirección");
+    expect(screen.queryByText(/Sin agencias en la API/)).not.toBeInTheDocument();
   });
 
   it("elegir una agencia la guarda y deja el mensaje en la caja", async () => {

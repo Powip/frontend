@@ -29,7 +29,7 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
   const shown = filterReplies(replies.data ?? [], text);
 
   return (
-    <div className="mb-2 space-y-1.5" data-testid="quick-replies-bar">
+    <div className="mb-1 space-y-1.5" data-testid="quick-replies-bar">
       {pending && (
         <div
           className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs"
@@ -58,7 +58,7 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
             title={r.body}
             onClick={() => onPick(r)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs transition-colors",
+              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs transition-colors",
               "hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-50",
               r.scope === "mine" ? "border-dashed bg-background" : "bg-muted/50",
             )}
@@ -70,7 +70,7 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
         <button
           type="button"
           onClick={() => (onOpenPanel ? onOpenPanel() : setManaging(true))}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/5"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/5"
         >
           <Plus className="h-3 w-3" aria-hidden /> Respuestas
         </button>

@@ -507,7 +507,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         </div>
       )}
 
-      <QueueReasonBar conversation={conversation} />
+      {/* v19: la franja de cola solo con motivo; sin motivo, la cola va chica al final del contexto. */}
+      <QueueReasonBar conversation={conversation} onlyWithReason />
       <ChatContextBar
         conversation={conversation}
         windowOpen={canType && !closed}
@@ -516,6 +517,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           setText(t);
         }}
         extra={!closed ? <PauPauseButton conversation={conversation} /> : null}
+        trailing={<QueueReasonBar conversation={conversation} inline />}
       />
       <SaleStepsBar conversation={conversation} text={text} onFill={setContentText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
@@ -740,7 +742,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
+            className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed md:min-h-[56px]"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
             <ContentChatBar

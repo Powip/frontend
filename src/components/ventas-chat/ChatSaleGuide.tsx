@@ -53,7 +53,7 @@ export function SaleStepsBar({ conversation, text, onFill, windowOpen }: FillPro
       role="region"
       aria-label="Venta en 1 minuto"
       data-testid="sale-steps"
-      className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b bg-background px-3 py-1 [scrollbar-width:thin]"
+      className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b bg-background px-3 py-0.5 [scrollbar-width:thin]"
     >
       <span className="text-xs font-semibold">Venta en 1 minuto</span>
       <ol className="flex flex-none items-center gap-1">
