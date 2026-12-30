@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, MapPin, Package, Truck } from "lucide-react";
 import { toast } from "sonner";
 
@@ -73,6 +73,11 @@ export function provinciaPolicyText(p: Pick<StorePolicy, "firstOffer" | "deposit
   return `Política ${store}: ${first}${extra}`;
 }
 
+/** «Producto del anuncio: Faja reductora · S/ 89.90». */
+function adProductText(p: NonNullable<ConversationContext["adProduct"]>) {
+  return `Producto del anuncio: ${p.name}${p.price != null ? ` · ${money(p.price)}` : ""}`;
+}
+
 function zoneText(z: NonNullable<ConversationContext["zone"]>, withSource = true) {
   const place = z.zone === "lima" ? "Lima" : `Provincia${z.city ? ` · ${z.city}` : ""}`;
   return withSource ? `${place} · ${z.label}` : place;
@@ -110,6 +115,21 @@ export default function ChatContextBar({
 }) {
   const q = useConversationContext(conversation.id);
   const [more, setMore] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  // El panel de «más» flota encima del hilo: se cierra al hacer clic fuera o con Escape.
+  useEffect(() => {
+    if (!more) return;
+    const onDown = (e: MouseEvent) => {
+      if (barRef.current && !barRef.current.contains(e.target as Node)) setMore(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [more]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
@@ -143,11 +163,10 @@ export default function ChatContextBar({
     adInMore ||
     ctx.coreUnavailable ||
     ctx.showAgencies;
-  const detail = (cls?: string) => cn(cls, !more && "hidden");
-
   return (
-    // En celular la franja tiene tope de alto y scroll propio: los mensajes siguen a la vista.
-    <div data-testid="chat-context-bar" className="border-b max-md:max-h-[22dvh] max-md:overflow-y-auto">
+    // Revisión 3: «más» abre un panel que flota encima del hilo (no hace crecer la franja).
+    // En celular la fila va en una línea y se desliza de lado: la caja de escribir queda a la vista.
+    <div ref={barRef} data-testid="chat-context-bar" className="relative border-b">
       {order && (
         <div
           data-testid="open-order-bar"
@@ -190,12 +209,12 @@ export default function ChatContextBar({
       )}
       <OrderProgressChips conversationId={conversation.id} orderId={order?.id ?? null} />
 
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none]">
         {ctx.product && (
           <ProductChip
             product={ctx.product}
             price={adPrice}
-            showReason={more}
+            showReason={false}
             onOpen={() => setProductOpen(true)}
             onPick={(productId, name) => setProduct.mutate({ productId, name })}
             busy={setProduct.isPending}
@@ -211,8 +230,8 @@ export default function ChatContextBar({
             onClick={() => setZoneOpen(true)}
           >
             <MapPin className="h-3 w-3" aria-hidden />
-            {/* La fuente («según el anuncio») va en el title y se ve al abrir «más». */}
-            {zoneText(ctx.zone, more)}
+            {/* La fuente («según el anuncio») va en el title y en el panel de «más». */}
+            {zoneText(ctx.zone, false)}
           </button>
         ) : (
           <button type="button" className={PILL_AMBER} onClick={() => setZoneOpen(true)} title="Ponerla a mano">
@@ -221,17 +240,8 @@ export default function ChatContextBar({
           </button>
         )}
         {ctx.showAgencies && <AgenciesBar ctx={ctx} city={city} onPick={(courier) => setAgencyCourier(courier)} />}
-        {ctx.zone?.zone === "lima" && <span className={detail(PILL_NEUTRAL)}>Lima: contraentrega a domicilio</span>}
-        {provincia && policy && (
-          <span className={detail(cn(PILL_NEUTRAL, "max-w-full whitespace-normal"))} data-testid="provincia-policy-pill">
-            {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
-          </span>
-        )}
-        {adPill && ctx.adProduct && (
-          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal", adInMore && !more && "hidden")}>
-            Producto del anuncio: {ctx.adProduct.name}
-            {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
-          </span>
+        {adPill && ctx.adProduct && !adInMore && (
+          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>{adProductText(ctx.adProduct)}</span>
         )}
         {ctx.adWithoutProduct && (
           <span className={PILL_AMBER} title="Asígnale un producto en Publicidad para que Pau lo use">
@@ -240,10 +250,6 @@ export default function ChatContextBar({
           </span>
         )}
         {ctx.agencyLabel && <span className={PILL_NEUTRAL}>Agencia: {ctx.agencyLabel}</span>}
-        {ctx.coreUnavailable && (
-          <span className={detail("text-[11px] text-muted-foreground")}>No se pudo leer los pedidos ahora</span>
-        )}
-        {ctx.showAgencies && more && <AgenciesBar ctx={ctx} city={city} onPick={() => {}} errorOnly />}
         {hasMore && (
           <button
             type="button"
@@ -255,8 +261,31 @@ export default function ChatContextBar({
             {more ? "menos" : "más"}
           </button>
         )}
-        {trailing && <span className="ml-auto inline-flex items-center gap-1.5">{trailing}</span>}
+        {trailing && <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">{trailing}</span>}
       </div>
+      {hasMore && (
+        <div
+          data-testid="context-more-panel"
+          className={cn(
+            "absolute inset-x-3 top-full z-30 mt-1 flex flex-wrap items-center gap-1.5 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg",
+            !more && "hidden",
+          )}
+        >
+          {ctx.product?.productId && <span className="text-[11px] text-muted-foreground">{ctx.product.reason}</span>}
+          {ctx.zone && <span className={PILL_NEUTRAL}>{zoneText(ctx.zone, true)}</span>}
+          {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
+          {provincia && policy && (
+            <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
+              {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
+            </span>
+          )}
+          {adInMore && ctx.adProduct && (
+            <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>{adProductText(ctx.adProduct)}</span>
+          )}
+          {ctx.coreUnavailable && <span className="text-[11px] text-muted-foreground">No se pudo leer los pedidos ahora</span>}
+          {ctx.showAgencies && more && <AgenciesBar ctx={ctx} city={city} onPick={() => {}} errorOnly />}
+        </div>
+      )}
 
       {order && <OrderDialog open={orderOpen} onClose={() => setOrderOpen(false)} order={order} contact={conversation} />}
       {ctx.product && (
@@ -419,7 +448,7 @@ function ProductChip({
   product: ConversationProduct;
   /** Precio del anuncio cuando el anuncio es de este mismo producto (no se repite en otra pastilla). */
   price?: number | null;
-  /** La fuente en gris («Llegó por el anuncio…») se ve al abrir «más». */
+  /** La fuente en gris («Llegó por el anuncio…»); en la fila de contexto va en el panel de «más». */
   showReason?: boolean;
   onOpen: () => void;
   onPick: (productId: string, name: string | null) => void;
@@ -445,9 +474,7 @@ function ProductChip({
           {PRODUCT_INACTIVE}
         </span>
       )}
-      {detected && (
-        <span className={cn("text-[11px] text-muted-foreground", !showReason && "hidden")}>{product.reason}</span>
-      )}
+      {detected && showReason && <span className="text-[11px] text-muted-foreground">{product.reason}</span>}
       {mentioned.length > 0 && (
         <span className="inline-flex flex-wrap items-center gap-1" data-testid="product-mentioned">
           <span className="text-[11px] text-muted-foreground">También preguntó por</span>

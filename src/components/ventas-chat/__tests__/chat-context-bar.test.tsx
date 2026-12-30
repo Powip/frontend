@@ -148,11 +148,17 @@ describe("producto de la conversación (CRM v19, cap. 35)", () => {
     // Doc v19 (cap. 35): el precio de pauta va en la misma pastilla; no se repite «Producto del anuncio».
     expect(chip).toHaveTextContent("Producto: Chompa Ovejera · S/ 99.00");
     expect(screen.queryByText(/Producto del anuncio:/)).not.toBeInTheDocument();
-    const reason = screen.getByText("Llegó por el anuncio «Chompa Ovejera Beige»");
-    expect(reason).toHaveClass("hidden");
+    // Revisión 3: la fuente va en el panel de «más», que flota encima del hilo (no crece la fila).
+    const panel = screen.getByTestId("context-more-panel");
+    expect(chip).not.toHaveTextContent("Llegó por el anuncio");
+    expect(panel).toHaveClass("hidden", "absolute");
+    expect(within(panel).getByText("Llegó por el anuncio «Chompa Ovejera Beige»")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("context-more"));
-    expect(reason).not.toHaveClass("hidden");
+    expect(panel).not.toHaveClass("hidden");
     expect(screen.getByTestId("context-more")).toHaveTextContent("menos");
+    // Escape lo vuelve a cerrar.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(panel).toHaveClass("hidden");
   });
 
   it("anuncio con otro producto: su pastilla queda en «más» para no repetir producto en la fila (v19)", async () => {
@@ -164,10 +170,11 @@ describe("producto de la conversación (CRM v19, cap. 35)", () => {
     );
     setup();
     await screen.findByTestId("conversation-product");
-    const ad = screen.getByText("Producto del anuncio: Faja reductora · S/ 89.90");
-    expect(ad).toHaveClass("hidden");
+    const panel = screen.getByTestId("context-more-panel");
+    expect(within(panel).getByText("Producto del anuncio: Faja reductora · S/ 89.90")).toBeInTheDocument();
+    expect(panel).toHaveClass("hidden");
     fireEvent.click(screen.getByTestId("context-more"));
-    expect(ad).not.toHaveClass("hidden");
+    expect(panel).not.toHaveClass("hidden");
   });
 
   it("pone los controles extra (interruptor de Pau) en la fila de contexto", async () => {
