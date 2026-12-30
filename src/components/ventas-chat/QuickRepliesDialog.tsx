@@ -101,6 +101,14 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
             <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
             </p>
+          ) : replies.isError ? (
+            // Revisión 4: si la lista no carga, no decir «Aún no hay» (los atajos pueden existir).
+            <p className="flex items-center justify-between gap-2 p-3 text-sm text-destructive" role="alert">
+              No se pudieron cargar las respuestas rápidas.
+              <Button variant="outline" size="sm" onClick={() => replies.refetch()}>
+                Reintentar
+              </Button>
+            </p>
           ) : !items.length ? (
             <p className="p-3 text-sm text-muted-foreground">Aún no hay respuestas rápidas. Crea la primera abajo.</p>
           ) : (
