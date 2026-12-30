@@ -12,7 +12,6 @@ import { usePipelines } from "@/hooks/useCrmPlanning";
 import { useConversationAdSignal } from "@/hooks/useCrmMetaAds";
 import { pipelineOf } from "@/lib/crmPipelines";
 import type { Conversation, Stage } from "@/types/crm";
-import ChannelBadge from "./ChannelBadge";
 import { ChatCallButtons } from "./ChatCallsSection";
 import { LostChatButton } from "./ChatPlanningSections";
 import LostReasonDialog from "./LostReasonDialog";
@@ -20,7 +19,38 @@ import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
 import { ContactAvatar } from "./ContactAvatar";
 import { usePersonLabel } from "@/hooks/useCrmPeople";
-import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
+import { CHANNEL_LABEL, NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
+import type { ConversationChannel } from "@/types/crm";
+
+/** Punto de color y nombre corto del canal (Revisión 3: siempre visible en la cabecera). */
+const CHANNEL_DOT: Record<ConversationChannel, { dot: string; short: string }> = {
+  whatsapp: { dot: "bg-emerald-500", short: "WA" },
+  messenger: { dot: "bg-sky-500", short: "FB" },
+  instagram: { dot: "bg-primary", short: "IG" },
+  tiktok: { dot: "bg-zinc-800 dark:bg-zinc-200", short: "TT" },
+};
+
+/**
+ * Ancho de la cabecera bajo el que llamar, recordatorio y cerrar chat pasan a «Más acciones» (con
+ * texto): así Etapa, Vendedora y «Cerrar venta» entran en una fila a 1366 en vista completa.
+ */
+const HEADER_NARROW_PX = 900;
+/** Celular: Tomar/Soltar y el panel también van al menú; Etapa y Vendedora bajan a una segunda fila. */
+const HEADER_TINY_PX = 560;
+
+/** Ancho del elemento (ResizeObserver). 0 mientras no se mide, p. ej. en pruebas: cuenta como ancho. */
+function useElementWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
 /** Etiqueta corta de la tienda del chat (KUNCA, LIVII…). */
 export function StoreBadge({ name, className }: { name: string; className?: string }) {
@@ -187,6 +217,9 @@ export default function ChatHeader({
   const [reminder, setReminder] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
+  const narrow = headerWidth > 0 && headerWidth < HEADER_NARROW_PX;
+  const tiny = headerWidth > 0 && headerWidth < HEADER_TINY_PX;
   // Se cierra al hacer clic fuera o con Escape.
   useEffect(() => {
     if (!menuOpen) return;
@@ -210,28 +243,103 @@ export default function ChatHeader({
       ? "Sin teléfono (usa nombre de usuario)"
       : showPhone(conversation.contactPhone, phoneMasked);
 
+  // «Cerrar venta»: en celular va al final de la fila de Etapa y Vendedora (la primera queda para el nombre).
+  const closeSaleButton = closed ? null : (
+    <Button
+      size="sm"
+      className={cn("shrink-0", tiny && "px-2.5 text-xs")}
+      onClick={() => router.push(crearPedidoUrl(conversation))}
+    >
+      <Check className={cn(narrow && "hidden")} /> Cerrar venta
+    </Button>
+  );
+  // Botones que van en la fila o, si no caben, en «Más acciones» (allí con texto).
+  const takeButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={update.isPending || !me.id}
+      onClick={() => update.mutate({ assignedUserId: mine ? null : (me.id ?? null) })}
+    >
+      {mine ? "Soltar" : "Tomar"}
+    </Button>
+  );
+  const reminderButton = narrow ? (
+    <Button size="sm" variant="outline" title="Recordatorio" onClick={() => setReminder(true)}>
+      <BellPlus /> Recordatorio
+    </Button>
+  ) : (
+    <Button size="icon-sm" variant="outline" aria-label="Recordatorio" title="Recordatorio" onClick={() => setReminder(true)}>
+      <BellPlus />
+    </Button>
+  );
+  const closeLabel = closed ? "Reabrir chat" : "Cerrar chat";
+  const closeButton = (
+    <Button
+      size={narrow ? "sm" : "icon-sm"}
+      variant="outline"
+      aria-label={narrow ? undefined : closeLabel}
+      title={closeLabel}
+      disabled={update.isPending}
+      onClick={() => update.mutate({ status: closed ? "open" : "closed" })}
+    >
+      {closed ? <RotateCcw /> : <Flag />} {narrow && closeLabel}
+    </Button>
+  );
+  const panelButton = tiny ? (
+    <Button size="sm" variant="outline" className={panelButtonClassName} title="Mostrar el panel del pedido" onClick={onOpenPanel}>
+      <PanelRight /> Cliente y pedido
+    </Button>
+  ) : (
+    <Button
+      size="icon-sm"
+      variant="outline"
+      className={panelButtonClassName}
+      aria-label="Cliente y pedido"
+      title="Mostrar el panel del pedido"
+      onClick={onOpenPanel}
+    >
+      <PanelRight />
+    </Button>
+  );
+
   return (
-    <header className="border-b px-3 py-1.5" data-testid="chat-header">
-      {/* En celular las acciones bajan a su propia fila para que el nombre no se aplaste. */}
-      <div className="flex flex-wrap items-center gap-2">
+    <header ref={headerRef} className="border-b px-3 py-1.5" data-testid="chat-header">
+      {/* Una fila. En celular Etapa y Vendedora bajan a una segunda fila (order-last). */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Volver a la lista">
           <ArrowLeft />
         </Button>
         <ContactAvatar photoUrl={conversation.contactPhotoUrl} label={name} className="h-8 w-8 text-xs" />
-        {/* Ancho mínimo: si no cabe con Etapa y Vendedora, estas bajan de fila y el nombre no queda en «M…». */}
-        {/* @container: si el bloque queda angosto, los distintivos se esconden antes que el nombre
-            (canal y tienda siguen en la fila de la bandeja). */}
-        <div className="@container min-w-[8rem] flex-1">
+        {/* Canal y tienda siempre a la vista (punto de color y nombre corto); el nombre se corta antes. */}
+        <div className="min-w-[7rem] flex-1">
           <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-            <span className="min-w-[5rem] truncate" title={name}>
+            <span className="min-w-[4rem] truncate" title={name}>
               {name}
             </span>
-            <ChannelBadge channel={conversation.channel} className="@max-[12rem]:hidden" />
-            {storeName && <StoreBadge name={storeName} className="@max-[17rem]:hidden" />}
+            <span
+              data-testid="header-origin"
+              className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground"
+            >
+              <span className="inline-flex items-center gap-1" title={CHANNEL_LABEL[conversation.channel]} data-testid="header-channel">
+                <span className={cn("h-2 w-2 rounded-full", CHANNEL_DOT[conversation.channel].dot)} aria-hidden />
+                <span aria-hidden>{CHANNEL_DOT[conversation.channel].short}</span>
+                <span className="sr-only">{CHANNEL_LABEL[conversation.channel]}</span>
+              </span>
+              {storeName && (
+                <span className="inline-flex min-w-0 items-center gap-1" title={`Tienda ${storeName}`} data-testid="header-store">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />
+                  <span className="max-w-[7rem] truncate uppercase tracking-wide">{storeName}</span>
+                </span>
+              )}
+            </span>
           </h2>
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
-            <span className="truncate">
+            {/* El teléfono no se corta; lo demás sí. */}
+            <span className="shrink-0 tabular-nums" data-testid="header-phone">
               {phone}
+            </span>
+            <span className="truncate">
               {isAdmin && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
               {conversation.assignedUserName
                 ? ` · Asignada a ${personLabel(conversation.assignedUserId, conversation.assignedUserName)}`
@@ -240,48 +348,25 @@ export default function ChatHeader({
             <AdOrigin conversationId={conversation.id} />
           </p>
         </div>
-        <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full" data-testid="chat-header-controls">
+        <div
+          className={cn("flex min-w-0 items-center gap-1.5", tiny && "order-last w-full")}
+          data-testid="chat-header-controls"
+        >
           <StageSelect conversation={conversation} />
           {isSupervisor && <SellerSelect conversation={conversation} />}
+          {tiny && closeSaleButton}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end" data-testid="chat-header-actions">
-          {!closed && (
-            <Button size="sm" onClick={() => router.push(crearPedidoUrl(conversation))}>
-              <Check /> Cerrar venta
-            </Button>
+        <div className="flex shrink-0 items-center gap-1" data-testid="chat-header-actions">
+          {!tiny && closeSaleButton}
+          {!tiny && takeButton}
+          {!narrow && (
+            <>
+              <ChatCallButtons conversation={conversation} compact />
+              {reminderButton}
+              {closeButton}
+            </>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={update.isPending || !me.id}
-            onClick={() => update.mutate({ assignedUserId: mine ? null : (me.id ?? null) })}
-          >
-            {mine ? "Soltar" : "Tomar"}
-          </Button>
-          <ChatCallButtons conversation={conversation} compact />
-          <Button size="icon-sm" variant="outline" aria-label="Recordatorio" title="Recordatorio" onClick={() => setReminder(true)}>
-            <BellPlus />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="outline"
-            aria-label={closed ? "Reabrir chat" : "Cerrar chat"}
-            title={closed ? "Reabrir chat" : "Cerrar chat"}
-            disabled={update.isPending}
-            onClick={() => update.mutate({ status: closed ? "open" : "closed" })}
-          >
-            {closed ? <RotateCcw /> : <Flag />}
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="outline"
-            className={panelButtonClassName}
-            aria-label="Cliente y pedido"
-            title="Mostrar el panel del pedido"
-            onClick={onOpenPanel}
-          >
-            <PanelRight />
-          </Button>
+          {!tiny && panelButton}
           <div ref={menuRef} className="relative">
             <Button
               size="icon-sm"
@@ -302,9 +387,23 @@ export default function ChatHeader({
                 !menuOpen && "hidden",
               )}
             >
-              <div className="flex items-center gap-1.5">
-                <ThinkingButton conversation={conversation} compact />
-                {!closed && <LostChatButton conversation={conversation} compact />}
+              {/* Revisión 3: con texto, no solo íconos. Lo que no cabe en la fila llega aquí, también con texto. */}
+              <div className="flex flex-col gap-1 [&_button]:w-full [&_button]:justify-start [&>a]:w-full [&>a]:justify-start">
+                {tiny && takeButton}
+                {tiny && panelButton}
+                {narrow && (
+                  <>
+                    <ChatCallButtons conversation={conversation} />
+                    {reminderButton}
+                    {closeButton}
+                  </>
+                )}
+                <ThinkingButton conversation={conversation} />
+                {!closed && (
+                  <span className="contents [&_svg]:text-destructive">
+                    <LostChatButton conversation={conversation} />
+                  </span>
+                )}
               </div>
             </div>
           </div>

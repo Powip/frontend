@@ -663,6 +663,61 @@ describe("cabecera del chat (CRM v19, mockup)", () => {
     const menu = within(header.getByTestId("chat-more-menu"));
     expect(menu.queryByRole("combobox", { name: "Etapa del chat" })).not.toBeInTheDocument();
   });
+
+  it("Revisión 3: canal siempre a la vista (punto y nombre corto) y el teléfono va aparte, sin cortar", async () => {
+    setup();
+    const header = within(await screen.findByTestId("chat-header"));
+    const channel = header.getByTestId("header-channel");
+    expect(channel).toHaveAttribute("title", "WhatsApp");
+    expect(channel).toHaveTextContent("WA");
+    expect(channel).not.toHaveClass("hidden");
+    const phone = header.getByTestId("header-phone");
+    expect(phone).toHaveClass("shrink-0");
+    expect(phone).not.toHaveClass("truncate");
+  });
+
+  it("Revisión 3: «Lo está pensando» y «Perdido» llevan texto en «Más acciones»", async () => {
+    s.listPipelines.mockResolvedValue([pipeline]);
+    setup(conv({ pipelineId: "p1", stageId: "s1" }));
+    const menu = within(await screen.findByTestId("chat-more-menu"));
+    expect(await menu.findByRole("button", { name: "Lo está pensando" })).toHaveTextContent("Lo está pensando");
+    expect(await menu.findByRole("button", { name: "Perdido" })).toHaveTextContent("Perdido");
+  });
+
+  describe("con la cabecera angosta (vista completa bajo 1440 px)", () => {
+    const original = global.ResizeObserver;
+    beforeEach(() => {
+      // La cabecera mide 760 px: no caben todos los íconos en una fila.
+      global.ResizeObserver = class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe() {
+          this.cb([{ contentRect: { width: 760 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    });
+    afterEach(() => {
+      global.ResizeObserver = original;
+    });
+
+    it("llamar, recordatorio y cerrar chat pasan a «Más acciones» con texto; no se quita nada", async () => {
+      setup();
+      const header = within(await screen.findByTestId("chat-header"));
+      const menu = within(header.getByTestId("chat-more-menu"));
+      await waitFor(() => expect(menu.getByRole("button", { name: /Recordatorio/ })).toHaveTextContent("Recordatorio"));
+      expect(menu.getByRole("button", { name: /Cerrar chat/ })).toHaveTextContent("Cerrar chat");
+      expect(menu.getByRole("button", { name: "Registrar llamada" })).toBeInTheDocument();
+      // Una sola vez cada uno: no se duplican en la fila.
+      expect(header.getAllByRole("button", { name: /Recordatorio/ })).toHaveLength(1);
+      expect(header.getAllByRole("button", { name: "Registrar llamada" })).toHaveLength(1);
+      // «Cerrar venta» y «Tomar» siguen en la fila.
+      const actions = header.getByTestId("chat-header-actions");
+      expect(within(actions).getByRole("button", { name: /Cerrar venta/ })).toBeInTheDocument();
+      expect(header.getByRole("button", { name: "Tomar" })).toBeInTheDocument();
+      expect(menu.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
+    });
+  });
 });
 
 describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
