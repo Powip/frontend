@@ -1,4 +1,5 @@
 "use client";
+import { SeguimientosPorProducto, SeguimientosSelector, useSeguimientosVista } from "./SeguimientosSelector";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Copy, ExternalLink, Info, Loader2, Pencil, Plus, Send, Sparkles, Trash2 } from "lucide-react";
@@ -491,6 +492,31 @@ const STATUS_PILL: Record<string, { label: string; tone: keyof typeof PILL }> = 
   DISABLED: { label: "Desactivada", tone: "warn" },
 };
 
+/** Filtros de la biblioteca (mockup cap. Seguimientos): uso de la plantilla y las que Meta no aprobó. */
+const TEMPLATE_FILTERS = [
+  ["all", "Todas"],
+  ["ventas", "Ventas por chat"],
+  ["notificaciones", "Notificaciones"],
+  ["cod", "Confirmación COD"],
+  ["att", "Requieren atención"],
+] as const;
+type TemplateFilter = (typeof TEMPLATE_FILTERS)[number][0];
+
+/**
+ * Clasifica una plantilla para los filtros. La plantilla no guarda su uso: «Ventas por chat» son las
+ * que usa alguna regla de seguimiento, «Confirmación COD» las de confirmar pedido por nombre y
+ * «Notificaciones» el resto (avisos de envío del módulo Notificaciones).
+ */
+export function templateMatches(t: Template, filter: TemplateFilter, rules: FollowupRule[]): boolean {
+  if (filter === "all") return true;
+  if (filter === "att") return t.status !== "APPROVED";
+  const isCod = /confirm/i.test(t.name);
+  const inRules = rules.some((r) => r.templateName === t.name);
+  if (filter === "cod") return isCod;
+  if (filter === "ventas") return inRules;
+  return !inRules && !isCod;
+}
+
 /** Biblioteca de plantillas de WhatsApp (la misma de Notificaciones). Solo lectura. */
 function TemplatesSection({
   templates,
@@ -501,6 +527,8 @@ function TemplatesSection({
   rules: FollowupRule[];
   error: string | null;
 }) {
+  const [filter, setFilter] = useState<TemplateFilter>("all");
+  const shown = (templates ?? []).filter((t) => templateMatches(t, filter, rules));
   return (
     <Card
       title="Plantillas de WhatsApp"
@@ -520,6 +548,27 @@ function TemplatesSection({
         </p>
       )}
       {templates && templates.length > 0 && (
+        <div role="group" aria-label="Filtrar plantillas" className="mb-2 flex flex-wrap gap-1.5">
+          {TEMPLATE_FILTERS.map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={filter === k}
+              onClick={() => setFilter(k)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                filter === k ? "border-primary bg-primary text-white" : "bg-background text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {templates && templates.length > 0 && shown.length === 0 && (
+        <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">Ninguna plantilla en este filtro.</p>
+      )}
+      {shown.length > 0 && (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground">
@@ -532,7 +581,7 @@ function TemplatesSection({
               </tr>
             </thead>
             <tbody>
-              {templates.map((t) => {
+              {shown.map((t) => {
                 const st = STATUS_PILL[t.status] ?? { label: t.status, tone: "warn" as const };
                 const unit = COST_PER_MESSAGE[t.category];
                 const usedBy = rules.filter((r) => r.templateName === t.name).map((r) => r.name);
@@ -696,9 +745,20 @@ export default function SeguimientosView() {
   const rules = rulesQ.data ?? [];
   const err = rulesQ.isError ? crmError(rulesQ.error) : null;
   const tplError = templates.isError ? crmError(templates.error).message : null;
+  const [vista, setVista] = useSeguimientosVista();
+
+  if (vista === "producto") {
+    return (
+      <div className="space-y-4">
+        <SeguimientosSelector current="producto" onPick={setVista} />
+        <SeguimientosPorProducto />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
+      <SeguimientosSelector current="reglas" onPick={setVista} />
       <HowItWorks />
 
       <div className="grid gap-4 lg:grid-cols-2">

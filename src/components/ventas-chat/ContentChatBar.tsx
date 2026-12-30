@@ -35,13 +35,15 @@ interface Props {
    * detectada (tarjeta «Sugerencia»): aquí solo queda el panel «Respuestas».
    */
   compact?: boolean;
+  /** CRM v19 (38): ⚠ abre el panel «Respuestas rápidas» al lado del chat en vez de la lista. */
+  onOpenObjections?: () => void;
 }
 
 /**
  * Barra «Guion» y panel «Respuestas» sobre la caja de mensaje. Los textos y enlaces se ponen
  * en la caja sin enviarse; las fotos del catálogo y los archivos subidos se envían con su botón.
  */
-export default function ContentChatBar({ conversation, productId, text, onFill, windowOpen, compact = false }: Props) {
+export default function ContentChatBar({ conversation, productId, text, onFill, windowOpen, compact = false, onOpenObjections }: Props) {
   const script = useScript(true, conversation.storeId);
   const objections = useObjections();
   const general = useGeneralMaterials();
@@ -250,7 +252,20 @@ export default function ContentChatBar({ conversation, productId, text, onFill, 
     return (
       <>
         {iconPopover("Material de venta", <ImageIcon />, materialSection, open === "material", (v) => setOpen(v ? "material" : false))}
-        {iconPopover("Respuestas a objeciones", <TriangleAlert />, objectionsSection, open === "objections", (v) => setOpen(v ? "objections" : false))}
+        {onOpenObjections ? (
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label="Respuestas a objeciones"
+            title="Respuestas a objeciones"
+            disabled={!windowOpen}
+            onClick={onOpenObjections}
+          >
+            <TriangleAlert />
+          </Button>
+        ) : (
+          iconPopover("Respuestas a objeciones", <TriangleAlert />, objectionsSection, open === "objections", (v) => setOpen(v ? "objections" : false))
+        )}
       </>
     );
   }

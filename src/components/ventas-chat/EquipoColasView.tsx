@@ -16,8 +16,18 @@ import { CHAT_QUEUES, QUEUE_LABELS, type ChatQueue, type TeamScopeMember } from 
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
 import CrmHealthBanner from "./CrmHealthBanner";
+import PermisosVentaCard from "./PermisosVentaCard";
 import { StoreDot } from "./QueueBar";
-import { AgenciasCard, AtencionCard, PermisosChatCard, RepartoCard, RescateCard, ZonaCard } from "./EquipoReglasCards";
+import {
+  AgenciasCard,
+  AtencionCard,
+  CodCard,
+  NumerosCard,
+  PermisosChatCard,
+  RepartoCard,
+  RescateCard,
+  ZonaCard,
+} from "./EquipoReglasCards";
 
 export const NEED_ONE_STORE = "Cada persona necesita al menos una tienda.";
 export const NEED_ONE_QUEUE = "Elige al menos una cola para esta persona.";
@@ -201,6 +211,8 @@ function RulesCards() {
     <div className="grid gap-4 lg:grid-cols-2" data-testid="team-rules">
       <RepartoCard settings={settings.data} />
       <PermisosChatCard settings={settings.data} />
+      <NumerosCard settings={settings.data} />
+      <CodCard settings={settings.data} />
       <div className="lg:col-span-2">
         <RescateCard settings={settings.data} />
       </div>
@@ -223,6 +235,7 @@ export default function EquipoColasView() {
         <QueuesSwitch />
         <ScopeMatrix />
         <RulesCards />
+        <PermisosVentaCard />
       </div>
     </EquipoAdminGate>
   );

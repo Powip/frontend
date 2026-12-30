@@ -32,6 +32,12 @@ jest.mock("@/services/crmStoreProducts", () => ({
   ]),
 }));
 jest.mock("@/hooks/useCrmMe", () => ({ useCrmMe: () => ({ stores: [{ id: "s1", name: "KUNCA" }] }) }));
+// CRM v19 (cap. 44): «Más acciones» y sus chips tienen su propia prueba.
+jest.mock("../OrderMoreActions", () => ({
+  __esModule: true,
+  default: () => <button type="button">Más acciones</button>,
+  OrderProgressChips: () => null,
+}));
 const mockPolicy = { firstOffer: "full", depositEnabled: true, depositAmount: 30 };
 const mockUseStorePolicy = jest.fn((_id: string | null, enabled: boolean) => ({ data: enabled ? mockPolicy : undefined }));
 jest.mock("@/hooks/useCrmOrderPanel", () => ({

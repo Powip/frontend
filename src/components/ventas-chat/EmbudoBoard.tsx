@@ -1,4 +1,5 @@
 "use client";
+import EmbudoAutoCard from "./EmbudoAutoCard";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePersonLabel } from "@/hooks/useCrmPeople";
@@ -257,6 +258,7 @@ export default function EmbudoBoard() {
 
   return (
     <div className="space-y-3">
+      <EmbudoAutoCard />
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Embudo</span>

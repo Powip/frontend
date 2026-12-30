@@ -46,6 +46,10 @@ jest.mock("../ChatContextBar", () => ({ __esModule: true, default: () => null })
 jest.mock("@/hooks/useCrmContext", () => ({ useConversationContext: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useCrmStoreProducts", () => ({ useStoreProducts: () => ({ data: undefined }) }));
 jest.mock("../QuickRepliesBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/hooks/useCrmSaleProduct", () => ({ useMarkQuickUsed: () => ({ mutate: jest.fn(), isPending: false }) }));
+jest.mock("@/hooks/useCrmQuickReplies", () => ({ useQuickReplies: () => ({ data: undefined }) }));
+jest.mock("../QuickPanelSide", () => ({ __esModule: true, default: () => null }));
+jest.mock("../QuickRepliesDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/hooks/useCrmContent", () => ({ useSendMaterialToChat: () => ({ mutate: jest.fn(), isPending: false }) }));
 jest.mock("../TemplateDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("../SocialParts", () => ({

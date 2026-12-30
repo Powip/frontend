@@ -10,6 +10,7 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import ConversationList from "./ConversationList";
 import InboxIndicators, { type InboxIndicator } from "./InboxIndicators";
 import MyDay from "./MyDay";
+import DayStrip from "./DayStrip";
 import ChatPanel from "./ChatPanel";
 import PauProviderAlerts from "./PauProviderAlerts";
 import CrmHealthBanner from "./CrmHealthBanner";
@@ -36,7 +37,7 @@ export default function Bandeja() {
     [router, pathname],
   );
   // Vista enfocada o completa: la elige el control de la cabecera (layout).
-  const { focused } = useVista();
+  const { focused, detail, setDetail } = useVista();
   const live = useCrmEvents();
   const gridRef = useRef<HTMLDivElement>(null);
   // Al abrir un chat, la bandeja sube hasta quedar a la vista completa (en laptop, bajo el encabezado de la página).
@@ -80,16 +81,34 @@ export default function Bandeja() {
       {/* v19 (cap. 45): lo que impide vender bien, cerrado y solo para la administradora. */}
       {!selectedId && <CrmHealthBanner collapsed />}
 
+      {/* v19 (estructura del mockup): el aviso de sonidos va antes del resumen del día. */}
+      <SoundsControl openConversationId={selectedId} showButton={false} />
+
       {/* Con un chat abierto, el resumen del día se oculta (sigue montado) para dejar el alto a los mensajes. */}
       <div className={cn("flex flex-col gap-2", selectedId && "hidden")}>
-        <MyDay onOpenChat={(id) => select(id)} compact={focused} />
+        {/* v19 (5.3): en la vista enfocada, una franja de una línea; «Ver detalle» muestra las tarjetas de antes. */}
+        {focused && !detail ? (
+          <DayStrip storeId={storeId} queue={queue} onDetail={() => setDetail(true)} onIndicator={setIndicator} />
+        ) : (
+          <>
+            <MyDay onOpenChat={(id) => select(id)} compact={focused} />
+            {focused && (
+              <button
+                type="button"
+                onClick={() => setDetail(false)}
+                className="self-end rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+              >
+                Ocultar detalle
+              </button>
+            )}
+          </>
+        )}
 
-        {!focused && (
+        {(!focused || detail) && (
           <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} queue={queue} />
         )}
       </div>
 
-      <SoundsControl openConversationId={selectedId} showButton={false} />
 
       {/* La bandeja ocupa el alto que queda de la ventana (la página no scrollea): solo scrollean
           por dentro la lista de chats, el hilo y el panel Pedido/Cliente.

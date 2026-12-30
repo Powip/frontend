@@ -19,6 +19,24 @@ import { useAddStoreProducts, useStoreCatalog, useUpdateStoreProduct } from "@/h
 import { UPSELLS_MAX, type StoreProduct } from "@/types/crmStoreProducts";
 import { formatMoney, NATIVE_SELECT_CLASS } from "./format";
 import { draftOf, groupCatalog, NO_WAREHOUSE_TEXT, patchFromDraft, type VentaDraft } from "./productosVenta";
+import type { Sheet } from "@/types/crmContent";
+import type { AdLink } from "@/types/crmSaleProduct";
+import {
+  AnunciosInfo,
+  DifusionesTab,
+  FichaSheetTab,
+  FichaTabBar,
+  FotosInfo,
+  GuionTab,
+  ManualTab,
+  MaterialInfo,
+  ObjecionesTab,
+  PacksInfo,
+  ReconoceTab,
+  SeguimientoTab,
+  type FichaTab,
+} from "./ProductFichaTabs";
+import { sheetForProduct } from "./productMaterial";
 
 export function ProductThumb({ url, name }: { url: string | null; name: string }) {
   if (!url)
@@ -38,10 +56,12 @@ interface AddProps {
   /** Productos que ya están en la lista: se muestran marcados y no se vuelven a agregar. */
   existing: Set<string>;
   onClose: () => void;
+  /** CRM v19 (36.3): al agregar, se abre «Editar» del primero con «Completa la ficha…». */
+  onAdded?: (productIds: string[]) => void;
 }
 
 /** «Agregar productos»: busca en el catálogo de Powip y agrega varios a la vez. */
-export function AddProductsDialog({ open, storeId, storeName, existing, onClose }: AddProps) {
+export function AddProductsDialog({ open, storeId, storeName, existing, onClose, onAdded }: AddProps) {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -65,6 +85,7 @@ export function AddProductsDialog({ open, storeId, storeName, existing, onClose 
     add.mutate(picked, {
       onSuccess: () => {
         toast.success(picked.length === 1 ? "Producto agregado" : `${picked.length} productos agregados`);
+        onAdded?.(picked);
         onClose();
       },
       onError: (err) => toast.error(crmError(err).message),
@@ -144,16 +165,41 @@ interface EditProps {
   others: StoreProduct[];
   storeId: string;
   onClose: () => void;
+  /** CRM v19 (cap. 36): pestaña con la que abre (chip de «Le falta»). */
+  initialTab?: FichaTab;
+  /** «Completa la ficha de [producto]…» al activar un producto nuevo (36.3). */
+  notice?: string | null;
+  storeName?: string;
+  sheets?: Sheet[];
+  ads?: AdLink[];
+  onOpenMaterial?: () => void;
+  onOpenRompeVisto?: () => void;
+  onOpenPacks?: () => void;
 }
 
 /** Pestaña «Venta» del producto: precio de pauta, qué ofrecer además y qué ofrecer si no hay stock. */
-export function EditProductDialog({ product, others, storeId, onClose }: EditProps) {
+export function EditProductDialog({
+  product,
+  others,
+  storeId,
+  onClose,
+  initialTab = "venta",
+  notice = null,
+  storeName = "",
+  sheets = [],
+  ads = [],
+  onOpenMaterial,
+  onOpenRompeVisto,
+  onOpenPacks,
+}: EditProps) {
   const [draft, setDraft] = useState<VentaDraft | null>(null);
   const [pick, setPick] = useState("");
+  const [tab, setTab] = useState<FichaTab>(initialTab);
   const update = useUpdateStoreProduct(storeId);
   useEffect(() => {
     setDraft(product ? draftOf(product) : null);
-  }, [product]);
+    setTab(initialTab);
+  }, [product, initialTab]);
   if (!product || !draft) return null;
   const set = (patch: Partial<VentaDraft>) => setDraft({ ...draft, ...patch });
   const options = others.filter((o) => o.productId !== product.productId && o.inCatalog);
@@ -167,6 +213,7 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
     set({ upsells: [...draft.upsells, { productId: o.productId, name: o.name, price: "" }] });
     setPick("");
   };
+  const sheet = sheetForProduct(sheets, product.productId, storeId);
   const result = patchFromDraft(draft);
   const error = typeof result === "string" ? result : null;
 
@@ -186,7 +233,7 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="break-words">{product.name ?? "Producto"}</DialogTitle>
           <DialogDescription>
@@ -199,6 +246,24 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
             {product.variants === 1 ? "variante" : "variantes"}
           </DialogDescription>
         </DialogHeader>
+        {notice && (
+          <p role="status" className="rounded-md border border-primary/30 bg-primary/5 p-2 text-sm" data-testid="ficha-notice">
+            {notice}
+          </p>
+        )}
+        <FichaTabBar tab={tab} onTab={setTab} />
+        {tab === "packs" && <PacksInfo storeName={storeName} onOpenPacks={() => onOpenPacks?.()} />}
+        {tab === "fotos" && <FotosInfo product={product} sheet={sheet} />}
+        {tab === "ads" && <AnunciosInfo ads={ads} />}
+        {tab === "guion" && <GuionTab product={product} sheet={sheet} storeId={storeId} storeName={storeName} />}
+        {tab === "obj" && <ObjecionesTab product={product} storeId={storeId} storeName={storeName} sheet={sheet} others={others} />}
+        {tab === "man" && <ManualTab product={product} />}
+        {tab === "ficha" && <FichaSheetTab product={product} sheet={sheet} />}
+        {tab === "material" && <MaterialInfo sheet={sheet} onOpen={() => onOpenMaterial?.()} />}
+        {tab === "rv" && <SeguimientoTab product={product} storeId={storeId} onOpenRompeVisto={() => onOpenRompeVisto?.()} />}
+        {tab === "dif" && <DifusionesTab product={product} />}
+        {tab === "disp" && <ReconoceTab product={product} storeId={storeId} ads={ads} />}
+        {tab === "venta" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="sp-store-price">Precio de tienda</Label>
@@ -220,6 +285,8 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
             <p className="text-xs text-muted-foreground">El que ofrecen la vendedora y Pau. Vacío = precio de tienda.</p>
           </div>
         </div>
+        )}
+        {tab === "upsell" && (
         <section aria-label="Ofrece además (upsell)" className="space-y-2">
           <div>
             <p className="text-sm font-medium">Ofrece además (upsell)</p>
@@ -297,6 +364,8 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
             <p className="text-xs text-muted-foreground">Máximo {UPSELLS_MAX} productos para ofrecer además.</p>
           )}
         </section>
+        )}
+        {tab === "venta" && (
         <div className="space-y-1">
           <Label htmlFor="sp-fallback">Si no hay stock, ofrece</Label>
           <select
@@ -316,19 +385,22 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
             <p className="text-xs text-muted-foreground">Agrega más productos a la lista para elegir upsell o reemplazo.</p>
           )}
         </div>
-        {error && (
+        )}
+        {error && (tab === "venta" || tab === "upsell") && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancelar
+            {tab === "venta" || tab === "upsell" ? "Cancelar" : "Cerrar"}
           </Button>
-          <Button type="button" disabled={!!error || update.isPending} onClick={save}>
-            {update.isPending && <Loader2 className="animate-spin" />}
-            Guardar producto
-          </Button>
+          {(tab === "venta" || tab === "upsell") && (
+            <Button type="button" disabled={!!error || update.isPending} onClick={save}>
+              {update.isPending && <Loader2 className="animate-spin" />}
+              Guardar producto
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

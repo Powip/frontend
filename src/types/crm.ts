@@ -521,12 +521,14 @@ export interface FollowupMonthStats {
 
 // --- Difusiones ---
 
-export type AudienceType = "all" | "stage" | "inactive";
+export type AudienceType = "all" | "stage" | "inactive" | "product_asked" | "product_bought" | "product_link_unpaid";
 
 export interface Audience {
   type: AudienceType;
   stageId?: string;
   inactiveDays?: number;
+  /** CRM v19 (43): producto del público («Preguntaron por X y no compraron»…). */
+  productId?: string;
 }
 
 export type BroadcastStatus =
@@ -555,6 +557,13 @@ export interface Broadcast {
   readCount: number;
   createdByName: string | null;
   createdAt: string;
+  /** CRM v19 (43): producto de la difusión; null = «Toda la tienda». */
+  productId?: string | null;
+  productName?: string | null;
+  /** Pagos aprobados dentro de los 7 días siguientes al envío. */
+  sales?: number;
+  salesAmount?: number;
+  replies?: number;
 }
 
 export interface BroadcastInput {
@@ -563,6 +572,8 @@ export interface BroadcastInput {
   templateLanguage: string;
   templateVariables?: string[];
   audience: Audience;
+  productId?: string | null;
+  productName?: string | null;
 }
 
 // --- Pau (agente de ventas con IA) ---

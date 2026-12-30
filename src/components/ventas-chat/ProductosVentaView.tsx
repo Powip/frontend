@@ -37,6 +37,43 @@ import {
   productKpis,
 } from "./productosVenta";
 import { storeColor } from "@/types/crmQueues";
+import { useAdsByProduct, useCompleteness } from "@/hooks/useCrmSaleProduct";
+import type { AdLink, CompletenessRow } from "@/types/crmSaleProduct";
+import { FICHA_TABS, MISSING_TAB, type FichaTab } from "./ProductFichaTabs";
+
+const MISSING_LABEL: Record<string, string> = {
+  guion: "Guion",
+  objeciones: "Objeciones",
+  manual: "Manual",
+  material: "Material",
+  ficha: "Ficha",
+  seguimiento: "Seguimiento",
+  venta: "Venta",
+};
+
+/** «Le falta» (cap. 36.2): % y chips; cada chip abre «Editar» en su pestaña. */
+function MissingCell({ row, onOpen }: { row: CompletenessRow | undefined; onOpen: (tab: FichaTab) => void }) {
+  if (!row) return <span className="text-xs text-muted-foreground">—</span>;
+  const tone =
+    row.tone === "green" ? "text-emerald-700" : row.tone === "amber" ? "text-amber-600" : "text-red-600";
+  return (
+    <div className="min-w-[9rem] space-y-1" data-testid="missing-cell">
+      <b className={cn("tabular-nums", tone)}>{row.percent} %</b>
+      <div className="flex flex-wrap gap-1">
+        {row.missing.map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => onOpen(MISSING_TAB[k] ?? "venta")}
+            className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
+          >
+            {k === "manual" ? "Falta manual" : MISSING_LABEL[k] ?? k}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Kpi({
   label,
@@ -99,6 +136,9 @@ interface RowProps {
   onRompeVisto: () => void;
   materials: number;
   onMaterial: () => void;
+  ads: AdLink[];
+  completeness: CompletenessRow | undefined;
+  onTab: (tab: FichaTab) => void;
 }
 
 function ProductRow({
@@ -111,6 +151,9 @@ function ProductRow({
   onRompeVisto,
   materials,
   onMaterial,
+  ads,
+  completeness,
+  onTab,
 }: RowProps) {
   const name = p.name ?? "Producto sin nombre";
   return (
@@ -165,6 +208,18 @@ function ProductRow({
         )}
       </td>
       <td className="p-2 text-xs">{linkedText(p.fallback)}</td>
+      <td className="p-2 text-xs">
+        {ads.length === 0 ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <button type="button" className="text-primary hover:underline" onClick={() => onTab("ads")} data-testid="ads-cell">
+            {ads.length} {ads.length === 1 ? "anuncio" : "anuncios"}
+          </button>
+        )}
+      </td>
+      <td className="p-2">
+        <MissingCell row={completeness} onOpen={onTab} />
+      </td>
       <td className="p-2">
         <Switch
           checked={p.active}
@@ -209,7 +264,10 @@ export default function ProductosVentaView() {
   const { stores, isSupervisor, isAdmin } = useCrmMe();
   const [storeId, setStoreId] = useState<string | null>(null);
   useEffect(() => {
-    if (!storeId && stores.length) setStoreId(stores[0].id);
+    if (storeId || !stores.length) return;
+    // CRM v19 (38): «Editar en el producto» del chat llega con ?tienda=&editar=&tab=.
+    const asked = new URLSearchParams(window.location.search).get("tienda");
+    setStoreId(stores.find((s) => s.id === asked)?.id ?? stores[0].id);
   }, [stores, storeId]);
   const store = stores.find((s) => s.id === storeId) ?? null;
   const list = useStoreProducts(storeId);
@@ -217,6 +275,16 @@ export default function ProductosVentaView() {
   const remove = useRemoveStoreProduct(storeId);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StoreProduct | null>(null);
+  const [editTab, setEditTab] = useState<FichaTab>("venta");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  const completeness = useCompleteness(storeId);
+  const ads = useAdsByProduct(storeId);
+  const openEdit = (p: StoreProduct, tab: FichaTab = "venta", msg: string | null = null) => {
+    setEditTab(tab);
+    setNotice(msg);
+    setEditing(p);
+  };
   const [removing, setRemoving] = useState<StoreProduct | null>(null);
   const sheets = useSheets("").data ?? [];
   const [material, setMaterial] = useState<{ name: string; sheet: Sheet | null } | null>(null);
@@ -230,7 +298,27 @@ export default function ProductosVentaView() {
     if (new URLSearchParams(window.location.search).get("agregar") === "1") setAdding(true);
   }, [storeId, isSupervisor]);
   const items = useMemo(() => list.data ?? [], [list.data]);
+  const askedEdit = useRef(false);
+  useEffect(() => {
+    if (askedEdit.current || !items.length) return;
+    askedEdit.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const p = items.find((x) => x.productId === sp.get("editar"));
+    const tab = sp.get("tab") as FichaTab | null;
+    if (p) openEdit(p, tab && FICHA_TABS.includes(tab) ? tab : "venta");
+  }, [items]);
+  // 36.3: al agregar productos se abre «Editar» del primero en «Venta» con el aviso.
+  useEffect(() => {
+    if (!justAdded) return;
+    const p = items.find((x) => x.productId === justAdded);
+    if (!p) return;
+    setJustAdded(null);
+    openEdit(p, "venta", `Completa la ficha de ${p.name ?? "este producto"} para que la vendedora y Pau lo vendan`);
+  }, [items, justAdded]);
+  const compBy = useMemo(() => new Map((completeness.data ?? []).map((r) => [r.productId, r])), [completeness.data]);
   const kpis = productKpis(items);
+  // CRM v19 (mockup, Productos en venta): «Con anuncio en Publicidad» = productos de la lista con al menos un anuncio que trajo chats.
+  const withAds = items.filter((p) => (ads.data?.[p.productId]?.length ?? 0) > 0).length;
   // CRM v19 (U.4): el umbral de «Últimas unidades» sale de Reglas de cierre (3 por defecto).
   const script = useScript(true);
   const lastUnitsMax = script.data?.closingRules?.lastUnits ?? 3;
@@ -255,6 +343,37 @@ export default function ProductosVentaView() {
 
   return (
     <div className="space-y-3" data-testid="productos-venta">
+      {/* CRM v19 (mockup): primero las pestañas Productos · Packs · Promociones de Core; debajo la tienda. */}
+      <div
+        role="group"
+        aria-label="Vista"
+        className="inline-flex rounded-md border bg-muted/40 p-0.5"
+      >
+        {(
+          [
+            // Orden del mockup: Productos · Packs · Promociones de Core.
+            ["prod", "Productos"],
+            ["packs", "Packs"],
+            ["promos", "Promociones de Core"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={view === k}
+            onClick={() => setView(k)}
+            className={cn(
+              "rounded px-3 py-1 text-sm",
+              view === k
+                ? "bg-background font-semibold shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="Tienda" className="flex flex-wrap gap-1">
           {stores.map((s) => (
@@ -286,35 +405,6 @@ export default function ProductosVentaView() {
         )}
       </div>
 
-      <div
-        role="group"
-        aria-label="Vista"
-        className="inline-flex rounded-md border bg-muted/40 p-0.5"
-      >
-        {(
-          [
-            ["prod", "Productos"],
-            ["promos", "Promociones de Core"],
-            ["packs", "Packs"],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={view === k}
-            onClick={() => setView(k)}
-            className={cn(
-              "rounded px-3 py-1 text-sm",
-              view === k
-                ? "bg-background font-semibold shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {view === "promos" && storeId ? (
         <CorePromosTab
           storeId={storeId}
@@ -342,13 +432,22 @@ export default function ProductosVentaView() {
               precio y el stock vienen de Productos y del almacén de la tienda.
             </p>
           </div>
+          <div className="flex items-start gap-2 rounded-md border border-[#027778]/30 bg-[#C0DDDE]/40 p-3 text-sm dark:bg-[#027778]/15" data-testid="material-note">
+            <Images className="mt-0.5 h-4 w-4 shrink-0 text-[#027778] dark:text-[#C0DDDE]" aria-hidden />
+            <p>
+              <b>¿Dónde se carga el material de venta?</b> En cada producto: <b>Editar › Material</b> (fotos, videos, tabla de medidas,
+              testimonios, audios), <b>Packs</b> y <b>Upsell</b>. Es el mismo material de «Guion y material»: se carga una vez y lo usan la
+              vendedora y Pau.
+            </p>
+          </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <Kpi
               label="Activos en el chat"
               value={kpis.active}
               hint={`de ${kpis.total} elegidos · ${store?.name ?? ""}`}
             />
+            <Kpi label="Con anuncio en Publicidad" value={withAds} hint="anuncio → producto asignado" />
             <Kpi
               label="Últimas unidades"
               value={kpis.lastUnits}
@@ -382,7 +481,7 @@ export default function ProductosVentaView() {
                 </span>
               </div>
             ) : (
-              <table className="w-full min-w-[52rem] text-sm">
+              <table className="w-full min-w-[64rem] text-sm">
                 <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="p-2 font-medium">Producto</th>
@@ -390,6 +489,8 @@ export default function ProductosVentaView() {
                     <th className="p-2 text-right font-medium">Disponible</th>
                     <th className="p-2 font-medium">Ofrece además</th>
                     <th className="p-2 font-medium">Si no hay stock</th>
+                    <th className="p-2 font-medium">Anuncios</th>
+                    <th className="p-2 font-medium">Le falta</th>
                     <th className="p-2 font-medium">En el chat</th>
                     <th className="p-2" />
                   </tr>
@@ -402,7 +503,10 @@ export default function ProductosVentaView() {
                       canEdit={isSupervisor}
                       busy={update.isPending}
                       onToggle={(on) => toggle(p, on)}
-                      onEdit={() => setEditing(p)}
+                      onEdit={() => openEdit(p)}
+                      ads={ads.data?.[p.productId] ?? []}
+                      completeness={compBy.get(p.productId)}
+                      onTab={(tab) => openEdit(p, tab)}
                       onRemove={() => setRemoving(p)}
                       onRompeVisto={() => setRompeVisto(p)}
                       materials={materialCount(sheetForProduct(sheets, p.productId, storeId))}
@@ -434,6 +538,7 @@ export default function ProductosVentaView() {
           storeName={store?.name ?? ""}
           existing={existing}
           onClose={() => setAdding(false)}
+          onAdded={(ids) => setJustAdded(ids[0] ?? null)}
         />
       )}
       {storeId && (
@@ -442,6 +547,25 @@ export default function ProductosVentaView() {
           others={items}
           storeId={storeId}
           onClose={() => setEditing(null)}
+          initialTab={editTab}
+          notice={notice}
+          storeName={store?.name ?? ""}
+          sheets={sheets}
+          ads={editing ? ads.data?.[editing.productId] ?? [] : []}
+          onOpenMaterial={() => {
+            if (!editing) return;
+            setEditing(null);
+            setMaterial({ name: editing.name ?? "Producto sin nombre", sheet: sheetForProduct(sheets, editing.productId, storeId) });
+          }}
+          onOpenRompeVisto={() => {
+            if (!editing) return;
+            setEditing(null);
+            setRompeVisto(editing);
+          }}
+          onOpenPacks={() => {
+            setEditing(null);
+            setView("packs");
+          }}
         />
       )}
       {material && (

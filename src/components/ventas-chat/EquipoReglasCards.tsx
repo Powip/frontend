@@ -340,6 +340,8 @@ export const DEFAULT_CONTEXT_RULES: ContextRules = {
   atencion: { estado: true, reclamo: true, aviso: true },
   zona: { anuncio: true, cliente: true, hist: true },
   agencias: { sugerir: true, shalom: true, olva: true, n: 3 },
+  numeros: { propio: "ella", min: 2 },
+  cod: { pau: false, horas: 2, duda: true },
 };
 export const AGENCIES_MAX = 10;
 
@@ -350,6 +352,8 @@ export function contextRulesFrom(settings: CrmSettings): ContextRules {
     atencion: { ...d.atencion, ...s?.atencion },
     zona: { ...d.zona, ...s?.zona },
     agencias: { ...d.agencias, ...s?.agencias },
+    numeros: { ...d.numeros, ...s?.numeros },
+    cod: { ...d.cod, ...s?.cod },
   };
 }
 
@@ -453,6 +457,103 @@ export function ZonaCard({ settings }: { settings: CrmSettings }) {
       <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="zona-meta-note">
         En los chats que llegan de un anuncio a WhatsApp, Meta envía el anuncio pero no la ciudad del cliente. La
         ciudad sí llega en formularios de Meta.
+      </p>
+    </AjustesCard>
+  );
+}
+
+const PENDING_NOTE = "rounded-md border border-[#027778]/30 bg-[#C0DDDE]/40 px-3 py-2 text-xs text-[#156588]";
+
+/** Mockup v19 › Equipo y colas › «Números propios de vendedora». */
+export function NumerosCard({ settings }: { settings: CrmSettings }) {
+  const { m, draft, set, dirty, save } = useContextCard(settings, "numeros");
+  return (
+    <AjustesCard
+      id="numeros"
+      title="Números propios de vendedora"
+      description="En WhatsApp y canales cada número puede tener vendedora"
+      canSave={dirty}
+      saving={m.isPending}
+      onSave={save}
+      error={errMsg(m)}
+    >
+      <div>
+        <Row
+          control={
+            <select
+              aria-label="Los chats que llegan al número de una vendedora"
+              className={NATIVE_SELECT_CLASS}
+              value={draft.propio}
+              onChange={(e) => set("propio", e.target.value === "reparto" ? "reparto" : "ella")}
+            >
+              <option value="ella">Van a ella; si no responde, entran al reparto</option>
+              <option value="reparto">Entran al reparto como los de la tienda</option>
+            </select>
+          }
+        >
+          Los chats que llegan al número de una vendedora
+        </Row>
+        <Row
+          control={
+            <>
+              <NumberField label="Si no responde en" value={draft.min} min={1} max={120} onChange={(n) => set("min", n)} />
+              <span className="text-xs text-muted-foreground">min</span>
+            </>
+          }
+        >
+          Si no responde en
+        </Row>
+        <Row control={<span className="rounded-full bg-muted px-2 py-0.5 text-xs">Igual que la tienda</span>}>
+          Pau en esos números
+          <span className="block text-xs text-muted-foreground">Según «Quién vende» de la tienda; ella lo puede pausar por chat</span>
+        </Row>
+      </div>
+      <p className={`mt-2 ${PENDING_NOTE}`} data-testid="numeros-note">
+        Hoy los chats del número de una vendedora los ve solo ella y el administrador. Esta preferencia se guarda; el paso
+        al reparto cuando no responde se activa en una próxima entrega.
+      </p>
+    </AjustesCard>
+  );
+}
+
+/** Mockup v19 › Equipo y colas › «Confirmación COD (Shopify)». */
+export function CodCard({ settings }: { settings: CrmSettings }) {
+  const { m, draft, set, dirty, save } = useContextCard(settings, "cod");
+  return (
+    <AjustesCard
+      id="cod"
+      title="Confirmación COD (Shopify)"
+      description="Gestión CC sigue como lista de pedidos; la conversación vive aquí"
+      canSave={dirty}
+      saving={m.isPending}
+      onSave={save}
+      error={errMsg(m)}
+    >
+      <div>
+        <SwitchRow
+          label="Pau pide el adelanto por WhatsApp según la política de la tienda"
+          checked={draft.pau}
+          onChange={(v) => set("pau", v)}
+        />
+        <Row
+          control={
+            <>
+              <NumberField label="Si no paga en" value={draft.horas} min={1} max={72} onChange={(n) => set("horas", n)} />
+              <span className="text-xs text-muted-foreground">h</span>
+            </>
+          }
+        >
+          Si no paga en
+          <span className="block text-xs text-muted-foreground">Pasa a una persona con permiso COD</span>
+        </Row>
+        <SwitchRow
+          label="Si tiene dudas o pide hablar, pasa a persona"
+          checked={draft.duda}
+          onChange={(v) => set("duda", v)}
+        />
+      </div>
+      <p className={`mt-2 ${PENDING_NOTE}`} data-testid="cod-note">
+        Pau todavía no envía el pedido de adelanto: el interruptor se guarda apagado y no manda mensajes a clientes.
       </p>
     </AjustesCard>
   );

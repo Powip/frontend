@@ -251,15 +251,30 @@ describe("Chat · guion y respuestas", () => {
     await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { scriptStep: 1 }));
   });
 
-  it("una objeción activa inserta su respuesta y registra el uso", async () => {
+  it("CRM v19 (cap. 38): ⚠ abre el panel lateral en Objeciones; Enviar deja la respuesta en la caja y registra el uso", async () => {
     setup();
+    const get = axiosAuth.get as jest.Mock;
+    const prev = get.getMockImplementation();
+    get.mockImplementation((url: string, ...rest: unknown[]) =>
+      String(url).includes("/quick-panel")
+        ? Promise.resolve({
+            data: {
+              productId: null, chatProductId: null, product: null, products: [], detectedObjectionId: null,
+              counts: { todo: 1, texto: 1, imagenes: 0, videos: 0, audios: 0 },
+              folders: [{ key: "precio", label: "Precio", items: [{ id: "objection:o1", folder: "precio", type: "texto", title: "Está caro", subtitle: "", body: "Mira todo lo que incluye", mediaUrl: null, thumbUrl: null, wonRate: null, origin: "objection", closes: null }] }],
+            },
+          })
+        : prev ? prev(url, ...rest) : undefined,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Respuestas a objeciones" }));
-    const list = within(await screen.findByRole("region", { name: "Objeciones" }));
-    expect(list.queryByText("Inactiva")).not.toBeInTheDocument();
-    fireEvent.click(list.getByRole("button", { name: /Está caro/ }));
+    const panel = within(await screen.findByTestId("quick-panel"));
+    fireEvent.click(await panel.findByRole("button", { name: /Enviar/ }));
     expect(await box()).toHaveValue("Mira todo lo que incluye");
-    await waitFor(() => expect(c.registerObjectionUse).toHaveBeenCalledWith("c1", "o1"));
+    await waitFor(() =>
+      expect(detect).toHaveBeenCalledWith(expect.stringContaining("/crm/conversations/c1/quick-panel/used"), { itemId: "objection:o1", title: "Está caro" }),
+    );
     expect(s.sendMessage).not.toHaveBeenCalled();
+    get.mockImplementation(prev);
   });
 
   it("un material del negocio inserta «título: url» en la caja", async () => {

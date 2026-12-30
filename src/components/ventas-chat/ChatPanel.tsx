@@ -13,6 +13,7 @@ import {
   Sparkles,
   StickyNote,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -52,6 +53,11 @@ import { useConversationContext } from "@/hooks/useCrmContext";
 import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import ContentChatBar from "./ContentChatBar";
 import QuickRepliesBar from "./QuickRepliesBar";
+import QuickRepliesDialog from "./QuickRepliesDialog";
+import QuickPanelSide, { QUICK_TEXT_TOAST, type QuickPanelOpen } from "./QuickPanelSide";
+import { useMarkQuickUsed } from "@/hooks/useCrmSaleProduct";
+import { useQuickReplies } from "@/hooks/useCrmQuickReplies";
+import type { QuickItem } from "@/types/crmSaleProduct";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
 import QueueReasonBar from "./QueueReasonBar";
@@ -240,6 +246,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const [pendingMedia, setPendingMedia] = useState<QuickReplyMaterial | null>(null);
   const sendMaterial = useSendMaterialToChat(conversationId);
   useEffect(() => setPendingMedia(null), [conversationId]);
+  // CRM v19 (38): panel «Respuestas rápidas» en la columna derecha (o en una hoja en pantallas angostas).
+  const [quick, setQuick] = useState<QuickPanelOpen | null>(null);
+  const [quickBig, setQuickBig] = useState(false);
+  const [managingQuick, setManagingQuick] = useState(false);
+  const markQuickUsed = useMarkQuickUsed(conversationId);
   const [mode, setMode] = useState<"message" | "note">("message");
   const [noteText, setNoteText] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -269,6 +280,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     setText((cur) => appendLine(cur, t));
   };
   const conversation = convQuery.data;
+  const quickReplies = useQuickReplies(conversation?.storeId ?? null, !!quick);
+  const wideQuery = focused ? "(min-width: 80rem)" : "(min-width: 87.5rem)";
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia(wideQuery);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, [wideQuery]);
   const items = msgsQuery.data?.items;
   const lastId = items?.[items.length - 1]?.id;
   const prevLastId = useRef<string | undefined>(undefined);
@@ -367,6 +389,48 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: chatPrice({ pauta: ad?.price }) }).text;
   };
   const setContentText = (t: string) => setText(fillContent(t));
+  /** 38.4: texto a la caja (no se envía solo); atajo igual que su chip; archivo sale directo. */
+  const quickText = (item: QuickItem) => {
+    if (item.origin === "shortcut") {
+      const reply = (quickReplies.data ?? []).find((r) => `shortcut:${r.id}` === item.id);
+      setContentText(reply?.body ?? item.body ?? "");
+      setPendingMedia(reply?.material ?? null);
+    } else {
+      setContentText(item.body ?? item.title);
+    }
+    setMode("message");
+    markQuickUsed.mutate({ itemId: item.id, title: item.title });
+    toast.success(QUICK_TEXT_TOAST);
+    boxRef.current?.focus();
+  };
+  const quickMedia = (item: QuickItem) => {
+    const materialId = item.id.replace(/^material:/, "");
+    pinned.current = true;
+    sendMaterial.mutate(
+      { materialId },
+      {
+        onSuccess: () => {
+          markQuickUsed.mutate({ itemId: item.id, title: item.title });
+          toast.success(`Enviado: ${item.title}`);
+        },
+      },
+    );
+  };
+  const quickPanel = quick && conversation && (
+    <QuickPanelSide
+      conversationId={conversation.id}
+      storeId={conversation.storeId ?? null}
+      opened={quick}
+      big={quickBig}
+      windowOpen={canType}
+      onToggleBig={() => setQuickBig((b) => !b)}
+      onClose={() => setQuick(null)}
+      onText={quickText}
+      onSendMedia={quickMedia}
+      onManage={() => setManagingQuick(true)}
+      sendingMedia={sendMaterial.isPending}
+    />
+  );
   /** Quedó {producto} o {precio} sin llenar: no se puede enviar hasta elegir el producto. */
   const needsProduct = /\{(producto|precio)\}/.test(text);
 
@@ -639,6 +703,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             boxRef.current?.focus();
           }}
           onClearPending={() => setPendingMedia(null)}
+          onOpenPanel={() => setQuick((q) => (q?.from === "respuestas" ? null : { tab: "todo", from: "respuestas" }))}
         />
         {/* En pantallas angostas (celular) los botones bajan a otra fila y el texto usa todo el ancho. */}
         <div className="flex flex-wrap items-end gap-2" data-testid="chat-composer">
@@ -670,7 +735,15 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
-            <ContentChatBar conversation={conversation} productId={chatProductId} text={text} onFill={setContentText} windowOpen={canType} compact />
+            <ContentChatBar
+              conversation={conversation}
+              productId={chatProductId}
+              text={text}
+              onFill={setContentText}
+              windowOpen={canType}
+              compact
+              onOpenObjections={() => setQuick({ tab: "texto", from: "objeciones" })}
+            />
             {IMAGE_CHANNELS.includes(conversation.channel) && (
               <>
                 <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
@@ -702,12 +775,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         // El panel scrollea por dentro (la página no): bajo 1400 px en vista completa va debajo con tope de alto.
         "hidden min-h-0 shrink-0 overflow-y-auto",
         focused
-          ? cn("border-l xl:block", collapsedRail ? "w-16" : "w-[22rem]")
+          ? cn("border-l xl:block", quick && wide ? (quickBig ? "w-[38rem]" : "w-[27.5rem]") : collapsedRail ? "w-16" : "w-[22rem]")
           : // Vista completa: bajo 1400 px el panel va debajo, a todo el ancho (mockup 152).
-            "min-[87.5rem]:block min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l",
+            cn(
+              "min-[87.5rem]:block min-[87.5rem]:border-l",
+              quick && wide ? (quickBig ? "min-[87.5rem]:w-[38rem]" : "min-[87.5rem]:w-[27.5rem]") : "min-[87.5rem]:w-[22.5rem]",
+            ),
       )}
       data-testid="chat-side-panel"
     >
+      {quick && wide ? <div className="h-full p-2">{quickPanel}</div> : null}
+      <div className={quick && wide ? "hidden" : undefined}>
       <ClientOrderPanel
         conversation={conversation}
         companyId={companyId}
@@ -715,7 +793,20 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsertMessage={insertInMessage}
         rail={focused ? { collapsed: railCollapsed, onCollapsedChange: setRailCollapsed } : undefined}
       />
+      </div>
     </aside>
+    <Sheet open={!!quick && !wide} onOpenChange={(o) => !o && setQuick(null)}>
+      <SheetContent side="right" className="w-full max-w-md p-2">
+        <SheetHeader className="sr-only">
+          <SheetTitle>Respuestas rápidas</SheetTitle>
+          <SheetDescription>Envía mensajes, imágenes, videos y audios con un solo clic.</SheetDescription>
+        </SheetHeader>
+        {!wide && quickPanel}
+      </SheetContent>
+    </Sheet>
+    {conversation && (
+      <QuickRepliesDialog open={managingQuick} onClose={() => setManagingQuick(false)} storeId={conversation.storeId ?? null} />
+    )}
     {templateOpen && <TemplateDialog conversation={conversation} onClose={() => setTemplateOpen(false)} />}
     <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
       <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "min-[87.5rem]:hidden")}>

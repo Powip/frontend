@@ -15,6 +15,7 @@ import { ContentError, ContentLoading } from "./ContentStatus";
 import { FichaAlbum, FichaCoreStock } from "./FichaCoreSection";
 import { FichaObjections, MaterialCards, ProductScript, VIEW_AS_LABEL, type ViewAs } from "./FichaProduct";
 import { NATIVE_SELECT_CLASS } from "./format";
+import { FichaManual, FichaPacksRv } from "./FichaV19";
 
 export function FichaCopyButton({ text, label }: { text: string; label: string }) {
   const copy = async () => {
@@ -62,7 +63,8 @@ function MaterialLinks({ items, label }: { items: Material[]; label: string }) {
   );
 }
 
-function ScriptBanner() {
+// CRM v19 (estructura del mockup): el aviso «Hay un guion nuevo» va arriba; el guion general, debajo del producto.
+function ScriptNotice() {
   const script = useScript();
   const read = useMarkScriptRead();
   const s = script.data;
@@ -81,15 +83,22 @@ function ScriptBanner() {
           </Button>
         </div>
       )}
+    </>
+  );
+}
+
+function ScriptBanner() {
+  const script = useScript();
+  const s = script.data;
+  return (
+    <>
       <section aria-labelledby="ficha-guion" className="space-y-2 rounded-md border bg-card p-4">
         <h2 id="ficha-guion" className="text-base font-semibold">
           Guion de venta
         </h2>
         {script.isLoading && <ContentLoading />}
         {script.isError && <ContentError error={script.error} onRetry={() => script.refetch()} />}
-        {s && s.steps.length === 0 && (
-          <p className="text-sm text-muted-foreground">Aún no hay guion. Un administrador debe crearlo.</p>
-        )}
+        {s && s.steps.length === 0 && <p className="text-sm text-muted-foreground">Aún no hay guion. Un administrador debe crearlo.</p>}
         {s && s.steps.length > 0 && (
           <>
             <p className="text-xs text-muted-foreground">Versión {s.version}</p>
@@ -117,7 +126,7 @@ function ScriptBanner() {
   );
 }
 
-function SheetDetail({ sheet, viewAs, storeName }: { sheet: Sheet; viewAs: ViewAs; storeName: string | null }) {
+function SheetDetail({ sheet, viewAs, storeName, canEdit }: { sheet: Sheet; viewAs: ViewAs; storeName: string | null; canEdit: boolean }) {
   return (
     <article aria-label={sheet.name} className="space-y-3 rounded-md border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -146,6 +155,8 @@ function SheetDetail({ sheet, viewAs, storeName }: { sheet: Sheet; viewAs: ViewA
       <Field label="Ofertas y packs" value={sheet.offers ?? ""} />
       <ProductScript sheet={sheet} />
       <MaterialCards sheet={sheet} />
+      <FichaManual productId={sheet.coreProductId ?? null} canEdit={canEdit} storeId={sheet.storeId ?? null} />
+      <FichaPacksRv sheet={sheet} />
       <FichaCoreStock sheetId={sheet.id} linked={!!sheet.coreProductId} />
       {viewAs !== "pau" && <FichaAlbum sheetId={sheet.id} sheetName={sheet.name} />}
     </article>
@@ -155,14 +166,14 @@ function SheetDetail({ sheet, viewAs, storeName }: { sheet: Sheet; viewAs: ViewA
 export default function FichaView() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { isAdmin, stores } = useCrmMe();
+  const { isAdmin, isSupervisor, stores } = useCrmMe();
   const [viewAs, setViewAs] = useState<ViewAs>("seller");
   const [storeId, setStoreId] = useState("");
   const sheets = useSheets(search);
   const general = useGeneralMaterials();
   const active = (sheets.data ?? []).filter((s) => s.active && (!storeId || !s.storeId || s.storeId === storeId));
   const selected = active.find((s) => s.id === selectedId) ?? active[0];
-  const storeName = (id?: string | null) => (id ? stores.find((st) => st.id === id)?.name ?? null : null);
+  const storeName = (id?: string | null) => (id ? (stores.find((st) => st.id === id)?.name ?? null) : null);
 
   // Enlace directo desde Auditoría: /ficha?producto=<id>.
   useEffect(() => {
@@ -172,10 +183,8 @@ export default function FichaView() {
 
   return (
     <div className="space-y-4">
+      {/* CRM v19 (mockup): arriba «Ver como», «Buscar producto» y la tienda; luego el aviso del guion y la lista con el detalle. */}
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Pau lee automáticamente el guion, las objeciones activas y las fichas activas, además de su «Conocimiento».
-        </p>
         <label className="flex items-center gap-2 text-xs">
           <span className="font-medium">Ver como</span>
           <select
@@ -191,39 +200,47 @@ export default function FichaView() {
             ))}
           </select>
         </label>
+        <div className="min-w-0 flex-1 sm:max-w-xs">
+          <Input
+            icon={Search}
+            aria-label="Buscar producto"
+            placeholder="Buscar producto…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        {stores.length > 1 && (
+          <select
+            aria-label="Tienda"
+            className={cn(NATIVE_SELECT_CLASS, "w-48")}
+            value={storeId}
+            onChange={(e) => setStoreId(e.target.value)}
+          >
+            <option value="">Todas las tiendas</option>
+            {stores.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <p className="w-full text-xs text-muted-foreground sm:ml-auto sm:w-auto">
+          Solo el administrador edita esta información en Guion y material.
+        </p>
       </div>
-      <ScriptBanner />
+      <p className="text-xs text-muted-foreground">
+        Pau lee automáticamente el guion, las objeciones activas y las fichas activas, además de su «Conocimiento».
+      </p>
+      <ScriptNotice />
 
       <section aria-labelledby="ficha-productos" className="space-y-3">
         <h2 id="ficha-productos" className="text-base font-semibold">
           Productos
         </h2>
-        <div className="flex flex-wrap gap-2">
-          <div className="min-w-0 flex-1">
-            <Input icon={Search} aria-label="Buscar producto" placeholder="Buscar producto…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          {stores.length > 1 && (
-            <select
-              aria-label="Tienda"
-              className={cn(NATIVE_SELECT_CLASS, "w-48")}
-              value={storeId}
-              onChange={(e) => setStoreId(e.target.value)}
-            >
-              <option value="">Todas las tiendas</option>
-              {stores.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
         {sheets.isLoading && <ContentLoading />}
         {sheets.isError && <ContentError error={sheets.error} onRetry={() => sheets.refetch()} />}
         {sheets.data && active.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            {search.trim() ? "Ningún producto coincide." : "Aún no hay productos activos."}
-          </p>
+          <p className="text-sm text-muted-foreground">{search.trim() ? "Ningún producto coincide." : "Aún no hay productos activos."}</p>
         )}
         {active.length > 0 && (
           <div className="grid gap-3 md:grid-cols-[16rem_1fr]">
@@ -252,12 +269,15 @@ export default function FichaView() {
                 </li>
               ))}
             </ul>
-            {selected && <SheetDetail sheet={selected} viewAs={viewAs} storeName={storeName(selected.storeId)} />}
+            {selected && <SheetDetail sheet={selected} viewAs={viewAs} storeName={storeName(selected.storeId)} canEdit={isSupervisor} />}
           </div>
         )}
       </section>
 
       <FichaObjections productId={selected?.coreProductId ?? null} productName={selected?.name} />
+
+      {/* Guion general del negocio: sigue completo, debajo del producto (en el mockup cada paso dice «Propio» o «General»). */}
+      <ScriptBanner />
 
       {general.data && general.data.length > 0 && (
         <section aria-labelledby="ficha-negocio" className="space-y-2 rounded-md border bg-card p-4">

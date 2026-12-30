@@ -28,6 +28,7 @@ import type {
   OpenOrder,
 } from "@/types/crmContext";
 import type { StorePolicy } from "@/types/crmOrderPanel";
+import OrderMoreActions, { OrderProgressChips } from "./OrderMoreActions";
 
 const PILL = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap";
 const PILL_NEUTRAL = `${PILL} border-border bg-muted/50 text-muted-foreground`;
@@ -94,6 +95,7 @@ export default function ChatContextBar({
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
+  const setProduct = useSetConversationProduct(conversation.id);
   const [agencyCourier, setAgencyCourier] = useState<AgencyCourier | null>(null);
   const { stores } = useCrmMe();
   const storeId = conversation.storeId ?? null;
@@ -143,11 +145,20 @@ export default function ChatContextBar({
           >
             Enviar estado
           </Button>
+          <OrderMoreActions conversationId={conversation.id} order={order} />
         </div>
       )}
+      <OrderProgressChips conversationId={conversation.id} orderId={order?.id ?? null} />
 
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
-        {ctx.product && <ProductChip product={ctx.product} onOpen={() => setProductOpen(true)} />}
+        {ctx.product && (
+          <ProductChip
+            product={ctx.product}
+            onOpen={() => setProductOpen(true)}
+            onPick={(productId, name) => setProduct.mutate({ productId, name })}
+            busy={setProduct.isPending}
+          />
+        )}
         {ctx.zone ? (
           <button
             type="button"
@@ -330,25 +341,60 @@ function OrderDialog({
 }
 
 /** CRM v19 (cap. 35): «Producto:» primero en la línea de contexto, con su fuente en gris. */
-function ProductChip({ product, onOpen }: { product: ConversationProduct; onOpen: () => void }) {
+function ProductChip({
+  product,
+  onOpen,
+  onPick,
+  busy,
+}: {
+  product: ConversationProduct;
+  onOpen: () => void;
+  onPick: (productId: string, name: string | null) => void;
+  busy?: boolean;
+}) {
   const detected = !!product.productId;
+  const inactive = detected && !!product.inactive;
+  const mentioned = product.mentioned ?? [];
   return (
     <span className="inline-flex flex-wrap items-center gap-1" data-testid="conversation-product">
       <button
         type="button"
-        className={detected ? PILL_PURPLE : PILL_AMBER}
+        className={detected && !inactive ? PILL_PURPLE : PILL_AMBER}
         onClick={onOpen}
         title="Cambiar el producto de la conversación"
       >
         <Package className="h-3 w-3" aria-hidden />
         Producto: {detected ? product.name || "elegido" : PRODUCT_UNDETECTED}
       </button>
+      {inactive && (
+        <span className={PILL_AMBER} data-testid="product-inactive">
+          {PRODUCT_INACTIVE}
+        </span>
+      )}
       {detected && <span className="text-[11px] text-muted-foreground">{product.reason}</span>}
+      {mentioned.length > 0 && (
+        <span className="inline-flex flex-wrap items-center gap-1" data-testid="product-mentioned">
+          <span className="text-[11px] text-muted-foreground">También preguntó por</span>
+          {mentioned.map((m) => (
+            <button
+              key={m.productId}
+              type="button"
+              className={PILL_NEUTRAL}
+              disabled={busy}
+              title="Usar este producto en la conversación"
+              onClick={() => onPick(m.productId, m.name)}
+            >
+              {m.name ?? "Producto"}
+            </button>
+          ))}
+        </span>
+      )}
     </span>
   );
 }
 
 export const PRODUCT_UNDETECTED = "Sin detectar";
+export const PRODUCT_INACTIVE = "Ya no está en venta";
 
 function ProductDialog({
   open,

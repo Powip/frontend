@@ -15,13 +15,15 @@ interface Props {
   pending: QuickReplyMaterial | null;
   onPick: (reply: QuickReply) => void;
   onClearPending: () => void;
+  /** CRM v19 (38): «+ Respuestas» abre el panel al lado del chat; sin esto abre el gestor. */
+  onOpenPanel?: () => void;
 }
 
 /**
  * Chips de «Respuestas rápidas» sobre la caja del mensaje (mockup v16, 17.4). Al tocar uno,
  * el texto va a la caja y su adjunto queda esperando hasta que la vendedora envíe.
  */
-export default function QuickRepliesBar({ storeId, text, disabled, pending, onPick, onClearPending }: Props) {
+export default function QuickRepliesBar({ storeId, text, disabled, pending, onPick, onClearPending, onOpenPanel }: Props) {
   const [managing, setManaging] = useState(false);
   const replies = useQuickReplies(storeId);
   const shown = filterReplies(replies.data ?? [], text);
@@ -67,7 +69,7 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
         ))}
         <button
           type="button"
-          onClick={() => setManaging(true)}
+          onClick={() => (onOpenPanel ? onOpenPanel() : setManaging(true))}
           className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/5"
         >
           <Plus className="h-3 w-3" aria-hidden /> Respuestas

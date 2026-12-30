@@ -7,6 +7,10 @@ export interface ContextRules {
   atencion: { estado: boolean; reclamo: boolean; aviso: boolean };
   zona: { anuncio: boolean; cliente: boolean; hist: boolean };
   agencias: { sugerir: boolean; shalom: boolean; olva: boolean; n: number };
+  /** CRM v19 (mockup › Equipo y colas): chats que entran al número propio de una vendedora. */
+  numeros: { propio: "ella" | "reparto"; min: number };
+  /** CRM v19 (mockup › Equipo y colas): confirmación COD de Shopify. `pau` envía mensajes reales: nace apagado. */
+  cod: { pau: boolean; horas: number; duda: boolean };
 }
 
 /** Pedido no entregado del cliente, de cualquier tienda (sin la clave de envío). */
@@ -56,8 +60,12 @@ export interface ConversationContext {
 export interface ConversationProduct {
   productId: string | null;
   name: string | null;
-  source: "manual" | "ad" | null;
+  source: "manual" | "ad" | "first_message" | "chat" | "order" | "ai" | null;
   reason: string;
+  /** CRM v19 (35): el producto ya no está activo en Productos en venta. */
+  inactive?: boolean;
+  /** CRM v19 (35): otros productos activos que mencionó («También preguntó por»). */
+  mentioned?: { productId: string; name: string | null }[];
 }
 
 export interface AgencyChoiceInput {

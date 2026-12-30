@@ -1,5 +1,6 @@
 import type {
   Audience,
+  AudienceType,
   Broadcast,
   BroadcastStatus,
   FollowupRule,
@@ -407,9 +408,18 @@ export const CATEGORY_LABEL: Record<TemplateCategory, string> = {
   SERVICE: "Servicio",
 };
 
-export function audienceLabel(a: Audience, stageName?: string | null): string {
+/** CRM v19 (43): públicos de un producto (además de los actuales). */
+export const PRODUCT_AUDIENCES: Array<{ type: AudienceType; label: (n: string) => string; detail: string }> = [
+  { type: "product_asked", label: (n) => `Preguntaron por ${n} y no compraron`, detail: "Últimos 30 días · sin pedido" },
+  { type: "product_bought", label: (n) => `Compraron ${n} hace 30 a 90 días`, detail: "Recompra o complemento" },
+  { type: "product_link_unpaid", label: (n) => `Link sin pagar de ${n}`, detail: "Últimos 7 días" },
+];
+
+export function audienceLabel(a: Audience, stageName?: string | null, productName?: string | null): string {
   if (a.type === "all") return "Todos los contactos";
   if (a.type === "stage") return `Etapa «${stageName ?? "…"}»`;
+  const prod = PRODUCT_AUDIENCES.find((p) => p.type === a.type);
+  if (prod) return prod.label(productName ?? "el producto");
   return `Sin escribir hace ${a.inactiveDays ?? "?"} días`;
 }
 

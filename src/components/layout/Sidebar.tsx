@@ -78,6 +78,7 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
 import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
 import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CrmNavCount } from "@/components/ventas-chat/CrmNavCounts";
 import { useRouter, usePathname } from "next/navigation";
 import {
   SIDEBAR_ITEMS_PERMISSIONS,
@@ -238,6 +239,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             href: t.href,
             icon: t.icon,
             group: t.group,
+            badge: t.badge,
+            badgeUntil: t.badgeUntil,
           }))
         : [],
     [canAccessCrm, crmMe.isAdmin, crmPauPaid],
@@ -853,7 +856,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                           </Link>
                         </DropdownMenuItem>,
                       ])}
@@ -951,7 +954,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                               </Button>
                             </Link>
                           </div>

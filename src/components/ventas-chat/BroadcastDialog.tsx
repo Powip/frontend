@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useAudienceCount, useBroadcastMutations } from "@/hooks/useCrmEngagement";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import type { Audience, AudienceType, Broadcast, BroadcastInput, Stage, Template } from "@/types/crm";
 import ConfirmDialog from "./ConfirmDialog";
 import { fromLimaInput, toLimaInput } from "./agenda";
@@ -23,6 +25,7 @@ import {
   COST_PER_MESSAGE,
   approvedTemplates,
   audienceLabel,
+  PRODUCT_AUDIENCES,
   estimateCost,
   fillTemplateBody,
   resizeVariables,
@@ -42,6 +45,9 @@ interface Props {
   templates: Template[] | undefined;
   templatesLoading?: boolean;
   templatesError?: string | null;
+  /** CRM v19 (43): «Nueva difusión» desde Editar › Difusiones llega con el producto elegido. */
+  initialProductId?: string | null;
+  initialStoreId?: string | null;
 }
 
 function defaultSchedule() {
@@ -70,8 +76,18 @@ export default function BroadcastDialog({
   templates,
   templatesLoading,
   templatesError,
+  initialProductId,
+  initialStoreId,
 }: Props) {
   const m = useBroadcastMutations();
+  const { stores } = useCrmMe();
+  const [prodStore, setProdStore] = useState<string | null>(initialStoreId ?? null);
+  const storeForProducts = prodStore ?? stores[0]?.id ?? null;
+  const storeProducts = useStoreProducts(open ? storeForProducts : null);
+  const activeProducts = useMemo(() => (storeProducts.data ?? []).filter((p) => p.active), [storeProducts.data]);
+  const [productId, setProductId] = useState<string>(broadcast?.productId ?? initialProductId ?? "");
+  const productName =
+    activeProducts.find((p) => p.productId === productId)?.name ?? (productId === broadcast?.productId ? broadcast?.productName : null) ?? null;
   const [name, setName] = useState(broadcast?.name ?? "");
   const [tplKey, setTplKey] = useState(
     broadcast ? templateKey({ name: broadcast.templateName, language: broadcast.templateLanguage }) : "",
@@ -91,13 +107,14 @@ export default function BroadcastDialog({
   const noApproved = !templatesLoading && !templatesError && approved.length === 0;
 
   const audience: Audience | null = useMemo(() => {
+    if (audType.startsWith("product_")) return productId ? { type: audType, productId } : null;
     if (audType === "all") return { type: "all" };
     if (audType === "stage") return stageId ? { type: "stage", stageId } : null;
     const n = Number(days);
     return Number.isInteger(n) && n >= 1 && n <= 365
       ? { type: "inactive", inactiveDays: n }
       : null;
-  }, [audType, stageId, days]);
+  }, [audType, stageId, days, productId]);
   const count = useAudienceCount(audience);
 
   const pickTemplate = (key: string) => {
@@ -120,6 +137,8 @@ export default function BroadcastDialog({
     templateLanguage: template!.language,
     templateVariables: vars.map((v) => v.trim()),
     audience: audience!,
+    productId: productId || null,
+    productName: productId ? productName : null,
   });
 
   const save = async (): Promise<Broadcast> =>
@@ -264,6 +283,54 @@ export default function BroadcastDialog({
           </Section>
 
           <Section n={3} title="Público">
+            <div className="space-y-1">
+              <Label htmlFor="bc-product" className="text-xs">
+                Producto
+              </Label>
+              <div className="flex flex-wrap gap-2">
+                {stores.length > 1 && (
+                  <select
+                    aria-label="Tienda del producto"
+                    className={cn(SELECT, "w-auto")}
+                    value={storeForProducts ?? ""}
+                    onChange={(e) => {
+                      setProdStore(e.target.value);
+                      setProductId("");
+                    }}
+                  >
+                    {stores.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  id="bc-product"
+                  className={cn(SELECT, "min-w-0 flex-1")}
+                  value={productId}
+                  onChange={(e) => {
+                    setProductId(e.target.value);
+                    if (!e.target.value && audType.startsWith("product_")) setAudType("all");
+                  }}
+                >
+                  <option value="">Toda la tienda</option>
+                  {productId && !activeProducts.some((p) => p.productId === productId) && (
+                    <option value={productId}>{productName ?? "Producto elegido"}</option>
+                  )}
+                  {activeProducts.map((p) => (
+                    <option key={p.productId} value={p.productId}>
+                      {p.name ?? p.productId}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {productId && (
+                <p className="text-xs text-muted-foreground">
+                  Con producto, el público y la atribución son de ese producto: cuenta la venta del producto dentro de 7 días.
+                </p>
+              )}
+            </div>
             <Label htmlFor="bc-audience" className="sr-only">
               Tipo de público
             </Label>
@@ -276,6 +343,12 @@ export default function BroadcastDialog({
               <option value="all">Todos los contactos</option>
               <option value="stage">Los de una etapa del embudo</option>
               <option value="inactive">Los que no escriben hace unos días</option>
+              {productId &&
+                PRODUCT_AUDIENCES.map((a) => (
+                  <option key={a.type} value={a.type}>
+                    {a.label(productName ?? "el producto")} · {a.detail}
+                  </option>
+                ))}
             </select>
             {audType === "stage" && (
               <select
@@ -326,6 +399,10 @@ export default function BroadcastDialog({
           <Section n={4} title="Resumen y envío">
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">Producto</dt>
+                <dd>{productId ? (productName ?? "Producto elegido") : "Toda la tienda"}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
                 <dt className="text-muted-foreground">Plantilla</dt>
                 <dd>{template ? template.name : "—"}</dd>
               </div>
@@ -333,7 +410,7 @@ export default function BroadcastDialog({
                 <dt className="text-muted-foreground">Público</dt>
                 <dd>
                   {audience
-                    ? audienceLabel(audience, stages.find((s) => s.id === stageId)?.name)
+                    ? audienceLabel(audience, stages.find((s) => s.id === stageId)?.name, productName)
                     : "—"}
                 </dd>
               </div>
