@@ -109,6 +109,8 @@ export function useUpdateCrmSettings() {
     onSuccess: (settings: CrmSettings) => {
       qc.setQueryData(teamKeys.settings, settings);
       qc.invalidateQueries({ queryKey: teamKeys.allStats });
+      // v19 (cap. 45): el aviso «N cosas impiden vender bien» se recalcula.
+      qc.invalidateQueries({ queryKey: ["crm", "health"] });
       toast.success("Ajuste guardado");
     },
     onError,

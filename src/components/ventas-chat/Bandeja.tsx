@@ -12,6 +12,7 @@ import InboxIndicators, { type InboxIndicator } from "./InboxIndicators";
 import MyDay from "./MyDay";
 import ChatPanel from "./ChatPanel";
 import PauProviderAlerts from "./PauProviderAlerts";
+import CrmHealthBanner from "./CrmHealthBanner";
 import SoundsControl from "./SoundsControl";
 import { useVista } from "./VistaContext";
 
@@ -75,6 +76,9 @@ export default function Bandeja() {
 
       {/* Pau cambió de proveedor de IA (o fallaron todos): aviso solo para el equipo. */}
       <PauProviderAlerts excludeConversationId={selectedId} limit={2} />
+
+      {/* v19 (cap. 45): lo que impide vender bien, cerrado y solo para la administradora. */}
+      {!selectedId && <CrmHealthBanner collapsed />}
 
       {/* Con un chat abierto, el resumen del día se oculta (sigue montado) para dejar el alto a los mensajes. */}
       <div className={cn("flex flex-col gap-2", selectedId && "hidden")}>

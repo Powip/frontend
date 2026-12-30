@@ -14,6 +14,7 @@ import { crmKeys } from "@/lib/crmSse";
 import { CHAT_QUEUES, QUEUE_LABELS, type ChatQueue, type TeamScopeMember } from "@/types/crmQueues";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
+import CrmHealthBanner from "./CrmHealthBanner";
 import { StoreDot } from "./QueueBar";
 import { AgenciasCard, AtencionCard, PermisosChatCard, RepartoCard, RescateCard, ZonaCard } from "./EquipoReglasCards";
 
@@ -216,6 +217,7 @@ export default function EquipoColasView() {
     <EquipoAdminGate>
       <div className="w-full space-y-4">
         <h1 className="text-lg font-semibold">Equipo y colas</h1>
+        <CrmHealthBanner />
         <QueuesSwitch />
         <ScopeMatrix />
         <RulesCards />

@@ -90,6 +90,19 @@ export async function getExportLog(): Promise<ExportLogItem[]> {
   return (await axiosAuth.get<{ items: ExportLogItem[] }>(`${BASE}/export/log`)).data.items;
 }
 
+/** Algo que impide vender bien (CRM v19, cap. 45). `stores`: tiendas afectadas, si aplica. */
+export interface CrmHealthCheck {
+  key: string;
+  title: string;
+  text: string;
+  fixHref: string;
+  stores?: string[];
+}
+
+export async function getCrmHealth(): Promise<{ items: CrmHealthCheck[] }> {
+  return (await axiosAuth.get<{ items: CrmHealthCheck[] }>(`${BASE}/health`)).data;
+}
+
 export async function getCrmSettings(): Promise<CrmSettings> {
   return (await axiosAuth.get<CrmSettings>(`${BASE}/settings`)).data;
 }
