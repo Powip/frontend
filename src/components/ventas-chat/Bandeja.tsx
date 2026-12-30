@@ -78,9 +78,6 @@ export default function Bandeja() {
       {/* Pau cambió de proveedor de IA (o fallaron todos): aviso solo para el equipo. */}
       <PauProviderAlerts excludeConversationId={selectedId} limit={2} />
 
-      {/* v19 (cap. 45): lo que impide vender bien, cerrado y solo para la administradora. */}
-      {!selectedId && <CrmHealthBanner collapsed />}
-
       {/* v19 (estructura del mockup): el aviso de sonidos va antes del resumen del día. */}
       <SoundsControl openConversationId={selectedId} showButton={false} />
 
@@ -126,10 +123,13 @@ export default function Bandeja() {
       >
         <div
           className={cn(
-            "min-h-0 border-r",
-            selectedId ? "hidden md:block" : "block",
+            "min-h-0 flex-col border-r",
+            selectedId ? "hidden md:flex" : "flex",
           )}
         >
+          {/* v19 (cap. 45 y doc): «N ajustes por revisar» arriba de la lista, cerrado y solo para la administradora. */}
+          <CrmHealthBanner collapsed />
+          <div className="min-h-0 flex-1">
           <ConversationList
             selectedId={selectedId}
             onSelect={select}
@@ -140,6 +140,7 @@ export default function Bandeja() {
             queue={queue}
             onQueueChange={setQueueChoice}
           />
+          </div>
         </div>
         <div
           className={cn(
