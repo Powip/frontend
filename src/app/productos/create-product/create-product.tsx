@@ -911,7 +911,8 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
       ...purchasePayload,
       attributes: attributesPayload,
       variants: variantsPayload,
-      ...(costsIncludeIgv && canSeeCosts && submitVariants.some((v) => v.priceBase > 0) ? { costsIncludeIgv: true } : {}),
+      // Con algún costo se manda siempre, sí o no: sin la opción el servidor no registra el costo en Inventario.
+      ...(canSeeCosts && submitVariants.some((v) => v.priceBase > 0) ? { costsIncludeIgv } : {}),
       imageUrl: form.mainImageUrl,
     };
 
@@ -969,7 +970,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
               return axiosAuth.post(
                 `${(process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products)}/product-variant`,
                 // En este camino la opción va dentro de cada variante.
-                { ...variantPayload, priceBase: Number(v.priceBase), ...(costsIncludeIgv && canSeeCosts && Number(v.priceBase) > 0 ? { costsIncludeIgv: true } : {}), productId: editProductId },
+                { ...variantPayload, priceBase: Number(v.priceBase), ...(canSeeCosts && Number(v.priceBase) > 0 ? { costsIncludeIgv } : {}), productId: editProductId },
               );
             }
           }),

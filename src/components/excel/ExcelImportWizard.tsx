@@ -385,7 +385,8 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
       // Ignorado por ms-products desde H4 (la empresa sale del token); se manda por compatibilidad.
       tenantId: auth?.company?.id,
       inventoryId: selectedInventoryId,
-      ...(costsIncludeIgv && hasCosts ? { costsIncludeIgv: true } : {}),
+      // Con algún costo se manda siempre, sí o no: sin la opción el servidor no registra el costo en Inventario.
+      ...(hasCosts ? { costsIncludeIgv } : {}),
       rows: validRows.map((r) => buildBulkImportRow(r, canonicalNames.get(productGroupKey(r.name)) ?? r.name)),
     };
   };

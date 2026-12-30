@@ -993,8 +993,7 @@ describe('ExcelImportWizard', () => {
       await user.click(await screen.findByRole('button', { name: /^importar \(2 filas\)/i }));
       await waitFor(() => expect(mockAxiosPost).toHaveBeenCalledTimes(2));
       for (const [, body] of mockAxiosPost.mock.calls) {
-        if (sent) expect(body).toHaveProperty('costsIncludeIgv', true);
-        else expect(body).not.toHaveProperty('costsIncludeIgv');
+        expect(body).toHaveProperty('costsIncludeIgv', sent);
       }
     });
 

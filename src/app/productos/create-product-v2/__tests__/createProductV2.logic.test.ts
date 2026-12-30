@@ -238,14 +238,14 @@ describe("splitJoinedValue (item 235)", () => {
 });
 
 describe("buildBody: IGV del costo", () => {
-  it("manda que el costo incluye IGV solo si hay algún costo y se eligió así", () => {
+  it("con algún costo manda siempre si incluye IGV: true o false", () => {
     const withCost = base({ simple: { ...base().simple, cost: "36.10" } });
     const body = buildBody(withCost, planForm(withCost, ctx), extra);
     expect(body.costsIncludeIgv).toBe(true);
     expect(body.variants[0].priceBase).toBe(36.1);
 
     const without = base({ simple: { ...base().simple, cost: "36.10" }, costsIncludeIgv: false });
-    expect(buildBody(without, planForm(without, ctx), extra)).not.toHaveProperty("costsIncludeIgv");
+    expect(buildBody(without, planForm(without, ctx), extra)).toHaveProperty("costsIncludeIgv", false);
   });
 
   it("no manda la opción de IGV si nadie puso costo o si no ve costos", () => {

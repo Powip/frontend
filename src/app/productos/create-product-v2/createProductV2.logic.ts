@@ -458,7 +458,8 @@ export function buildBody(
   if (state.catalogCategoryId) body.categoryId = state.catalogCategoryId;
   if (state.brandId) body.brandId = state.brandId;
   if (skuBase) body.companySku = skuBase;
-  if (state.costsIncludeIgv && body.variants.some((variant) => (variant.priceBase ?? 0) > 0)) body.costsIncludeIgv = true;
+  // Con algún costo se manda siempre, sí o no: sin la opción el servidor no registra el costo en Inventario.
+  if (body.variants.some((variant) => (variant.priceBase ?? 0) > 0)) body.costsIncludeIgv = state.costsIncludeIgv;
   if (extra.photoUrls[0]) body.imageUrl = extra.photoUrls[0].url;
   if (state.purchaseUnit.trim()) {
     body.purchaseUnit = tidy(state.purchaseUnit);

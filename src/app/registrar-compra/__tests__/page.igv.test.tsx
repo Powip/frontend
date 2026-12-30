@@ -65,6 +65,7 @@ const variants = [
     trackingMode: "NONE",
     attributes: {},
     priceBase: 100,
+    priceVta: 200,
     physicalStock: 0,
     availableStock: 0,
   },
@@ -158,4 +159,49 @@ it("costo negativo avisa y no deja registrar; costo 0 avisa pero deja registrar"
   fireEvent.change(costInput(), { target: { value: "0" } });
   expect(await screen.findByText("Costo 0: revisa antes de registrar.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Registrar Compra" })).toBeEnabled();
+});
+
+describe("costo propuesto al agregar", () => {
+  const initial = { priceBase: variants[0].priceBase, priceVta: variants[0].priceVta };
+  afterEach(() => Object.assign(variants[0], initial));
+  const mockAverage = (averageCost: number | null) =>
+    jest.mocked(axiosAuth.post).mockResolvedValue({ data: [{ variantId: "v1", averageCost }] });
+
+  it("propone el costo promedio de Inventario antes que el escrito al crear", async () => {
+    mockApi(true);
+    mockAverage(40.5);
+    render(<RegistrarCompraPage />);
+    await fillCart();
+    expect(costInput()).toHaveValue(40.5);
+  });
+
+  it("con «Con IGV» propone el promedio con el IGV sumado", async () => {
+    mockApi(true);
+    mockAverage(100);
+    render(<RegistrarCompraPage />);
+    await fillCart();
+    fireEvent.click(screen.getByRole("radio", { name: "Con IGV" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quitar Tablet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+    expect(costInput()).toHaveValue(118);
+  });
+
+  it.each([
+    ["sin costo escrito (Shopify)", { priceBase: 0, priceVta: 79 }],
+    ["con el precio de venta copiado como costo", { priceBase: 79, priceVta: 79 }],
+  ])("%s y sin promedio: deja el costo vacío y no deja registrar hasta escribirlo", async (_caso, prices) => {
+    Object.assign(variants[0], prices);
+    mockApi(true);
+    mockAverage(null);
+    create.mockResolvedValue({ id: "purchase" });
+    render(<RegistrarCompraPage />);
+    await fillCart();
+    expect(costInput()).toHaveValue(null);
+    expect(screen.getByText("Falta el costo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar Compra" })).toBeDisabled();
+    fireEvent.change(costInput(), { target: { value: "35" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar Compra" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][0].items[0]).toHaveProperty("unitCost", 35);
+  });
 });

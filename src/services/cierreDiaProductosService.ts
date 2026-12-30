@@ -1,19 +1,24 @@
 import axiosAuth from "@/lib/axiosAuth";
+import { GATEWAY } from "@/lib/gateway";
 import {
   getPedidosCC,
   getUpsellRecords,
   PedidosCcFilters,
 } from "@/services/atencionClienteService";
 import { OrderHeader, OrderStatus } from "@/interfaces/IOrder";
-import { CierreDiaFunnel, CierreDiaProductoRow } from "@/interfaces/ICierreDia";
+import { CierreDiaFunnel, CierreDiaProductoRow, CierreDiaSinCosto } from "@/interfaces/ICierreDia";
+import { writtenCost } from "@/lib/catalog/productCost";
+import { IGV_RATE } from "@/lib/purchaseOrders";
+import { getVariantCosts } from "@/services/purchasesService";
+import { getInventoryRules } from "@/services/warehousesService";
 import { EMPTY_FUNNEL } from "@/utils/cierreDiaFunnel";
 
 /**
  * Todo lo "en vivo" del Cierre del Día — a diferencia del resto del módulo
  * (que se guarda manualmente), esto se calcula cruzando datos reales:
  *  - `getPedidosCC` (embudo real por pedido vía status/subEstadoCc)
- *  - `GET {NEXT_PUBLIC_API_PRODUCTOS}/product-variant/{id}` → priceBase como costo
- *    (mismo patrón que `administracion/margen-producto/page.tsx`)
+ *  - el costo promedio de Inventario o, si falta, el escrito al crear el producto
+ *    (ver `fetchSaleUnitCosts`)
  *  - `getUpsellRecords` para unidades/monto de upsell (por SKU y por pedido)
  *
  * Se usa para dos cosas con distinta unidad de conteo, calculadas en el mismo
@@ -143,15 +148,67 @@ async function fetchAllPedidosCC(
   return all;
 }
 
-export async function fetchVariantCost(variantId: string): Promise<number> {
+/**
+ * Costo por unidad de cada variante, para comparar con el ingreso, que incluye IGV:
+ *  1. el promedio de Inventario; se guarda sin IGV, así que se le suma si la empresa está afecta;
+ *  2. si falta, el costo escrito al crear el producto, tal cual (no se sabe si incluye IGV);
+ *  3. si tampoco hay, la variante no aparece: «sin costo», que no es lo mismo que 0.
+ * Un rol que no puede leer promedios (403) sigue viendo el costo escrito. Con otro error no se usa ninguno: el
+ * número cambiaría solo porque falló una llamada.
+ */
+async function fetchSaleUnitCosts(variantIds: string[]): Promise<Map<string, number>> {
+  const costs = new Map<string, number>();
+  if (variantIds.length === 0) return costs;
   try {
-    const { data } = await axiosAuth.get(
-      `${process.env.NEXT_PUBLIC_API_PRODUCTOS}/product-variant/${variantId}`,
-    );
-    return Number(data?.priceBase ?? 0);
-  } catch {
-    return 0;
+    const [averages, igvAffected] = await Promise.all([
+      getVariantCosts(variantIds).catch((error) => {
+        if (error?.response?.status === 403) return [];
+        throw error;
+      }),
+      // Sin la regla se asume empresa afecta, igual que en Compras.
+      getInventoryRules().then((rules) => rules.igvAffected !== false, () => true),
+    ]);
+    for (const { variantId, averageCost } of averages) {
+      if (averageCost !== null && averageCost > 0) costs.set(variantId, averageCost * (igvAffected ? 1 + IGV_RATE : 1));
+    }
+    const missing = variantIds.filter((id) => !costs.has(id));
+    if (missing.length > 0) {
+      const { data } = await axiosAuth.post<Array<{ id: string; priceBase?: string | number; priceVta?: string | number }>>(
+        `${process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products}/product-variant/multiple/by-ids`,
+        { ids: missing, light: true },
+      );
+      for (const variant of data) {
+        const cost = writtenCost(variant);
+        if (cost !== null) costs.set(variant.id, cost);
+      }
+    }
+    return costs;
+  } catch (error) {
+    console.error("No se pudo leer el costo de los productos del cierre", error);
+    return new Map();
   }
+}
+
+const roundCents = (value: number) => Math.round(value * 100) / 100;
+
+/** Costo de un grupo de ventas por variante, y lo vendido que quedó sin costo. */
+function costOfSales(
+  sales: Iterable<[string, { unidades: number; ingreso: number }]>,
+  unitCosts: Map<string, number>,
+): { costo: number; sinCosto: CierreDiaSinCosto } {
+  let costo = 0;
+  const sinCosto = { productos: 0, ingreso: 0 };
+  for (const [variantId, { unidades, ingreso }] of sales) {
+    if (unidades === 0) continue;
+    const unitCost = unitCosts.get(variantId);
+    if (unitCost === undefined) {
+      sinCosto.productos += 1;
+      sinCosto.ingreso += ingreso;
+    } else {
+      costo += unitCost * unidades;
+    }
+  }
+  return { costo: roundCents(costo), sinCosto: { ...sinCosto, ingreso: roundCents(sinCosto.ingreso) } };
 }
 
 interface Accumulator {
@@ -167,7 +224,7 @@ interface DayAccumulator {
   buckets: CierreDiaFunnel; // cantidad de PEDIDOS por bucket (no unidades)
   ingreso: number;
   upsells: number;
-  variantUnits: Map<string, number>; // unidades facturables por variante — base del costo del día
+  variantSales: Map<string, { unidades: number; ingreso: number }>; // lo facturable por variante — base del costo del día
 }
 
 export interface CierreDiaUpsellSummary {
@@ -184,7 +241,9 @@ export interface CierreDiaUpsellSummary {
 export interface CierreDiaDayTotals extends CierreDiaFunnel {
   date: string; // YYYY-MM-DD
   ingreso: number;
+  /** Con IGV, igual que el ingreso. No incluye lo de `sinCosto`. */
   costo: number;
+  sinCosto: CierreDiaSinCosto;
   upsells: number;
   /**
    * Pedidos CREADOS ese día (por order.created_at), sin importar su estado
@@ -348,7 +407,7 @@ export async function getCierreDiaClosingData(
         buckets: { ...EMPTY_FUNNEL },
         ingreso: 0,
         upsells: 0,
-        variantUnits: new Map(),
+        variantSales: new Map(),
       });
     }
     const dayAcc = byDayAcc.get(orderDate)!;
@@ -382,26 +441,27 @@ export async function getCierreDiaClosingData(
       if (facturable) {
         acc.ingreso += Number(item.subtotal ?? 0);
         acc.unidadesFacturables += item.quantity;
-        dayAcc.variantUnits.set(
-          key,
-          (dayAcc.variantUnits.get(key) ?? 0) + item.quantity,
-        );
+        const sold = dayAcc.variantSales.get(key) ?? { unidades: 0, ingreso: 0 };
+        dayAcc.variantSales.set(key, {
+          unidades: sold.unidades + item.quantity,
+          ingreso: sold.ingreso + Number(item.subtotal ?? 0),
+        });
       }
     }
   }
 
   const variantIds = [...byVariant.keys()];
-  const costEntries = await Promise.all(
-    variantIds.map(async (id) => [id, await fetchVariantCost(id)] as const),
+  // Solo lo vendido necesita costo: un producto que quedó en gestión o anulado no suma ni falta.
+  const unitCosts = await fetchSaleUnitCosts(
+    variantIds.filter((id) => byVariant.get(id)!.unidadesFacturables > 0),
   );
-  const costMap = new Map(costEntries);
 
   const rows: CierreDiaProductoRow[] = variantIds
     .map((id) => {
       const acc = byVariant.get(id)!;
-      const costoUnit = costMap.get(id) ?? 0;
-      const costo = costoUnit * acc.unidadesFacturables;
-      const margen = acc.ingreso - costo;
+      const unitCost = acc.unidadesFacturables > 0 ? unitCosts.get(id) : 0;
+      const costo = unitCost === undefined ? null : roundCents(unitCost * acc.unidadesFacturables);
+      const margen = costo === null ? null : acc.ingreso - costo;
       return {
         productVariantId: id,
         nombre: acc.nombre,
@@ -411,7 +471,7 @@ export async function getCierreDiaClosingData(
         ingreso: acc.ingreso,
         costo,
         margen,
-        pctMargen: acc.ingreso ? (margen / acc.ingreso) * 100 : 0,
+        pctMargen: margen === null ? null : acc.ingreso ? (margen / acc.ingreso) * 100 : 0,
       };
     })
     .sort((a, b) => b.ingreso - a.ingreso);
@@ -428,8 +488,6 @@ export async function getCierreDiaClosingData(
       anulado: acc.anulado + r.anulado,
       upsell: acc.upsell + r.upsell,
       ingreso: acc.ingreso + r.ingreso,
-      costo: acc.costo + r.costo,
-      margen: acc.margen + r.margen,
     }),
     {
       productVariantId: "TOTAL",
@@ -443,9 +501,17 @@ export async function getCierreDiaClosingData(
       pctMargen: 0,
     },
   );
-  totals.pctMargen = totals.ingreso
-    ? (totals.margen / totals.ingreso) * 100
-    : 0;
+  // El margen total sale solo de lo que tiene costo; lo que falta se avisa aparte (`sinCosto`).
+  const soldByVariant = [...byVariant].map(
+    ([id, acc]) => [id, { unidades: acc.unidadesFacturables, ingreso: acc.ingreso }] as [string, { unidades: number; ingreso: number }],
+  );
+  const { costo: costoTotal, sinCosto } = costOfSales(soldByVariant, unitCosts);
+  const ingresoConCosto = totals.ingreso - sinCosto.ingreso;
+  const nadaConCosto = sinCosto.productos > 0 && unitCosts.size === 0;
+  totals.sinCosto = sinCosto;
+  totals.costo = nadaConCosto ? null : costoTotal;
+  totals.margen = nadaConCosto ? null : ingresoConCosto - costoTotal;
+  totals.pctMargen = nadaConCosto ? null : ingresoConCosto ? ((ingresoConCosto - costoTotal) / ingresoConCosto) * 100 : 0;
 
   // Unión de fechas de ambos mapas: un día puede tener pedidos ingresados
   // sin ningún cambio de estado ese mismo día (o viceversa), ya que cada uno
@@ -454,15 +520,11 @@ export async function getCierreDiaClosingData(
   const byDay: CierreDiaDayTotals[] = [...byDayDates]
     .map((date) => {
       const acc = byDayAcc.get(date);
-      let costo = 0;
-      acc?.variantUnits.forEach((qty, variantId) => {
-        costo += (costMap.get(variantId) ?? 0) * qty;
-      });
       return {
         date,
         ...(acc?.buckets ?? EMPTY_FUNNEL),
         ingreso: acc?.ingreso ?? 0,
-        costo,
+        ...costOfSales(acc?.variantSales ?? [], unitCosts),
         upsells: acc?.upsells ?? 0,
         pedidosIngresados: ingresadosByDay.get(date) ?? 0,
       };

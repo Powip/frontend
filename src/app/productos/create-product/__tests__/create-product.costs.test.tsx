@@ -170,14 +170,14 @@ describe.each([["ADMINISTRADOR"], ["OPERACIONES"]])("%s ve y escribe el costo", 
     expect(payload).not.toHaveProperty("variants.0.costsIncludeIgv");
   });
 
-  it("con «Sin IGV» no manda la opción", async () => {
+  it("con «Sin IGV» manda costsIncludeIgv: false", async () => {
     await buildVariant();
     fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "15" } });
     fireEvent.click(screen.getByRole("radio", { name: "Sin IGV" }));
     fireEvent.click(screen.getByRole("button", { name: "Crear Producto" }));
     await waitFor(() => expect(axiosAuth.post).toHaveBeenCalledTimes(1));
-    expect(jest.mocked(axiosAuth.post).mock.calls[0][1]).not.toHaveProperty("costsIncludeIgv");
+    expect(jest.mocked(axiosAuth.post).mock.calls[0][1]).toHaveProperty("costsIncludeIgv", false);
   });
 
   it("producto simple: la opción del IGV va una sola vez, al lado de las variantes", async () => {
@@ -217,6 +217,32 @@ describe.each([["ADMINISTRADOR"], ["OPERACIONES"]])("%s ve y escribe el costo", 
     const patched = await patchedVariant();
     expect(patched).not.toHaveProperty("costsIncludeIgv");
     expect(patched).not.toHaveProperty("priceBase");
+  });
+
+  it("en edición, una variante nueva con «Sin IGV» manda costsIncludeIgv: false", async () => {
+    mockEdit();
+    renderForm("v1");
+    await screen.findByText("Variantes generadas");
+    addBlue();
+    fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "20" } });
+    fireEvent.change(screen.getAllByLabelText("Precio venta")[1], { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Sin IGV" }));
+    save();
+    await waitFor(() => expect(createdVariant()).toHaveProperty("costsIncludeIgv", false));
+  });
+
+  it("un producto de Shopify sin costo (priceBase 0) se edita y se guarda: «Sin costo», nunca S/ 0.00", async () => {
+    mockEdit({ saved: { priceBase: "0.00", priceVta: "79.00", linkedSources: ["shopify"] } });
+    renderForm("v1");
+    const cost = await screen.findByTestId("variant-cost-v1");
+    await waitFor(() => expect(cost).toHaveTextContent("Sin costo"));
+    expect(cost).not.toHaveTextContent("0.00");
+    fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "85" } });
+    save();
+    const patched = await patchedVariant();
+    expect(patched).toHaveProperty("priceVta", 85);
+    expect(patched).not.toHaveProperty("priceBase");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("una variante nueva exige el costo; una guardada sin costo no bloquea", async () => {

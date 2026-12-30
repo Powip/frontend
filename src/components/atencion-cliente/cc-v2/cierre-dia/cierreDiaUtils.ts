@@ -1,4 +1,4 @@
-import { CierreDiaFunnel, CierreDiaMetrics, CierreDiaProductoRow, CierreDiaRecord } from "@/interfaces/ICierreDia";
+import { CierreDiaFunnel, CierreDiaMetrics, CierreDiaProductoRow, CierreDiaRecord, CierreDiaSinCosto } from "@/interfaces/ICierreDia";
 import { CierreDiaDayTotals } from "@/services/cierreDiaProductosService";
 import { EMPTY_FUNNEL } from "@/utils/cierreDiaFunnel";
 
@@ -56,6 +56,8 @@ export function funnelTotal(f: CierreDiaFunnel): number {
 export interface CierreDiaEffectiveRecord extends CierreDiaRecord {
   /** true si viene de pedidos reales (auto) y todavía nadie lo guardó a mano. */
   isAuto: boolean;
+  /** Solo si se vendió algo sin costo conocido: el costo está incompleto y el margen real es menor. */
+  sinCosto?: CierreDiaSinCosto;
 }
 
 /**
@@ -74,6 +76,7 @@ export function toEffectiveRecord(
   manual: CierreDiaRecord | null | undefined,
   auto: CierreDiaDayTotals | undefined,
 ): CierreDiaEffectiveRecord | undefined {
+  const incomplete = auto && auto.sinCosto.productos > 0 ? { sinCosto: auto.sinCosto } : {};
   // `manual.pedidosIngresados` puede venir undefined en registros guardados
   // antes de que este campo existiera — se completa con el valor en vivo
   // como mejor referencia disponible en vez de dejarlo en blanco/NaN.
@@ -82,6 +85,8 @@ export function toEffectiveRecord(
       ...manual,
       pedidosIngresados: manual.pedidosIngresados ?? auto?.pedidosIngresados ?? 0,
       isAuto: false,
+      // Guardado con el mismo costo que se calcula solo: si ese está incompleto, este también.
+      ...(auto && Math.abs(Number(manual.costo) - auto.costo) < 0.005 ? incomplete : {}),
     };
   }
   // También cuenta como "hay algo que mostrar" si entraron pedidos ese día
@@ -108,6 +113,7 @@ export function toEffectiveRecord(
       savedAt: 0,
       updatedAt: 0,
       isAuto: true,
+      ...incomplete,
     };
   }
   return undefined;
