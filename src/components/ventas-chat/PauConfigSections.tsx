@@ -465,6 +465,17 @@ export function CapabilitiesSection() {
                 />
               </Row>
             ))}
+            <Row
+              label="Preguntar por cuál producto escribe"
+              hint="Solo en chats nuevos, cuando el cliente aún no pregunta nada. Si pregunta, Pau le responde."
+            >
+              <Switch
+                aria-label="Preguntar por cuál producto escribe"
+                checked={config.askProduct === true}
+                disabled={saving}
+                onCheckedChange={(v) => save({ askProduct: v }, "Permisos guardados")}
+              />
+            </Row>
           </div>
         </Card>
         <div className="space-y-4">

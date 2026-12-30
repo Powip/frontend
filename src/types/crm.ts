@@ -481,6 +481,8 @@ export type RunResult =
   | "skipped_limit"
   | "skipped_opt_out"
   | "skipped_unassigned"
+  /** Revisión F2: el mensaje usa variables de producto y el chat no tiene producto. */
+  | "skipped_no_product"
   | "failed";
 
 export interface FollowupRun {
@@ -503,6 +505,8 @@ export interface FollowupStats {
   tasks: number;
   skipped: number;
   failed: number;
+  /** Revisión F2: no salieron porque el chat no tenía producto (servidor anterior: no viene). */
+  noProduct?: number;
   limits: Record<RuleObjective, number>;
   /** Mes calendario en curso (hora de Lima). */
   month?: FollowupMonthStats;
@@ -564,6 +568,8 @@ export interface Broadcast {
   sales?: number;
   salesAmount?: number;
   replies?: number;
+  /** Revisión F2: destinatarios que no recibieron porque su chat no tenía producto. */
+  noProduct?: number;
 }
 
 export interface BroadcastInput {
@@ -670,6 +676,8 @@ export interface PauConfig {
     /** Soles por millón de tokens de cada proveedor (id): estima el gasto y aplica el tope. */
     pricePerMTokens?: Record<string, number>;
   };
+  /** Revisión F1: Pau pregunta el producto en chats nuevos. Un servidor anterior no lo envía (= apagado). */
+  askProduct?: boolean;
 }
 
 /** Cambio parcial: el servidor mezcla con lo guardado. */

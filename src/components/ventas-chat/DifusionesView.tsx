@@ -91,6 +91,11 @@ function BroadcastRow({
       <td className="px-3 py-2">
         <Badge className={TONE_CLASS[info.tone]}>{info.label}</Badge>
         {when && <span className="block pt-0.5 text-[11px] text-muted-foreground">{when}</span>}
+        {(b.noProduct ?? 0) > 0 && (
+          <span data-testid="bc-no-product" className="block pt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {b.noProduct} no salieron: el chat no tiene producto
+          </span>
+        )}
         {(b.status === "sending" || b.status === "paused") && (
           <div className="mt-1 w-28 space-y-0.5">
             <Progress value={pct} aria-label={`Progreso de ${b.name}`} />

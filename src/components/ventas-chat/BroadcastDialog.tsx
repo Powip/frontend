@@ -31,6 +31,9 @@ import {
   resizeVariables,
   templateKey,
   withSampleNames,
+  PRODUCT_VARS_WARNING,
+  PRODUCT_VARS_WARNING_CLASS,
+  usesProductVars,
 } from "./engagement";
 import { NATIVE_SELECT_CLASS } from "./format";
 
@@ -278,6 +281,11 @@ export default function BroadcastDialog({
             {vars.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 Puedes usar {"{nombre}"} para el nombre del contacto.
+              </p>
+            )}
+            {usesProductVars(...vars) && (
+              <p role="status" data-testid="product-vars-warning" className={PRODUCT_VARS_WARNING_CLASS}>
+                {PRODUCT_VARS_WARNING}
               </p>
             )}
           </Section>

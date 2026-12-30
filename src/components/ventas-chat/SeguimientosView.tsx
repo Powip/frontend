@@ -50,6 +50,7 @@ import {
   summarizeRule,
   templateKey,
   type Preset,
+  PRODUCT_VARS_WARNING_CLASS,
 } from "./engagement";
 import { CHANNEL_LABEL, NATIVE_SELECT_CLASS, bandejaUrl, contactLabel, formatMoney, relativeTime } from "./format";
 import { PDF_PRESETS, presetStage } from "./seguimientosPresets";
@@ -129,6 +130,12 @@ function StatsSection({
             <StatCard label="Omitidos" value={stats.skipped} hint="No cumplían las condiciones" />
             <StatCard label="Fallidos" value={stats.failed} />
           </div>
+          {(stats.noProduct ?? 0) > 0 && (
+            <p role="status" data-testid="stats-no-product" className={PRODUCT_VARS_WARNING_CLASS}>
+              {stats.noProduct} {stats.noProduct === 1 ? "mensaje no salió" : "mensajes no salieron"} porque el chat no tiene
+              producto y la regla usa {"{producto}"} o {"{precio}"}. Mira el detalle en el historial.
+            </p>
+          )}
           <p className="text-xs text-muted-foreground" data-testid="limits">
             Máximo de mensajes automáticos por conversación en 30 días:{" "}
             {OBJECTIVES.map((o) => `${OBJECTIVE_LABEL[o]} ${stats.limits[o]}`).join(" · ")}.

@@ -46,6 +46,7 @@ export const RESULT_INFO: Record<RunResult, { label: string; tone: Tone }> = {
   skipped_limit: { label: "Omitido: llegó al límite", tone: "warn" },
   skipped_opt_out: { label: "Omitido: pidió no recibir promociones", tone: "warn" },
   skipped_unassigned: { label: "Omitido: sin vendedora asignada", tone: "warn" },
+  skipped_no_product: { label: "No salió: el chat no tiene producto", tone: "warn" },
   failed: { label: "Falló", tone: "danger" },
 };
 
@@ -225,6 +226,16 @@ export function duplicateRuleInput(rule: FollowupRule): FollowupRuleInput {
 }
 
 // --- Variables y vista previa de plantillas ---
+
+/** Revisión F2: variables que necesitan el producto del chat (mismas que el servidor). */
+export const PRODUCT_VARS_RE = /\{(producto|precio|precio_regular|pack|metodos_pago)\}/;
+export function usesProductVars(...texts: Array<string | null | undefined>): boolean {
+  return texts.some((t) => PRODUCT_VARS_RE.test(t ?? ""));
+}
+export const PRODUCT_VARS_WARNING =
+  "Este mensaje usa variables del producto. En un chat sin producto no sale: lo verás como «No salió: el chat no tiene producto» en el resultado.";
+export const PRODUCT_VARS_WARNING_CLASS =
+  "rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200";
 
 export const MESSAGE_TOKENS = [
   { token: "{nombre}", label: "Nombre del cliente" },
