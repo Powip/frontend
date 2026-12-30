@@ -20,6 +20,17 @@ export async function setConversationZone(
     .data;
 }
 
+/** CRM v19 (cap. 35): la vendedora elige el producto del chat. `null` vuelve a lo automático. */
+export async function setConversationProduct(
+  id: string,
+  productId: string | null,
+  name?: string | null,
+): Promise<ConversationContext> {
+  return (
+    await axiosAuth.patch<ConversationContext>(`${BASE}/${encodeURIComponent(id)}/product`, { productId, name: name ?? null })
+  ).data;
+}
+
 export async function setConversationAgency(id: string, input: AgencyChoiceInput): Promise<ConversationContext> {
   return (await axiosAuth.patch<ConversationContext>(`${BASE}/${encodeURIComponent(id)}/agency`, input)).data;
 }

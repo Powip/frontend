@@ -43,11 +43,21 @@ export interface ConversationContext {
   zone: { zone: ChatZone; city: string | null; source: string; label: string } | null;
   adProduct: { adId: string; productId: string | null; name: string | null; price: number | null } | null;
   adWithoutProduct: boolean;
+  /** CRM v19 (cap. 35): producto de la conversación. Opcional: un ms-crm anterior no lo manda. */
+  product?: ConversationProduct;
   agency: ChosenAgency | null;
   agencyLabel: string | null;
   showAgencies: boolean;
   agencies: ContextRules["agencias"];
   coreUnavailable: boolean;
+}
+
+/** CRM v19 (cap. 35): elegido por la vendedora, del anuncio o «Sin detectar» (source null). */
+export interface ConversationProduct {
+  productId: string | null;
+  name: string | null;
+  source: "manual" | "ad" | null;
+  reason: string;
 }
 
 export interface AgencyChoiceInput {

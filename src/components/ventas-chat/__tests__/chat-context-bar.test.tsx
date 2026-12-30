@@ -21,9 +21,16 @@ jest.mock("@/services/crmContext", () => ({
   getConversationContext: jest.fn(),
   setConversationZone: jest.fn(),
   setConversationAgency: jest.fn(),
+  setConversationProduct: jest.fn(),
   getAgenciesForCity: jest.fn(),
 }));
 const s = svc as jest.Mocked<typeof svc>;
+jest.mock("@/services/crmStoreProducts", () => ({
+  listStoreProducts: jest.fn().mockResolvedValue([
+    { productId: "p-gorro", name: "Gorro Alpaca", active: true, inCatalog: true, salePrice: 59 },
+    { productId: "p-off", name: "Inactivo", active: false, inCatalog: true, salePrice: 10 },
+  ]),
+}));
 jest.mock("@/hooks/useCrmMe", () => ({ useCrmMe: () => ({ stores: [{ id: "s1", name: "KUNCA" }] }) }));
 const mockPolicy = { firstOffer: "full", depositEnabled: true, depositAmount: 30 };
 const mockUseStorePolicy = jest.fn((_id: string | null, enabled: boolean) => ({ data: enabled ? mockPolicy : undefined }));
@@ -119,6 +126,38 @@ describe("pastilla de provincia con la política de la tienda (cap. 11)", () => 
     await screen.findByText(/Lima: contraentrega/);
     expect(screen.queryByTestId("provincia-policy-pill")).not.toBeInTheDocument();
     expect(mockUseStorePolicy).toHaveBeenLastCalledWith("s1", false);
+  });
+});
+
+describe("producto de la conversación (CRM v19, cap. 35)", () => {
+  it("muestra el producto del anuncio primero, con su fuente en gris, sin repetir la pastilla del anuncio", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({
+        adProduct: { adId: "1", productId: "p-chompa", name: "Chompa Ovejera", price: 99 },
+        product: { productId: "p-chompa", name: "Chompa Ovejera", source: "ad", reason: "Llegó por el anuncio «Chompa Ovejera Beige»" },
+      }),
+    );
+    setup();
+    const chip = await screen.findByTestId("conversation-product");
+    expect(chip).toHaveTextContent("Producto: Chompa Ovejera");
+    expect(chip).toHaveTextContent("Llegó por el anuncio «Chompa Ovejera Beige»");
+    expect(screen.queryByText(/Producto del anuncio:/)).not.toBeInTheDocument();
+  });
+
+  it("sin detectar sale en amarillo y la vendedora elige entre los productos activos", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ product: { productId: null, name: null, source: null, reason: "Sin detectar" } }),
+    );
+    s.setConversationProduct.mockResolvedValue(
+      ctx({ product: { productId: "p-gorro", name: "Gorro Alpaca", source: "manual", reason: "Elegido por la vendedora" } }),
+    );
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: /Producto: Sin detectar/ }));
+    const gorro = await screen.findByRole("button", { name: /Gorro Alpaca · S\/ 59.00/ });
+    expect(screen.queryByText("Inactivo")).not.toBeInTheDocument();
+    fireEvent.click(gorro);
+    await waitFor(() => expect(s.setConversationProduct).toHaveBeenCalledWith("c1", "p-gorro", "Gorro Alpaca"));
+    expect(await screen.findByText("Elegido por la vendedora")).toBeInTheDocument();
   });
 });
 

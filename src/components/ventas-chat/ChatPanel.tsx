@@ -49,6 +49,7 @@ import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
 import { PRODUCT_REQUIRED_NOTICE, chatPrice, fillVariables, firstName } from "./ContentLib";
 import { useConversationContext } from "@/hooks/useCrmContext";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import ContentChatBar from "./ContentChatBar";
 import QuickRepliesBar from "./QuickRepliesBar";
 import { PresenceBanner } from "./Presence";
@@ -251,6 +252,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   // CRM v19 (cap. 37): el producto del anuncio llena {producto} y {precio} al poner un texto en la caja.
   const ctxQuery = useConversationContext(conversationId);
+  // CRM v19 (cap. 35): producto de la conversación (elegido por la vendedora o del anuncio).
+  const chatProduct = ctxQuery.data?.product;
+  const chosenProduct = useStoreProducts(chatProduct?.source === "manual" ? (convQuery.data?.storeId ?? null) : null).data?.find(
+    (p) => p.productId === chatProduct?.productId,
+  );
+  const chatProductId = chatProduct?.productId ?? ctxQuery.data?.adProduct?.productId ?? null;
   const noteRef = useRef<HTMLTextAreaElement>(null);
   // Caja de texto grande que crece al escribir (v16 cap. 14): de 84 px hasta 240 px; después hace scroll.
   useLayoutEffect(() => {
@@ -350,6 +357,13 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Texto de respuestas, guion o material con sus variables ya llenas (la vendedora ve el final). */
   const fillContent = (t: string) => {
     const ad = ctxQuery.data?.adProduct;
+    if (chatProduct?.source === "manual") {
+      return fillVariables(t, {
+        nombre: firstName(conversation),
+        producto: chatProduct.name ?? chosenProduct?.name ?? undefined,
+        precio: chatPrice({ pauta: chosenProduct?.pautaPrice, tienda: chosenProduct?.storePrice }),
+      }).text;
+    }
     return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: chatPrice({ pauta: ad?.price }) }).text;
   };
   const setContentText = (t: string) => setText(fillContent(t));
@@ -656,7 +670,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
-            <ContentChatBar conversation={conversation} productId={ctxQuery.data?.adProduct?.productId ?? null} text={text} onFill={setContentText} windowOpen={canType} compact />
+            <ContentChatBar conversation={conversation} productId={chatProductId} text={text} onFill={setContentText} windowOpen={canType} compact />
             {IMAGE_CHANNELS.includes(conversation.channel) && (
               <>
                 <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />

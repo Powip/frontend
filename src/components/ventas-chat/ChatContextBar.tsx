@@ -14,11 +14,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useAgencies, useConversationContext, useSetAgency, useSetZone } from "@/hooks/useCrmContext";
+import { useAgencies, useConversationContext, useSetAgency, useSetConversationProduct, useSetZone } from "@/hooks/useCrmContext";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { useStorePolicy } from "@/hooks/useCrmOrderPanel";
 import type { Conversation } from "@/types/crm";
-import type { AgencyCourier, AgencyOption, ChatZone, ConversationContext, OpenOrder } from "@/types/crmContext";
+import type {
+  AgencyCourier,
+  AgencyOption,
+  ChatZone,
+  ConversationContext,
+  ConversationProduct,
+  OpenOrder,
+} from "@/types/crmContext";
 import type { StorePolicy } from "@/types/crmOrderPanel";
 
 const PILL = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap";
@@ -85,6 +93,7 @@ export default function ChatContextBar({
   const q = useConversationContext(conversation.id);
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
+  const [productOpen, setProductOpen] = useState(false);
   const [agencyCourier, setAgencyCourier] = useState<AgencyCourier | null>(null);
   const { stores } = useCrmMe();
   const storeId = conversation.storeId ?? null;
@@ -138,6 +147,7 @@ export default function ChatContextBar({
       )}
 
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
+        {ctx.product && <ProductChip product={ctx.product} onOpen={() => setProductOpen(true)} />}
         {ctx.zone ? (
           <button
             type="button"
@@ -160,7 +170,7 @@ export default function ChatContextBar({
             {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
           </span>
         )}
-        {ctx.adProduct?.name && (
+        {ctx.adProduct?.name && ctx.product?.source !== "ad" && (
           <span className={PILL_PURPLE}>
             Producto del anuncio: {ctx.adProduct.name}
             {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
@@ -187,6 +197,15 @@ export default function ChatContextBar({
       )}
 
       {order && <OrderDialog open={orderOpen} onClose={() => setOrderOpen(false)} order={order} contact={conversation} />}
+      {ctx.product && (
+        <ProductDialog
+          open={productOpen}
+          onClose={() => setProductOpen(false)}
+          conversationId={conversation.id}
+          storeId={storeId ?? stores[0]?.id ?? null}
+          current={ctx.product}
+        />
+      )}
       <ZoneDialog
         open={zoneOpen}
         onClose={() => setZoneOpen(false)}
@@ -303,6 +322,90 @@ function OrderDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cerrar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** CRM v19 (cap. 35): «Producto:» primero en la línea de contexto, con su fuente en gris. */
+function ProductChip({ product, onOpen }: { product: ConversationProduct; onOpen: () => void }) {
+  const detected = !!product.productId;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1" data-testid="conversation-product">
+      <button
+        type="button"
+        className={detected ? PILL_PURPLE : PILL_AMBER}
+        onClick={onOpen}
+        title="Cambiar el producto de la conversación"
+      >
+        <Package className="h-3 w-3" aria-hidden />
+        Producto: {detected ? product.name || "elegido" : PRODUCT_UNDETECTED}
+      </button>
+      {detected && <span className="text-[11px] text-muted-foreground">{product.reason}</span>}
+    </span>
+  );
+}
+
+export const PRODUCT_UNDETECTED = "Sin detectar";
+
+function ProductDialog({
+  open,
+  onClose,
+  conversationId,
+  storeId,
+  current,
+}: {
+  open: boolean;
+  onClose: () => void;
+  conversationId: string;
+  storeId: string | null;
+  current: ConversationProduct;
+}) {
+  const set = useSetConversationProduct(conversationId);
+  const list = useStoreProducts(open ? storeId : null);
+  const active = (list.data ?? []).filter((p) => p.active && p.inCatalog);
+  const pick = (productId: string | null, name?: string | null) =>
+    set.mutate({ productId, name: name ?? null }, { onSuccess: onClose });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Producto de la conversación</DialogTitle>
+          <DialogDescription>
+            Lo que elijas manda sobre el anuncio. Respuestas, guion y material se adaptan a este producto.
+          </DialogDescription>
+        </DialogHeader>
+        {list.isLoading ? (
+          <p className="text-sm text-muted-foreground">Cargando productos…</p>
+        ) : active.length === 0 ? (
+          <p className="text-sm text-muted-foreground">La tienda no tiene productos activos en Productos en venta.</p>
+        ) : (
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {active.map((p) => (
+              <Button
+                key={p.productId}
+                variant={current.productId === p.productId ? "default" : "outline"}
+                size="sm"
+                className="justify-start"
+                disabled={set.isPending}
+                onClick={() => pick(p.productId, p.name)}
+              >
+                {p.name ?? p.productId}
+                {p.salePrice != null ? ` · ${money(p.salePrice)}` : ""}
+              </Button>
+            ))}
+          </div>
+        )}
+        <DialogFooter className="gap-2">
+          {current.source === "manual" ? (
+            <Button variant="ghost" disabled={set.isPending} onClick={() => pick(null)}>
+              Volver a automático
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
           </Button>
         </DialogFooter>
       </DialogContent>
