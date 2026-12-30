@@ -65,3 +65,11 @@ export function filterBusinessInventoryItems(rows: BusinessInventoryItem[], inve
     (!query || [row.productName, row.sku, row.companySku, ...Object.values(row.attributes ?? {})]
       .some((value) => String(value ?? "").toLocaleLowerCase("es").includes(query))));
 }
+
+/** Las filas que no son de un producto archivado. */
+export const withoutArchived = (rows: BusinessInventoryItem[]) => rows.filter((row) => !row.productArchived);
+
+/** Cuántos productos archivados siguen en la lista (el servidor solo los manda si les queda algo). */
+export function archivedWithStock(rows: BusinessInventoryItem[]) {
+  return { products: new Set(rows.filter((row) => row.productArchived).map((row) => row.productId)).size };
+}
