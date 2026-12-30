@@ -4,6 +4,8 @@ import { getViewPrefs, saveViewPrefs } from "@/services/crmViewPrefs";
 
 /** Evento de ventana que avisa a la barra lateral (fuera de este layout) del cambio de vista. */
 export const CRM_VIEW_EVENT = "crm-view-mode";
+/** Lugar en la franja de arriba del CRM donde la Bandeja pone «En vivo» (no ocupa otra fila). */
+export const CRM_TOP_STATUS_ID = "crm-top-status";
 const STORAGE_KEY = "crm_mode";
 const DETAIL_KEY = "crm_day_detail";
 /** CRM v19 (5.2): sobre este ancho, sin vista elegida, se abre la vista enfocada. */

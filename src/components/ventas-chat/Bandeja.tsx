@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -15,7 +16,7 @@ import ChatPanel from "./ChatPanel";
 import PauProviderAlerts from "./PauProviderAlerts";
 import CrmHealthBanner from "./CrmHealthBanner";
 import SoundsControl from "./SoundsControl";
-import { useVista } from "./VistaContext";
+import { CRM_TOP_STATUS_ID, useVista } from "./VistaContext";
 
 export default function Bandeja() {
   const router = useRouter();
@@ -54,10 +55,11 @@ export default function Bandeja() {
     isChatQueue(urlQueue) ? urlQueue : "venta",
   );
   const queue = activeQueue(useInboxSummary(storeId).data, queueChoice);
+  // v19: «En vivo» va en la franja de arriba del CRM (junto a la vista), no en una fila propia.
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setStatusSlot(document.getElementById(CRM_TOP_STATUS_ID)), []);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex items-center justify-end gap-3">
+  const liveStatus = (
         <span
           role="status"
           className={cn(
@@ -73,7 +75,11 @@ export default function Bandeja() {
           />
           {live === "live" ? "En vivo" : "Reconectando…"}
         </span>
-      </div>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {statusSlot ? createPortal(liveStatus, statusSlot) : <div className="flex items-center justify-end gap-3">{liveStatus}</div>}
 
       {/* Pau cambió de proveedor de IA (o fallaron todos): aviso solo para el equipo. */}
       <PauProviderAlerts excludeConversationId={selectedId} limit={2} />
@@ -113,6 +119,8 @@ export default function Bandeja() {
           a todo el ancho, con tope de alto y scroll propio, para que el chat no quede angosto. */}
       <div
         className={cn(
+          // Con un chat abierto (laptop) la grilla toma el alto que queda: no se sale de la ventana.
+          selectedId ? "md:min-h-[420px]" : "md:min-h-[max(420px,calc(100dvh-1.5rem))]",
           "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
           focused
             ? "md:grid-cols-[300px_minmax(0,1fr)]"

@@ -8,7 +8,7 @@ import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { CrmPaywall, PauPaywall } from "@/components/ventas-chat/CrmPaywall";
 import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
 import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
-import { VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
+import { CRM_TOP_STATUS_ID, VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
 import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { CrmSideMenu } from "@/components/ventas-chat/CrmSideMenu";
 import { PAU_TAB_HREF, isCrmTabActive, visibleCrmTabs } from "./tabs";
@@ -69,6 +69,8 @@ function VentasChatShell({ children }: { children: ReactNode }) {
     return <CrmPaywall access={access.data} loading={access.isLoading} />;
   }
   const current = tabs.find((t) => isCrmTabActive(pathname, t.href));
+  // En la bandeja el alto es del chat: sin título grande ni subtítulo, también en vista completa (v19).
+  const compactTop = focused || onInbox;
   // CRM v19 (cap. 5): menú propio a la izquierda (212 px; en vista enfocada, íconos de 60 px).
   // Las pantallas siguen también en el menú lateral de Powip. Hasta 900 px manda el selector «Pantalla».
   const screenPicker = (
@@ -104,13 +106,17 @@ function VentasChatShell({ children }: { children: ReactNode }) {
       <div
         className={cn(
           "min-w-0 flex-1",
-          focused ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6",
+          compactTop ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6",
           onInbox && "flex min-h-0 flex-col overflow-y-auto",
         )}
       >
-        {focused ? (
-          // Vista enfocada: sin título ni subtítulo; selector (celular) y control en una sola franja.
+        {compactTop ? (
+          // Vista enfocada y bandeja: sin título ni subtítulo a la vista; selector (celular) y control
+          // en una sola franja. El título queda para lectores de pantalla.
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <h1 className="sr-only">Ventas por chat</h1>
+            {/* La Bandeja pone aquí «En vivo / Reconectando…». */}
+            <div id={CRM_TOP_STATUS_ID} className="flex items-center empty:hidden" />
             {screenPicker}
             <ViewModeControl />
           </div>
