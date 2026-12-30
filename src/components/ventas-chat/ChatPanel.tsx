@@ -467,12 +467,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const canCall = canTemplate && !!callPermission.data?.canCall;
 
   return (
-    // Celular: cabecera, contexto y caja de respuesta no caben con el hilo en 844 px; la columna
-    // crece y la página scrollea, con el hilo a media pantalla para que siempre se lean los mensajes.
-    <div className="flex h-full min-h-0 max-md:h-auto">
+    // Revisión 3: también en celular el chat ocupa el alto de la ventana y solo scrollea el hilo,
+    // así la caja de escribir se ve sin bajar la página (el hilo nunca baja de 10rem).
+    <div className="flex h-full min-h-0">
     <div
       className={cn(
-        "flex h-full min-h-0 min-w-0 flex-1 flex-col max-md:h-auto",
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col",
       )}
       data-testid="chat-column"
     >
@@ -529,7 +529,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsert={insertInMessage}
       />
 
-      <div className="relative flex min-h-0 flex-1 flex-col max-md:flex-none">
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={messagesRef}
         onScroll={(e) => {
@@ -538,7 +538,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           pinned.current = atEnd;
           if (atEnd) setNewBelow(false);
         }}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3 max-md:h-[50dvh] max-md:flex-none"
+        className="min-h-[10rem] flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3 md:min-h-0"
         data-testid="messages"
       >
         {msgsQuery.isLoading && (
@@ -742,7 +742,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed md:min-h-[56px]"
+            className="max-h-[240px] min-h-[56px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
             <ContentChatBar
