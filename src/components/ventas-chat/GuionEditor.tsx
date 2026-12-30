@@ -15,6 +15,8 @@ import {
   SCRIPT_NAME_MAX,
   SCRIPT_NOTE_MAX,
   SCRIPT_QUESTION_MAX,
+  SCRIPT_SELLER_NOTE_MAX,
+  GUION_HELP,
   emptyStep,
   moveItem,
 } from "./ContentLib";
@@ -43,7 +45,12 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
   const doSave = () => {
     setConfirm(false);
     save.mutate({
-      steps: steps.map((s) => ({ name: s.name.trim(), message: s.message.trim(), question: s.question.trim() })),
+      steps: steps.map((s) => ({
+        name: s.name.trim(),
+        message: s.message.trim(),
+        question: s.question.trim(),
+        ...(s.sellerNote?.trim() ? { sellerNote: s.sellerNote.trim() } : {}),
+      })),
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(storeId ? { storeId } : {}),
     });
@@ -51,6 +58,9 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
 
   return (
     <div className="space-y-3">
+      <p className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" data-testid="guion-help">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {GUION_HELP}
+      </p>
       <ol className="space-y-3">
         {steps.map((s, i) => (
           <li key={i} className="space-y-2 rounded-md border p-3" data-testid="guion-step">
@@ -74,7 +84,7 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor={`gs-msg-${i}`}>Mensaje</Label>
+                <Label htmlFor={`gs-msg-${i}`}>Qué dice la vendedora</Label>
                 <Button type="button" size="sm" variant="outline" onClick={() => insertName(i)} aria-label={`Insertar nombre en el paso ${i + 1}`}>
                   Insertar {"{nombre}"}
                 </Button>
@@ -96,6 +106,16 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
             <div className="space-y-1">
               <Label htmlFor={`gs-q-${i}`}>Pregunta (opcional)</Label>
               <Input id={`gs-q-${i}`} maxLength={SCRIPT_QUESTION_MAX} value={s.question} onChange={(e) => patch(i, { question: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`gs-note-${i}`}>Nota para la vendedora (no se envía al cliente)</Label>
+              <Input
+                id={`gs-note-${i}`}
+                maxLength={SCRIPT_SELLER_NOTE_MAX}
+                value={s.sellerNote ?? ""}
+                onChange={(e) => patch(i, { sellerNote: e.target.value })}
+                placeholder="Ej.: Valida lo que te contó con sus palabras y envía 1 foto real"
+              />
             </div>
           </li>
         ))}

@@ -214,6 +214,18 @@ describe("Chat · guion y respuestas", () => {
     expect(s.sendMessage).not.toHaveBeenCalled();
   });
 
+  it("la nota del paso se ve en gris y nunca entra en la caja (v19 cap. 40)", async () => {
+    c.getScript.mockResolvedValue({
+      ...SCRIPT,
+      steps: [{ ...SCRIPT.steps[0], sellerNote: "Valida lo que te contó y envía 1 foto real" }, SCRIPT.steps[1]],
+    });
+    setup();
+    expect(await screen.findByTestId("step-seller-note")).toHaveTextContent("Valida lo que te contó y envía 1 foto real");
+    const bar = within(await screen.findByRole("region", { name: "Venta en 1 minuto" }));
+    fireEvent.click(await bar.findByRole("button", { name: "Paso 1: Saludo" }));
+    expect(await box()).toHaveValue("Hola Ana, bienvenida\n¿Qué buscas?");
+  });
+
   it("el paso actual se ve resaltado", async () => {
     setup({ scriptStep: 1 });
     const bar = within(await screen.findByRole("region", { name: "Venta en 1 minuto" }));

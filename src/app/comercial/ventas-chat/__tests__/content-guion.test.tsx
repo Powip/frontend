@@ -135,11 +135,26 @@ describe("Guion por tienda, categoría y producto", () => {
     await waitFor(() => expect(c.getScript).toHaveBeenCalledWith("kunca"));
     fireEvent.change(await screen.findByLabelText("Tienda"), { target: { value: "livii" } });
     await waitFor(() => expect(c.getScript).toHaveBeenCalledWith("livii"));
-    await screen.findByLabelText("Mensaje", { selector: "#gs-msg-0" });
+    await screen.findByLabelText("Qué dice la vendedora", { selector: "#gs-msg-0" });
     fireEvent.click(screen.getByRole("button", { name: "Guardar y avisar a las vendedoras" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Guardar versión" }));
     await waitFor(() => expect(c.saveScript).toHaveBeenCalled());
     expect(c.saveScript.mock.calls[0][0]).toMatchObject({ storeId: "livii" });
+  });
+
+  it("nota para la vendedora por paso, aparte del mensaje (v19 cap. 40)", async () => {
+    setup();
+    expect(await screen.findByTestId("guion-help")).toHaveTextContent(
+      "Qué dice la vendedora es lo único que se pone en el mensaje. Las indicaciones para ella van en Nota para la vendedora.",
+    );
+    const note = await screen.findByLabelText("Nota para la vendedora (no se envía al cliente)", { selector: "#gs-note-0" });
+    fireEvent.change(note, { target: { value: "Valida lo que te contó y envía 1 foto real" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar y avisar a las vendedoras" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Guardar versión" }));
+    await waitFor(() => expect(c.saveScript).toHaveBeenCalled());
+    const sent = c.saveScript.mock.calls[0][0].steps[0];
+    expect(sent.sellerNote).toBe("Valida lo que te contó y envía 1 foto real");
+    expect(sent.message).not.toContain("foto real");
   });
 
   it("avisa cuando rige la metodología POWIP", async () => {
@@ -200,7 +215,7 @@ describe("Guion y material", () => {
 
   it("guardar pide confirmación y envía pasos y nota", async () => {
     setup();
-    await screen.findByLabelText("Mensaje", { selector: "#gs-msg-0" });
+    await screen.findByLabelText("Qué dice la vendedora", { selector: "#gs-msg-0" });
     fireEvent.change(screen.getByLabelText("¿Qué cambió? (opcional)"), { target: { value: "Se ajustó el saludo" } });
     fireEvent.change(document.getElementById("gs-name-0") as HTMLInputElement, { target: { value: "Bienvenida" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar y avisar a las vendedoras" }));

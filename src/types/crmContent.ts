@@ -5,6 +5,8 @@ export interface ScriptStep {
   /** Admite `{nombre}`: primer nombre del contacto. */
   message: string;
   question: string;
+  /** CRM v19 (cap. 40): indicación para la vendedora. Nunca va en el mensaje ni la envía Pau. */
+  sellerNote?: string;
 }
 
 export type TemperatureKey = "caliente" | "tibio" | "frio";

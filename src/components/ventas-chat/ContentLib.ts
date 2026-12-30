@@ -88,7 +88,14 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
-export const emptyStep = (): ScriptStep => ({ name: "", message: "", question: "" });
+export const emptyStep = (): ScriptStep => ({ name: "", message: "", question: "", sellerNote: "" });
+
+/** CRM v19 (cap. 40): tope de la «Nota para la vendedora» (igual que ms-crm). */
+export const SCRIPT_SELLER_NOTE_MAX = 300;
+
+/** Ayuda arriba de los pasos del guion general (cap. 40). */
+export const GUION_HELP =
+  "Qué dice la vendedora es lo único que se pone en el mensaje. Las indicaciones para ella van en Nota para la vendedora. Puedes usar {producto}, {precio}, {precio_regular} y {pack}.";
 
 export function isHttpUrl(v: string): boolean {
   try {
