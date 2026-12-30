@@ -27,11 +27,10 @@ export function modoDeRegla(quote: ShippingQuote | null): EnvioModo | null {
 }
 
 /** Por qué no se puede guardar todavía; null = está bien. */
-export function errorEnvio(input: { modo: EnvioModo | null; monto: number; enAgencia: boolean; aceptaCliente: boolean; courier: string | null }): string | null {
-  const { modo, monto, enAgencia, aceptaCliente, courier } = input;
+export function errorEnvio(input: { modo: EnvioModo | null; monto: number; aceptaCliente: boolean; courier: string | null }): string | null {
+  const { modo, monto, aceptaCliente, courier } = input;
   if (!modo) return "Elige quién paga el envío";
   if (modo === "cliente" && !aceptaCliente) return `${courier || "Este courier"} no acepta que el cliente pague el envío`;
   if (modo === "cobrar" && !(monto > 0)) return "Escribe cuánto cobras de envío";
-  if (modo === "cliente" && !enAgencia && !(monto > 0)) return "Escribe cuánto pagará el cliente por el envío";
   return null;
 }

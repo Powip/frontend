@@ -111,7 +111,14 @@ function lineas(er: EstadoResultados, rp: ResultadoConPublicidad): LineaResultad
   return [
     { clave: "venta", etiqueta: "Venta entregada", monto: er.ventaEntregada, signo: "+" },
     ...(er.envioCobrado !== undefined
-      ? [{ clave: "envio_cobrado", etiqueta: "Envío cobrado al cliente", monto: er.envioCobrado, signo: "+" as const }]
+      ? [
+          {
+            clave: "envio_cobrado",
+            etiqueta: "Envío cobrado al cliente",
+            monto: er.envioCobrado,
+            signo: "+" as const,
+          },
+        ]
       : []),
     {
       clave: "costo",
@@ -308,8 +315,8 @@ export function ResultadoSubtab() {
                     Vencido: {d.vencido === null ? "Sin dato" : formatSoles(d.vencido)}
                   </span>
                   <span className="block">
-                    Incluye retiro en tienda negocio y POS. Cobranza solo cuenta entregas con courier, por
-                    eso puede diferir.
+                    Incluye retiro en tienda negocio y POS. Cobranza solo cuenta entregas con
+                    courier, por eso puede diferir.
                   </span>
                 </>
               }
@@ -353,7 +360,7 @@ export function ResultadoSubtab() {
         <p className="rounded-xl border border-pc-border bg-pc-card px-3 py-2 text-xs text-pc-text-muted">
           {(() => {
             const d = state.data.actual.facturadoAlDinero;
-            const suma = d.pagado + d.porLiquidar + d.enCurso + d.perdido + d.reembolsado;
+            const suma = d.pagado + d.porLiquidar + d.enCurso;
             const cuadra = Math.abs(suma - d.facturado) < 1;
             return (
               <>
@@ -361,9 +368,9 @@ export function ResultadoSubtab() {
                   {cuadra ? "✓ Cuadra" : "✗ No cuadra"}
                 </b>
                 : Facturado {formatSoles(d.facturado)} = Pagado {formatSoles(d.pagado)} + Por
-                liquidar {formatSoles(d.porLiquidar)} + En curso {formatSoles(d.enCurso)} + Perdido{" "}
-                {formatSoles(d.perdido)} + Reembolsado {formatSoles(d.reembolsado)}. Todo por fecha
-                de ingreso del pedido.
+                liquidar {formatSoles(d.porLiquidar)} + En curso {formatSoles(d.enCurso)}. Perdido{" "}
+                {formatSoles(d.perdido)} y reembolsado {formatSoles(d.reembolsado)} van aparte. Todo
+                por fecha de ingreso del pedido.
               </>
             );
           })()}

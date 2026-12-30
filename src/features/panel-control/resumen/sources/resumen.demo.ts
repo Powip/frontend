@@ -39,7 +39,7 @@ function facturacionPorDia(
 ): Map<string, { facturacion: number; ventas: number; unidades: number }> {
   const porDia = new Map<string, { facturacion: number; ventas: number; unidades: number }>();
   for (const { pedido, estado } of items) {
-    if (!estado.venta) continue;
+    if (!estado.factura) continue;
     const actual = porDia.get(pedido.dia) ?? { facturacion: 0, ventas: 0, unidades: 0 };
     porDia.set(pedido.dia, {
       facturacion: actual.facturacion + pedido.neto,
@@ -173,7 +173,7 @@ function construirResumen(
   anteriorPorDia: Map<string, { facturacion: number; ventas: number }> | null,
   incluirHoy: boolean,
 ): ResumenPanel {
-  const ventas = items.filter(({ estado }) => estado.venta);
+  const ventas = items.filter(({ estado }) => estado.factura);
   const productos = mapaProductos(universo);
   const reparto = repartirPauta(universo, query, desde, hasta, items);
   const leads = items.filter(({ pedido }) => pedido.entrada === "lead");
@@ -185,7 +185,7 @@ function construirResumen(
     ({ estado }) => estado.operativo !== null && OPERATIVOS_EN_CURSO.includes(estado.operativo),
   );
   const entregados = ventas.filter(({ estado }) => estado.operativo === "entregado");
-  const rechazados = ventas.filter(({ estado }) => estado.operativo === "rechazado");
+  const rechazados = items.filter(({ estado }) => estado.operativo === "rechazado");
   const porLiquidar = ventas.filter(({ estado }) => estado.cobro === "por_liquidar");
   const vencidos = porLiquidar.filter(({ estado }) => estado.vencido);
   const cobrados = ventas.filter(({ estado }) => estado.cobro === "pagado");
@@ -327,7 +327,7 @@ function construirResumen(
       directasYPos: items.filter(({ pedido }) => pedido.entrada !== "lead").length,
       ventas: ventas.length,
       facturacion,
-      confirmados: confirmados.length,
+      confirmados: confirmados.filter(({ estado }) => estado.factura).length,
       confirmacion,
       enCurso: {
         pedidos: enCurso.length,

@@ -20,7 +20,7 @@ import type {
 const division = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
 function kpis(items: PedidoConEstado[]): ProductosKpis {
-  const ventas = items.filter(({ estado }) => estado.venta);
+  const ventas = items.filter(({ estado }) => estado.factura);
   const facturacion = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
   const unidades = ventas.reduce((total, { pedido }) => total + pedido.unidades, 0);
   const lineas = ventas.flatMap(({ pedido }) => pedido.items);
@@ -57,7 +57,7 @@ function construir(
 ): ProductosPanel {
   const catalogo = mapaProductos(universo);
   const canalNombre = new Map(universo.canales.map((canal) => [canal.id, canal.nombre]));
-  const ventas = items.filter(({ estado }) => estado.venta);
+  const ventas = items.filter(({ estado }) => estado.factura);
   const facturacion = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
 
   const porProducto = new Map<
@@ -74,7 +74,8 @@ function construir(
   const porCupon = new Map<string, PedidoConEstado[]>();
   const porCategoria = new Map<string, number>();
 
-  for (const item of ventas) {
+  // Los rechazados entran solo por su tasa: no suman unidades ni dinero.
+  for (const item of items.filter(({ estado }) => estado.venta)) {
     const { pedido, estado } = item;
     if (pedido.cupon) porCupon.set(pedido.cupon, [...(porCupon.get(pedido.cupon) ?? []), item]);
     const vistos = new Set<string>();
@@ -87,19 +88,22 @@ function construir(
         entregados: 0,
         rechazados: 0,
       };
-      actual.unidades += linea.cantidad;
-      actual.neto += linea.neto;
-      actual.descuento += linea.descuento;
-      actual.canales.set(
-        pedido.canalId,
-        (actual.canales.get(pedido.canalId) ?? 0) + linea.cantidad,
-      );
+      if (estado.factura) {
+        actual.unidades += linea.cantidad;
+        actual.neto += linea.neto;
+        actual.descuento += linea.descuento;
+        actual.canales.set(
+          pedido.canalId,
+          (actual.canales.get(pedido.canalId) ?? 0) + linea.cantidad,
+        );
+      }
       if (!vistos.has(linea.productoId)) {
         if (estado.operativo === "entregado") actual.entregados += 1;
         if (estado.operativo === "rechazado") actual.rechazados += 1;
         vistos.add(linea.productoId);
       }
       porProducto.set(linea.productoId, actual);
+      if (!estado.factura) continue;
       const categoria = catalogo.get(linea.productoId)?.categoria ?? "Sin categoría";
       porCategoria.set(categoria, (porCategoria.get(categoria) ?? 0) + linea.neto);
     }
@@ -142,15 +146,16 @@ function construir(
     .map(([cupon, grupo]) => {
       const entregados = grupo.filter(({ estado }) => estado.operativo === "entregado").length;
       const rechazados = grupo.filter(({ estado }) => estado.operativo === "rechazado").length;
+      const vendidos = grupo.filter(({ estado }) => estado.factura);
       return {
         cupon,
-        ventas: grupo.length,
-        descuento: grupo.reduce(
+        ventas: vendidos.length,
+        descuento: vendidos.reduce(
           (total, { pedido }) =>
             total + pedido.items.reduce((suma, linea) => suma + linea.descuento, 0),
           0,
         ),
-        facturacion: grupo.reduce((total, { pedido }) => total + pedido.neto, 0),
+        facturacion: vendidos.reduce((total, { pedido }) => total + pedido.neto, 0),
         efectividadEntrega: division(entregados, entregados + rechazados),
       };
     })

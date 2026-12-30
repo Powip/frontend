@@ -2458,12 +2458,12 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
   const CON_CLIENTE = { ...ORDER, totals: { ...ORDER.totals, fletePaga: 'cliente' } };
   const NEGOCIO = { id: 'order-abc', fletePaga: 'negocio', envioCobrado: 0, saldo: 90 };
 
-  it('un cambio pide el motivo y se guarda antes de registrar', async () => {
+  it('un cambio se guarda antes de registrar, con el motivo si se escribe', async () => {
     responder({ cambiados: [NEGOCIO], omitidos: [] });
     const { user } = await abrir(CON_CLIENTE);
     await user.click(elegir('Negocio'));
-    expect(enviar()).toBeDisabled();
-    await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
+    expect(enviar()).toBeEnabled();
+    await user.type(screen.getByLabelText('Motivo del cambio (opcional)'), 'Lo acordamos');
     await user.click(enviar());
     await waitFor(() => expect(registros()).toHaveLength(1));
     const [, body] = pagadorCalls()[0];
@@ -2477,7 +2477,6 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     responder({ cambiados: [], omitidos: [{ id: 'order-abc', motivo: 'El pedido está DESPACHADO.' }] });
     const { user } = await abrir(CON_CLIENTE);
     await user.click(elegir('Negocio'));
-    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
     await user.click(enviar());
     expect(await screen.findByText('ORD-001: El pedido está DESPACHADO.')).toBeInTheDocument();
     expect(registros()).toHaveLength(0);
@@ -2497,7 +2496,6 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     expect(enviar()).toBeDisabled();
     expect(screen.getByText(/ORD-001 llega con el flete a cargo del cliente/)).toBeInTheDocument();
     await user.click(elegir('Negocio'));
-    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
     expect(enviar()).toBeEnabled();
   });
 
@@ -2523,7 +2521,6 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     responder({ cambiados: [NEGOCIO], omitidos: [] });
     const { user } = await abrir(CON_CLIENTE, { guiasV23: { withGuide: 0, pending: 1, vencidos: new Set(['order-abc']) } });
     await user.click(elegir('Negocio'));
-    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
     await user.click(enviar());
     await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
     expect(pagadorCalls()[0][1]).toMatchObject({ guiaNueva: true });
