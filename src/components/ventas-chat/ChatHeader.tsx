@@ -173,12 +173,12 @@ function SellerSelect({ conversation }: { conversation: Conversation }) {
 }
 
 /** «Meta: ✓ Lead · Venta»: si el chat vino de un anuncio y si ya se informó una compra. */
-function AdOrigin({ conversationId }: { conversationId: string }) {
+function AdOrigin({ conversationId, className }: { conversationId: string; className?: string }) {
   const { data } = useConversationAdSignal(conversationId);
   if (!data?.fromAd) return null;
   const sold = data.purchases.some((p) => p.status === "sent");
   return (
-    <span className="inline-flex min-w-0 items-center gap-1" data-testid="chat-ad-origin">
+    <span className={cn("inline-flex min-w-0 items-center gap-1", className)} data-testid="chat-ad-origin">
       <Megaphone className="h-3 w-3 shrink-0" aria-hidden />
       <span className="truncate">{data.ad?.headline || data.ad?.sourceId || "Anuncio"}</span>
       <span className="shrink-0 text-teal-700 dark:text-teal-300">
@@ -303,49 +303,63 @@ export default function ChatHeader({
     </Button>
   );
 
+  // Canal y tienda: junto al nombre; en cabecera muy angosta (celular) bajan junto al teléfono.
+  const origin = (
+    <span
+      data-testid="header-origin"
+      className={cn("inline-flex shrink-0 items-center text-[11px] font-medium text-muted-foreground", tiny ? "gap-1" : "gap-1.5")}
+    >
+      <span className="inline-flex items-center gap-1" title={CHANNEL_LABEL[conversation.channel]} data-testid="header-channel">
+        <span className={cn("h-2 w-2 rounded-full", CHANNEL_DOT[conversation.channel].dot)} aria-hidden />
+        <span aria-hidden>{CHANNEL_DOT[conversation.channel].short}</span>
+        <span className="sr-only">{CHANNEL_LABEL[conversation.channel]}</span>
+      </span>
+      {storeName && (
+        <span className="inline-flex min-w-0 items-center gap-1" title={`Tienda ${storeName}`} data-testid="header-store">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />
+          <span className={cn("truncate uppercase", tiny ? "max-w-[4.5rem]" : "max-w-[7rem] tracking-wide")}>{storeName}</span>
+        </span>
+      )}
+    </span>
+  );
+
   return (
     <header ref={headerRef} className="border-b px-3 py-1.5" data-testid="chat-header">
       {/* Una fila. En celular Etapa y Vendedora bajan a una segunda fila (order-last). */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <div className={cn("flex flex-wrap items-center gap-y-1.5", tiny ? "gap-x-1.5" : "gap-x-2")}>
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Volver a la lista">
           <ArrowLeft />
         </Button>
         <ContactAvatar photoUrl={conversation.contactPhotoUrl} label={name} className="h-8 w-8 text-xs" />
         {/* Canal y tienda siempre a la vista (punto de color y nombre corto); el nombre se corta antes. */}
-        <div className="min-w-[7rem] flex-1">
+        {/* overflow-hidden: lo que no cabe se recorta, nunca queda debajo de los botones. */}
+        <div className="min-w-[7rem] flex-1 overflow-hidden">
           <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
             <span className="min-w-[4rem] truncate" title={name}>
               {name}
             </span>
-            <span
-              data-testid="header-origin"
-              className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground"
-            >
-              <span className="inline-flex items-center gap-1" title={CHANNEL_LABEL[conversation.channel]} data-testid="header-channel">
-                <span className={cn("h-2 w-2 rounded-full", CHANNEL_DOT[conversation.channel].dot)} aria-hidden />
-                <span aria-hidden>{CHANNEL_DOT[conversation.channel].short}</span>
-                <span className="sr-only">{CHANNEL_LABEL[conversation.channel]}</span>
-              </span>
-              {storeName && (
-                <span className="inline-flex min-w-0 items-center gap-1" title={`Tienda ${storeName}`} data-testid="header-store">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />
-                  <span className="max-w-[7rem] truncate uppercase tracking-wide">{storeName}</span>
-                </span>
-              )}
-            </span>
+            {!tiny && origin}
           </h2>
-          <p className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
+          <p
+            className={cn("flex min-w-0 items-center text-xs text-muted-foreground", tiny ? "flex-wrap gap-x-1" : "gap-x-1.5")}
+            data-testid="header-line2"
+          >
+            {tiny && origin}
             {/* El teléfono no se corta; lo demás sí. */}
             <span className="shrink-0 tabular-nums" data-testid="header-phone">
               {phone}
             </span>
-            <span className="truncate">
-              {isAdmin && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
-              {conversation.assignedUserName
-                ? ` · Asignada a ${personLabel(conversation.assignedUserId, conversation.assignedUserName)}`
-                : " · Sin asignar"}
+            {/* En celular asignación y anuncio van en su propia línea, recortados. */}
+            <span className={cn("flex min-w-0 flex-1 items-center overflow-hidden", tiny ? "basis-full" : "gap-x-1.5")}>
+              <span className="truncate">
+                {isAdmin && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
+                {conversation.assignedUserName
+                  ? ` · Asignada a ${personLabel(conversation.assignedUserId, conversation.assignedUserName)}`
+                  : " · Sin asignar"}
+              </span>
+              {/* En celular el anuncio («Meta: ✓ Lead») tiene prioridad sobre la asignación. */}
+              <AdOrigin conversationId={conversation.id} className={tiny ? "max-w-full shrink-0" : undefined} />
             </span>
-            <AdOrigin conversationId={conversation.id} />
           </p>
         </div>
         <div

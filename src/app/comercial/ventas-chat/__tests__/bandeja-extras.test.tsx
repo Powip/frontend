@@ -718,6 +718,35 @@ describe("cabecera del chat (CRM v19, mockup)", () => {
       expect(menu.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
     });
   });
+
+  describe("con la cabecera de celular (390 px)", () => {
+    const original = global.ResizeObserver;
+    beforeEach(() => {
+      global.ResizeObserver = class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe() {
+          this.cb([{ contentRect: { width: 320 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    });
+    afterEach(() => {
+      global.ResizeObserver = original;
+    });
+
+    it("el nombre queda solo en su línea; canal y tienda bajan junto al teléfono", async () => {
+      setup();
+      const header = within(await screen.findByTestId("chat-header"));
+      const line2 = await waitFor(() => {
+        const l = header.getByTestId("header-line2");
+        expect(within(l).getByTestId("header-origin")).toBeInTheDocument();
+        return l;
+      });
+      expect(header.getByRole("heading", { level: 2 })).not.toContainElement(header.getByTestId("header-origin"));
+      expect(within(line2).getByTestId("header-phone")).toBeInTheDocument();
+    });
+  });
 });
 
 describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
