@@ -34,6 +34,8 @@ export function ChatCallButtons({
         conversationId={conversation.id}
         contactName={conversation.contactName}
         available={conversation.channel === "whatsapp"}
+        // Cabecera compacta: en laptop solo el ícono (el texto queda en title y para lectores de pantalla).
+        labelClassName={compact ? "sr-only min-[1536px]:not-sr-only" : undefined}
       />
       {href ? (
         <Button asChild size={compact ? "icon-sm" : "sm"} variant="outline">

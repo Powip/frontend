@@ -44,9 +44,12 @@ export function useStoreName(storeId: string | null | undefined): string | null 
   return stores.find((s) => s.id === storeId)?.name ?? null;
 }
 
-/** Control de la cabecera con su etiqueta arriba (mockup v19: «Etapa · auto» y «Vendedora»). */
-const HEADER_CTL = "flex min-w-0 flex-col gap-0.5 max-sm:flex-1 sm:w-[9.5rem]";
-const HEADER_CTL_LABEL = "text-[10px] font-semibold uppercase tracking-wide text-muted-foreground";
+/**
+ * Control de la cabecera (mockup v19: «Etapa · auto» y «Vendedora»). La etiqueta queda para lectores
+ * de pantalla y en el title: así la cabecera entra en una fila y deja el alto a los mensajes.
+ */
+const HEADER_CTL = "flex min-w-0 max-sm:flex-1 sm:w-[6.5rem]";
+const HEADER_CTL_LABEL = "sr-only";
 
 /** Etapa en línea: al elegir «perdida» pide el motivo, como el botón «Perdido». */
 function StageSelect({ conversation }: { conversation: Conversation }) {
@@ -68,6 +71,7 @@ function StageSelect({ conversation }: { conversation: Conversation }) {
       <span className={HEADER_CTL_LABEL}>Etapa · auto</span>
       <select
         aria-label="Etapa del chat"
+        title="Etapa · auto"
         className={cn(NATIVE_SELECT_CLASS, "h-8 w-full text-xs")}
         value={current?.id ?? ""}
         disabled={update.isPending}
@@ -113,6 +117,7 @@ function SellerSelect({ conversation }: { conversation: Conversation }) {
       <span className={HEADER_CTL_LABEL}>Vendedora</span>
       <select
         aria-label="Vendedora del chat"
+        title="Vendedora"
         className={cn(NATIVE_SELECT_CLASS, "h-8 w-full text-xs")}
         value={current}
         disabled={reassign.isPending || update.isPending}
@@ -206,7 +211,7 @@ export default function ChatHeader({
       : showPhone(conversation.contactPhone, phoneMasked);
 
   return (
-    <header className="border-b px-3 py-2" data-testid="chat-header">
+    <header className="border-b px-3 py-1.5" data-testid="chat-header">
       {/* En celular las acciones bajan a su propia fila para que el nombre no se aplaste. */}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Volver a la lista">
@@ -214,13 +219,15 @@ export default function ChatHeader({
         </Button>
         <ContactAvatar photoUrl={conversation.contactPhotoUrl} label={name} className="h-8 w-8 text-xs" />
         {/* Ancho mínimo: si no cabe con Etapa y Vendedora, estas bajan de fila y el nombre no queda en «M…». */}
-        <div className="min-w-[11rem] flex-1">
+        {/* @container: si el bloque queda angosto, los distintivos se esconden antes que el nombre
+            (canal y tienda siguen en la fila de la bandeja). */}
+        <div className="@container min-w-[8rem] flex-1">
           <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-            <span className="min-w-0 truncate" title={name}>
+            <span className="min-w-[5rem] truncate" title={name}>
               {name}
             </span>
-            <ChannelBadge channel={conversation.channel} />
-            {storeName && <StoreBadge name={storeName} />}
+            <ChannelBadge channel={conversation.channel} className="@max-[12rem]:hidden" />
+            {storeName && <StoreBadge name={storeName} className="@max-[17rem]:hidden" />}
           </h2>
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
             <span className="truncate">
@@ -233,11 +240,11 @@ export default function ChatHeader({
             <AdOrigin conversationId={conversation.id} />
           </p>
         </div>
-        <div className="flex min-w-0 items-end gap-2 max-sm:w-full" data-testid="chat-header-controls">
+        <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full" data-testid="chat-header-controls">
           <StageSelect conversation={conversation} />
           {isSupervisor && <SellerSelect conversation={conversation} />}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:justify-end" data-testid="chat-header-actions">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end" data-testid="chat-header-actions">
           {!closed && (
             <Button size="sm" onClick={() => router.push(crearPedidoUrl(conversation))}>
               <Check /> Cerrar venta
