@@ -23,11 +23,18 @@ describe("quién paga el flete de un pedido", () => {
     expect(calcularPagador(base({ saldoCents: 300 }), { paga: "cliente", yaCobrado: "devolver" })).toMatchObject({ saldoCents: 0, porDevolverCents: 700 });
   });
 
-  it("a domicilio usa la tarifa si la venta no cobró, y no acepta S/ 0", () => {
+  it("a domicilio propone la tarifa si la venta no cobró, y el monto es opcional", () => {
     const casa = base({ envioCents: 0, saldoCents: 10000, enAgencia: false });
     expect(calcularPagador(casa, { paga: "cliente" })).toMatchObject({ envioCents: 800, saldoCents: 10800, cambia: true });
-    expect(calcularPagador(casa, { paga: "cliente", envio: "0" }).error).toBe("Si no le cobras, elige Negocio");
-    expect(calcularPagador({ ...casa, tarifaCents: null }, { paga: "cliente" }).error).toBe("Escribe cuánto le cobras");
+    for (const envio of ["0", ""])
+      expect(calcularPagador(casa, { paga: "cliente", envio })).toMatchObject({ envioCents: 0, saldoCents: 10000, error: null, cambia: true });
+    expect(calcularPagador({ ...casa, tarifaCents: null }, { paga: "cliente" })).toMatchObject({ envioCents: 0, error: null });
+    expect(calcularPagador(casa, { paga: "cliente", envio: "abc" }).error).toBe("Escribe un monto válido");
+  });
+
+  it("si ya se guardó «Cliente» sin monto, abrir la guía no le cobra la tarifa sin que nadie lo pida", () => {
+    const guardado = base({ fletePaga: "cliente", envioCents: 0, saldoCents: 10000, enAgencia: false });
+    expect(calcularPagador(guardado)).toMatchObject({ envioCents: 0, saldoCents: 10000, cambia: false, error: null });
   });
 
   it("editar el monto cambia el saldo; un monto mal escrito es un error y no cambia nada", () => {

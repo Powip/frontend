@@ -36,7 +36,7 @@ function construir(
   now: number,
 ): PublicidadPanel {
   const reparto = repartirPauta(universo, query, query.desde, query.hasta, items);
-  const ventas = items.filter(({ estado }) => estado.venta);
+  const ventas = items.filter(({ estado }) => estado.factura);
   const facturacionTotal = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
   const canalesConPauta = new Set(
     universo.canales
@@ -60,7 +60,9 @@ function construir(
       const propias = ventas.filter(({ pedido }) => pedido.canalId === canal.id);
       const facturacion = propias.reduce((total, { pedido }) => total + pedido.neto, 0);
       const comision = redondear(
-        propias.reduce((total, { pedido }) => total + comisionPedido(pedido), 0),
+        items
+          .filter(({ pedido, estado }) => estado.venta && pedido.canalId === canal.id)
+          .reduce((total, { pedido }) => total + comisionPedido(pedido), 0),
       );
       const fila: PublicidadCanalFila = {
         canalId: canal.id,

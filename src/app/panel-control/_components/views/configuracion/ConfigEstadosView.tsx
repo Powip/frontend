@@ -99,8 +99,7 @@ export function ConfigEstadosView() {
               </div>
               <p className="text-xs text-pc-text-muted">
                 Σ pedidos por estado = {formatNumber(total)} pedidos ingresados (cuadre 7). Es venta
-                desde Confirmado; Por confirmar y Anulado no suman a la facturación. Rechazado sí
-                fue venta.
+                desde Confirmado; Por confirmar, Anulado y Rechazado no suman a la facturación.
               </p>
             </div>
           );

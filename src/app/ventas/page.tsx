@@ -30,7 +30,6 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, useCall
 import {
   Plus,
   Pencil,
-  Trash2,
   ArrowRight,
   Printer,
   AlertTriangle,
@@ -946,20 +945,6 @@ function VentasContent() {
       next.add(id);
     }
     setSelectedIdsForActiveTab(next);
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!mutationSale(id)) return;
-    try {
-      await axiosAuth.delete(
-        `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${id}`,
-      );
-      toast.success("Venta eliminada");
-      refetchOrders();
-    } catch (error) {
-      console.error("Error eliminando venta", error);
-      toast.error("No se pudo eliminar la venta");
-    }
   };
 
   const handleCopySelected = async (salesList: Sale[]) => {
@@ -2122,13 +2107,6 @@ Estado: ${sale.status}
                         }
                       >
                         <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="destructive"
-                        onClick={() => handleDelete(sale.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </TableCell>

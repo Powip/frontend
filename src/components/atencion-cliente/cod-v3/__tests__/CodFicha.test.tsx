@@ -477,6 +477,12 @@ describe("quién paga el envío (FEAT-43)", () => {
     await user.tab();
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "negocio", envioCobrado: 12.5 }, CON_LIMITE));
   });
+  it("a domicilio, «Cliente paga» se guarda sin monto y el monto se puede escribir después", async () => {
+    mockGuiasV23 = true;
+    const { user } = montar(conEnvio({ metodo: "domicilio", fletePaga: null, llego: { paga: null, monto: 0 } }));
+    await user.click(await screen.findByRole("radio", { name: /Cliente paga al recibir/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "cliente", envioCobrado: 0 }, CON_LIMITE));
+  });
   it("si se cambió, pide avisar al cliente y permite volver a como llegó", async () => {
     mockGuiasV23 = true;
     const { user } = montar(conEnvio({ fletePaga: "cliente", llego: { paga: null, monto: 10 } }));

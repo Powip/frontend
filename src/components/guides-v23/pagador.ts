@@ -50,7 +50,8 @@ export function calcularPagador(base: PagadorBase, edicion: PagadorEdicion = {})
   const antes = base.fletePaga ?? "negocio";
   const paga = edicion.paga ?? antes;
   const pagaEnAgencia = paga === "cliente" && base.enAgencia;
-  const porDefecto = paga === "cliente" ? base.envioCents || base.tarifaCents || 0 : base.envioCents;
+  // La tarifa solo se propone al pasar a «Cliente»: si la venta ya se guardó así sin monto, no se cobra sola.
+  const porDefecto = paga === "cliente" && antes !== "cliente" ? base.envioCents || base.tarifaCents || 0 : base.envioCents;
   const envioTexto = edicion.envio ?? (porDefecto / 100).toFixed(2);
 
   let envioCents = porDefecto;
@@ -66,10 +67,9 @@ export function calcularPagador(base: PagadorBase, edicion: PagadorEdicion = {})
     }
   } else {
     const escrito = parseSoles(envioTexto);
-    if (escrito === "invalid" || escrito === null) error = "Escribe un monto válido";
-    else envioCents = Math.round(escrito * 100);
-    if (!error && paga === "cliente" && envioCents === 0)
-      error = edicion.envio === undefined ? "Escribe cuánto le cobras" : "Si no le cobras, elige Negocio";
+    // Con «Cliente» el monto es opcional: vacío = S/ 0.
+    if (escrito === "invalid" || (escrito === null && paga !== "cliente")) error = "Escribe un monto válido";
+    else envioCents = Math.round((escrito ?? 0) * 100);
     if (error) envioCents = base.envioCents;
   }
 

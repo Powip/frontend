@@ -19,12 +19,7 @@ export const COURIER_SIN_PLAZO = "Courier demo C";
 export type TurnoDemo = "express" | "general";
 
 export type EstadoOperativo =
-  | "pendiente"
-  | "preparado"
-  | "con_guia"
-  | "en_envio"
-  | "entregado"
-  | "rechazado";
+  "pendiente" | "preparado" | "con_guia" | "en_envio" | "entregado" | "rechazado";
 
 export type FamiliaDemo =
   | "Online COD"
@@ -147,7 +142,10 @@ export interface EstadoDemo {
   estado: EstadoPanel;
   operativo: EstadoOperativo | null;
   cobro: EstadoCobro;
+  /** Se confirmó y siguió su curso, aunque después la rechazaran. */
   venta: boolean;
+  /** Venta que suma a la facturación: todas menos las rechazadas. */
+  factura: boolean;
   leadAbierto: boolean;
   sinIntento: boolean;
   vencido: boolean;
@@ -920,6 +918,7 @@ export function estadoDemoEn(pedido: PedidoDemo, t: number): EstadoDemo {
     operativo: null,
     cobro: "no_aplica",
     venta: false,
+    factura: false,
     leadAbierto: false,
     sinIntento: false,
     vencido: false,
@@ -938,7 +937,14 @@ export function estadoDemoEn(pedido: PedidoDemo, t: number): EstadoDemo {
   }
 
   if (!pedido.usaCourier) {
-    return { ...base, estado: "PAGADO", operativo: "entregado", cobro: "pagado", venta: true };
+    return {
+      ...base,
+      estado: "PAGADO",
+      operativo: "entregado",
+      cobro: "pagado",
+      venta: true,
+      factura: true,
+    };
   }
 
   const { tPrep, tGuia, tDesp, tEnt, tCobro } = pedido;
@@ -984,6 +990,7 @@ export function estadoDemoEn(pedido: PedidoDemo, t: number): EstadoDemo {
     operativo,
     cobro,
     venta: true,
+    factura: operativo !== "rechazado",
     vencido,
     flete,
   };

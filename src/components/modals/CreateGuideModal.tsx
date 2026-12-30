@@ -303,7 +303,7 @@ export default function CreateGuideModal({
     v23 &&
     (filasPago.some(([, fila]) => fila.error !== null || (fila.yaCobrado && !fila.yaCobrado.elegido)) ||
       noAcepta ||
-      (conCambio.length > 0 && (!motivo.trim() || ventaSinDatos)));
+      (conCambio.length > 0 && ventaSinDatos));
   const editarPago = (id: string, cambio: PagadorEdicion) => {
     setErrorPagador([]);
     setEdiciones((prev) => ({ ...prev, [id]: { ...prev[id], ...cambio } }));
@@ -929,7 +929,9 @@ export default function CreateGuideModal({
                   ? `Los clientes pagan ${soles(totals.clienteCents)} a ${agenciaDe(guideCourierName, courierUsesAgency)} al recibir. No es costo tuyo ni se suma a la cobranza.`
                   : filasPago.some(([, fila]) => fila.pagaEnAgencia)
                     ? "El flete que paga el cliente en la agencia no es costo tuyo ni se suma a la cobranza."
-                    : "El negocio asume el flete de todos los pedidos."}
+                    : filasPago.some(([, fila]) => fila.paga === "cliente")
+                      ? "Hay pedidos en los que paga el cliente y todavía no se escribió el monto."
+                      : "El negocio asume el flete de todos los pedidos."}
               </p>
               {avisarFlete > 0 && (
                 <p>
@@ -974,12 +976,11 @@ export default function CreateGuideModal({
           )}
           {conCambio.length > 0 && (
             <div className="space-y-1">
-              <Label htmlFor="guide-motivo-envio">Motivo del cambio en el envío ({conCambio.length}) *</Label>
+              <Label htmlFor="guide-motivo-envio">Motivo del cambio en el envío ({conCambio.length}, opcional)</Label>
               <Input
                 id="guide-motivo-envio"
                 maxLength={255}
                 value={motivo}
-                aria-invalid={!motivo.trim()}
                 disabled={isLoading || guardandoPagador}
                 onChange={(e) => setMotivo(e.target.value)}
               />

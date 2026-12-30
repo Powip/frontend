@@ -68,7 +68,7 @@ it("sin tocar nada genera la guía sin escribir en la venta", async () => {
   expect(onConfirm.mock.calls[0][0][0].amountToCollect).toBe(220);
 });
 
-it("pasa todos a Cliente: pide qué hacer con lo cobrado y el motivo, saca el flete del costo y guarda antes de la guía", async () => {
+it("pasa todos a Cliente: pide qué hacer con lo cobrado (el motivo es opcional), saca el flete del costo y guarda antes de la guía", async () => {
   const onConfirm = await abrir();
   expect(total("Costo de envío estimado")).toHaveTextContent("S/ 16.00");
   fireEvent.click(screen.getByRole("button", { name: "Cliente (2)" }));
@@ -80,8 +80,8 @@ it("pasa todos a Cliente: pide qué hacer con lo cobrado y el motivo, saca el fl
 
   fireEvent.click(screen.getByRole("button", { name: "Restar del saldo" }));
   expect(screen.getByText("ORD-1: de S/ 110.00 a S/ 100.00.")).toBeInTheDocument();
-  expect(generar).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Motivo del cambio en el envío (2) *"), { target: { value: "Lo pidió" } });
+  expect(generar).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Motivo del cambio en el envío (2, opcional)"), { target: { value: "Lo pidió" } });
   expect(generar).toBeEnabled();
 
   post.mockResolvedValue({ data: { cambiados: [

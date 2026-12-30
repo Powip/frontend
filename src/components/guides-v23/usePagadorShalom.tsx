@@ -66,7 +66,7 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
   /** Para registrar por la API; el registro a mano sí acepta «Cliente». */
   const bloqueado = (ids: string[]) =>
     conCliente(ids).length > 0 ||
-    ids.some((id) => !listoPara(filas.get(id))) || (ids.some((id) => filas.get(id)?.cambia) && !motivo.trim());
+    ids.some((id) => !listoPara(filas.get(id)));
 
   /** Guarda solo lo que cambió. false = algo no se pudo cambiar y no hay que registrar en Shalom. */
   const guardar = async (ids: string[], motivoPorDefecto = ""): Promise<boolean> => {
@@ -202,13 +202,12 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
               </AvisoGuia>
             )}
             <label className="block text-xs font-medium">
-              Motivo del cambio
+              Motivo del cambio (opcional)
               <Input
                 className="mt-1 h-9 bg-background text-sm"
                 maxLength={200}
                 value={motivo}
                 disabled={disabled}
-                aria-invalid={!motivo.trim()}
                 placeholder="Ej.: lo acordamos con el cliente"
                 onChange={(e) => setMotivo(e.target.value)}
               />
