@@ -127,6 +127,17 @@ describe("Ajustes · bloque E (J3–J8, J10)", () => {
     );
   });
 
+  it("U.6: interruptor «Sumar al reparto a cada Asesora nueva» se guarda solo si cambia", async () => {
+    wrap(<AssignCard settings={settings()} />);
+    const sw = screen.getByRole("switch", { name: "Sumar al reparto a cada Asesora nueva" });
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    fireEvent.click(save("assign"));
+    await waitFor(() =>
+      expect(team.updateCrmSettings).toHaveBeenCalledWith(expect.objectContaining({ autoEnrollSellers: true })),
+    );
+  });
+
   it("J4: máximo 2 personas en contra entrega", async () => {
     wrap(<CodCard settings={settings()} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "COD: Ana" }));

@@ -229,6 +229,7 @@ type AssignDraft = {
   stickySeller: boolean;
   showPresence: boolean;
   sellersSeeCompanyNumber: boolean;
+  autoEnrollSellers: boolean;
 };
 
 /** Mockup 152 › Cómo se reparten los chats. */
@@ -248,6 +249,7 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
     stickySeller: s.stickySeller ?? true,
     showPresence: s.showPresence ?? true,
     sellersSeeCompanyNumber: s.sellersSeeCompanyNumber ?? true,
+    autoEnrollSellers: s.autoEnrollSellers ?? false,
   };
   const { draft, setDraft, dirty } = useDraft(server);
   const selected = new Set(draft.assignUsers.map((u) => u.userId));
@@ -271,6 +273,7 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
     if (draft.sellersSeeCompanyNumber !== server.sellersSeeCompanyNumber) {
       input.sellersSeeCompanyNumber = draft.sellersSeeCompanyNumber;
     }
+    if (draft.autoEnrollSellers !== server.autoEnrollSellers) input.autoEnrollSellers = draft.autoEnrollSellers;
     m.mutate(input as Parameters<typeof m.mutate>[0]);
   };
   return (
@@ -330,6 +333,19 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
         </fieldset>
       )}
       <div className="space-y-2 border-t pt-3">
+        <label className="flex items-start justify-between gap-3 text-sm">
+          <span>
+            Sumar al reparto a cada Asesora nueva
+            <span className="block text-xs text-muted-foreground">
+              Entra sola la primera vez que abre el CRM, con todas las tiendas. Si la quitas de la lista, no vuelve a entrar.
+            </span>
+          </span>
+          <Switch
+            aria-label="Sumar al reparto a cada Asesora nueva"
+            checked={draft.autoEnrollSellers}
+            onCheckedChange={(v) => setDraft((c) => ({ ...c, autoEnrollSellers: v }))}
+          />
+        </label>
         <label className="flex items-start justify-between gap-3 text-sm">
           <span>
             Mantener al cliente con su vendedora
