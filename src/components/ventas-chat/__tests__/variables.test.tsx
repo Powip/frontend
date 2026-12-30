@@ -3,6 +3,7 @@ import {
   DEFAULT_PAYMENT_METHODS_TEXT,
   HAND_PRICE_WARNING,
   chatPrice,
+  objectionsForProduct,
   VARIABLES_HELP,
   fillVariables,
   hasHandPrice,
@@ -63,5 +64,17 @@ describe("CRM v19 cap. 33.4: precio de {precio}", () => {
     expect(chatPrice({ pauta: 89, promo: 99 })).toBe(89);
     expect(chatPrice({ tienda: 159 })).toBe(159);
     expect(chatPrice({})).toBeNull();
+  });
+});
+
+describe("CRM v19 U.9: objeciones por producto en el chat", () => {
+  it("primero las del producto, después las generales; nunca las de otro producto", () => {
+    const list = [
+      { name: "Envío", productId: null },
+      { name: "Contiene", productId: "ACL" },
+      { name: "Talla", productId: "POLO" },
+    ];
+    expect(objectionsForProduct(list, "acl").map((o) => o.name)).toEqual(["Contiene", "Envío"]);
+    expect(objectionsForProduct(list, null).map((o) => o.name)).toEqual(["Envío"]);
   });
 });

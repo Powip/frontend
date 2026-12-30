@@ -26,6 +26,7 @@ jest.mock("@/services/crmContentService", () => ({
   createObjection: jest.fn(),
   updateObjection: jest.fn(),
   deleteObjection: jest.fn(),
+  listSheets: jest.fn(),
 }));
 const c = content as jest.Mocked<typeof content>;
 
@@ -67,6 +68,7 @@ beforeEach(() => {
   c.createObjection.mockResolvedValue(obj({ id: "o9" }));
   c.updateObjection.mockResolvedValue(obj());
   c.deleteObjection.mockResolvedValue();
+  c.listSheets.mockResolvedValue([]);
 });
 
 describe("Objeciones · porcentajes", () => {
@@ -125,6 +127,37 @@ describe("Objeciones · pantalla", () => {
     fireEvent.change(screen.getByLabelText("Respuesta"), { target: { value: "Podemos separarlo" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar objeción" }));
     await waitFor(() => expect(c.createObjection).toHaveBeenCalledWith({ name: "No tengo plata", response: "Podemos separarlo" }));
+  });
+
+  it("CRM v19 U.9: Nueva objeción con Producto y Tema; la tabla dice de qué producto es y filtra", async () => {
+    c.listSheets.mockResolvedValue([
+      { id: "s1", name: "Crema ACLARI", coreProductId: "P-ACL", active: true } as never,
+      { id: "s2", name: "Crema ACLARI copia", coreProductId: "p-acl", active: true } as never,
+      { id: "s3", name: "Sin producto", coreProductId: null, active: true } as never,
+    ]);
+    c.listObjections.mockResolvedValue([
+      obj({ id: "o1", name: "¿Qué contiene?", productId: "P-ACL", topic: "ingredientes" }),
+      obj({ id: "o2", name: "Datos de envío", position: 1 }),
+    ]);
+    setup();
+    const rows = await screen.findAllByTestId("objection-product");
+    await waitFor(() => expect(rows[0]).toHaveTextContent("De Crema ACLARI · Ingredientes"));
+    expect(rows[1]).toHaveTextContent("General de la tienda");
+    fireEvent.change(screen.getByTestId("ob-product-filter"), { target: { value: "general" } });
+    expect(screen.getAllByTestId("objection-row")).toHaveLength(1);
+    expect(screen.getByTestId("objection-row")).toHaveTextContent("Datos de envío");
+
+    fireEvent.click(screen.getByRole("button", { name: /Nueva objeción/ }));
+    const product = await screen.findByLabelText("Producto", { selector: "select#ob-product" });
+    expect(within(product).getAllByRole("option").map((o) => o.textContent)).toEqual(["General de la tienda", "Crema ACLARI"]);
+    fireEvent.change(screen.getByLabelText("Objeción"), { target: { value: "Zona que va a mejorar" } });
+    fireEvent.change(screen.getByLabelText("Respuesta"), { target: { value: "Manchas y ojeras" } });
+    fireEvent.change(product, { target: { value: "P-ACL" } });
+    fireEvent.change(screen.getByLabelText("Tema"), { target: { value: "uso" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar objeción" }));
+    await waitFor(() =>
+      expect(c.createObjection).toHaveBeenCalledWith({ name: "Zona que va a mejorar", response: "Manchas y ojeras", productId: "P-ACL", topic: "uso" }),
+    );
   });
 
   it("edita, activa/desactiva y reordena", async () => {

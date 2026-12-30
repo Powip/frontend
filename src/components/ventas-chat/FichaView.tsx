@@ -257,7 +257,7 @@ export default function FichaView() {
         )}
       </section>
 
-      <FichaObjections />
+      <FichaObjections productId={selected?.coreProductId ?? null} productName={selected?.name} />
 
       {general.data && general.data.length > 0 && (
         <section aria-labelledby="ficha-negocio" className="space-y-2 rounded-md border bg-card p-4">

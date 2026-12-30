@@ -98,6 +98,37 @@ export const GUION_HELP =
   "Qué dice la vendedora es lo único que se pone en el mensaje. Las indicaciones para ella van en Nota para la vendedora. Puedes usar {producto}, {precio}, {precio_regular} y {pack}.";
 
 /** CRM v19 (cap. 37): ayuda visible en Objeciones, Manual, Guion y Respuestas. */
+/** CRM v19 (U.9): objeción sin producto. */
+export const OBJECTION_GENERAL_LABEL = "General de la tienda";
+
+/** CRM v19 (cap. 38/39): carpetas del panel de respuestas (Tema de la objeción). */
+export const OBJECTION_TOPICS: Record<string, string> = {
+  uso: "Uso del producto",
+  beneficios: "Beneficios y resultados",
+  precio: "Precio y promociones",
+  tallas: "Tallas y medidas",
+  envio_pago: "Envío y pago",
+  ingredientes: "Ingredientes",
+};
+
+const sameId = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * CRM v19 (U.9): en el chat salen primero las objeciones del producto de la conversación y
+ * después las generales; las de otros productos no salen.
+ */
+export function objectionsForProduct<T extends { productId?: string | null }>(list: T[], productId?: string | null): T[] {
+  const own = productId ? list.filter((o) => sameId(o.productId, productId)) : [];
+  return [...own, ...list.filter((o) => !o.productId)];
+}
+
+/** Productos para elegir en «Nueva objeción»: las fichas enlazadas a un producto de Powip, sin repetir. */
+export function objectionProductOptions(sheets: { coreProductId?: string | null; name: string }[]): { id: string; name: string }[] {
+  const seen = new Map<string, { id: string; name: string }>();
+  for (const s of sheets) if (s.coreProductId && !seen.has(s.coreProductId.toLowerCase())) seen.set(s.coreProductId.toLowerCase(), { id: s.coreProductId, name: s.name });
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
 export const VARIABLES_HELP =
   "Escribe {precio}, {precio_regular}, {pack} o {producto} en vez del número: se llenan solos.";
 

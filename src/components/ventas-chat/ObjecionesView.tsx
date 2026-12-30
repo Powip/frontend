@@ -18,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import VariablesHint from "./VariablesHint";
 import { useCrmMe } from "@/hooks/useCrmMe";
-import { useObjectionActions, useObjectionStats, useObjections } from "@/hooks/useCrmContent";
+import { useObjectionActions, useObjectionStats, useObjections, useSheets } from "@/hooks/useCrmContent";
 import { useObjectionBlockDActions, useObjectionStatsD } from "@/hooks/useCrmBlockD";
 import { cn } from "@/lib/utils";
 import type { Objection, ObjectionStat } from "@/types/crmContent";
@@ -30,7 +30,10 @@ import ContentAdminGate from "./ContentAdminGate";
 import ObjectionTester from "./ObjectionTester";
 import {
   MIN_CONVERSATIONS_FOR_RATE,
+  OBJECTION_GENERAL_LABEL,
   OBJECTION_NAME_MAX,
+  OBJECTION_TOPICS,
+  objectionProductOptions,
   OBJECTION_RESPONSE_MAX,
   formatRate,
   wonRate,
@@ -52,13 +55,20 @@ function topUser(s: AnyStat | undefined): string {
 interface FormProps {
   objection: Objection | null;
   busy: boolean;
-  onSave: (v: { name: string; response: string }) => void;
+  /** CRM v19 (U.9): productos para elegir (fichas enlazadas a Powip). */
+  products?: { id: string; name: string }[];
+  /** Producto y tema van solo si cambiaron (vacío = «General de la tienda» / sin tema). */
+  onSave: (v: { name: string; response: string; productId?: string; topic?: string }) => void;
   onClose: () => void;
 }
 
-function ObjectionForm({ objection, busy, onSave, onClose }: FormProps) {
+function ObjectionForm({ objection, busy, products = [], onSave, onClose }: FormProps) {
   const [name, setName] = useState(objection?.name ?? "");
   const [response, setResponse] = useState(objection?.response ?? "");
+  const [productId, setProductId] = useState(objection?.productId ?? "");
+  const [topic, setTopic] = useState(objection?.topic ?? "");
+  // Un producto guardado que ya no tiene ficha se sigue mostrando para no perderlo.
+  const options = productId && !products.some((p) => p.id === productId) ? [...products, { id: productId, name: "Producto sin ficha" }] : products;
   const valid = name.trim() && response.trim();
   return (
     <form
@@ -66,7 +76,12 @@ function ObjectionForm({ objection, busy, onSave, onClose }: FormProps) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!valid || busy) return;
-        onSave({ name: name.trim(), response: response.trim() });
+        onSave({
+          name: name.trim(),
+          response: response.trim(),
+          ...(productId !== (objection?.productId ?? "") ? { productId } : {}),
+          ...(topic !== (objection?.topic ?? "") ? { topic } : {}),
+        });
       }}
     >
       <DialogHeader>
@@ -79,6 +94,31 @@ function ObjectionForm({ objection, busy, onSave, onClose }: FormProps) {
         <Label htmlFor="ob-name">Objeción</Label>
         <Input id="ob-name" maxLength={OBJECTION_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej.: Está caro" />
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="ob-product">Producto</Label>
+          <select id="ob-product" className={cn(NATIVE_SELECT_CLASS, "w-full")} value={productId} onChange={(e) => setProductId(e.target.value)}>
+            <option value="">{OBJECTION_GENERAL_LABEL}</option>
+            {options.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="ob-topic">Tema</Label>
+          <select id="ob-topic" className={cn(NATIVE_SELECT_CLASS, "w-full")} value={topic} onChange={(e) => setTopic(e.target.value)}>
+            <option value="">Sin tema</option>
+            {Object.entries(OBJECTION_TOPICS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">En el chat salen primero las del producto de la conversación y después las generales.</p>
       <div className="space-y-1">
         <Label htmlFor="ob-response">Respuesta</Label>
         <Textarea id="ob-response" rows={5} maxLength={OBJECTION_RESPONSE_MAX} value={response} onChange={(e) => setResponse(e.target.value)} />
@@ -103,6 +143,11 @@ function ObjecionesBody() {
   const { isAdmin, stores } = useCrmMe();
   const [storeId, setStoreId] = useState("");
   const [familyFilter, setFamilyFilter] = useState<ObjectionFamily | "">("");
+  /** CRM v19 (cap. 39): «Todos los productos», «General de la tienda» o un producto. */
+  const [productFilter, setProductFilter] = useState("");
+  const sheetsQ = useSheets("", isAdmin);
+  const products = useMemo(() => objectionProductOptions(sheetsQ.data ?? []), [sheetsQ.data]);
+  const productName = (id?: string | null) => (id ? (products.find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? "Producto sin ficha") : null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const list = useObjections(isAdmin);
   // Estadísticas del bloque D (tendencia, frases y filtro por tienda). Si el
@@ -127,8 +172,13 @@ function ObjecionesBody() {
     [stats.data],
   );
   const visibleRows = useMemo(
-    () => (familyFilter ? rows.filter((o) => (o as ObjectionWithExtra).family === familyFilter) : rows),
-    [rows, familyFilter],
+    () =>
+      rows
+        .filter((o) => !familyFilter || (o as ObjectionWithExtra).family === familyFilter)
+        .filter((o) =>
+          !productFilter ? true : productFilter === "general" ? !o.productId : (o.productId ?? "").toLowerCase() === productFilter.toLowerCase(),
+        ),
+    [rows, familyFilter, productFilter],
   );
   const selected = rows.find((o) => o.id === selectedId) as ObjectionWithExtra | undefined;
   const wonAll = (stats.data?.items ?? []).reduce((n, s) => n + s.won, 0);
@@ -183,6 +233,21 @@ function ObjecionesBody() {
             ))}
           </select>
         )}
+        <select
+          aria-label="Producto"
+          data-testid="ob-product-filter"
+          className={cn(NATIVE_SELECT_CLASS, "w-48")}
+          value={productFilter}
+          onChange={(e) => setProductFilter(e.target.value)}
+        >
+          <option value="">Todos los productos</option>
+          <option value="general">{OBJECTION_GENERAL_LABEL}</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
         <select
           aria-label="Familia"
           className={cn(NATIVE_SELECT_CLASS, "w-44")}
@@ -332,6 +397,10 @@ function ObjecionesBody() {
                       <p className="font-medium">
                         {o.name} {!o.active && <Badge variant="outline">Inactiva</Badge>} <FamilyBadge family={x.family} />
                       </p>
+                      <p className="text-[11px] text-muted-foreground" data-testid="objection-product">
+                        {productName(o.productId) ? `De ${productName(o.productId)}` : OBJECTION_GENERAL_LABEL}
+                        {o.topic && OBJECTION_TOPICS[o.topic] ? ` · ${OBJECTION_TOPICS[o.topic]}` : ""}
+                      </p>
                       <p className="break-words sm:truncate text-xs text-muted-foreground">{o.response}</p>
                     </TableCell>
                     <TableCell>{s?.uses ?? 0}</TableCell>
@@ -411,6 +480,7 @@ function ObjecionesBody() {
               key={editing === "new" ? "new" : editing.id}
               objection={editing === "new" ? null : editing}
               busy={busy}
+              products={products}
               onClose={() => setEditing(null)}
               onSave={(v) => {
                 if (editing === "new") actions.create.mutate(v, { onSuccess: () => setEditing(null) });

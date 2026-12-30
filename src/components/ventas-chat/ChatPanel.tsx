@@ -656,7 +656,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
           <div className="ml-auto flex shrink-0 items-end gap-2">
-            <ContentChatBar conversation={conversation} text={text} onFill={setContentText} windowOpen={canType} compact />
+            <ContentChatBar conversation={conversation} productId={ctxQuery.data?.adProduct?.productId ?? null} text={text} onFill={setContentText} windowOpen={canType} compact />
             {IMAGE_CHANNELS.includes(conversation.channel) && (
               <>
                 <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
