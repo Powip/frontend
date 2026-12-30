@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useSaleAccess } from "./salePermissions";
 import { useScript, useSheets } from "@/hooks/useCrmContent";
 import type { Sheet } from "@/types/crmContent";
 import {
@@ -262,6 +263,8 @@ function ProductRow({
 /** «Productos en venta» (v16, capítulo 15): qué productos ofrecen la vendedora y Pau en cada tienda. */
 export default function ProductosVentaView() {
   const { stores, isSupervisor, isAdmin } = useCrmMe();
+  // Revisión F4: «Armar packs» de Permisos de venta por rol (la supervisora lo tiene por defecto, como hoy).
+  const packAccess = useSaleAccess(isSupervisor);
   const [storeId, setStoreId] = useState<string | null>(null);
   useEffect(() => {
     if (storeId || !stores.length) return;
@@ -415,7 +418,7 @@ export default function ProductosVentaView() {
         <PacksTab
           storeId={storeId}
           storeName={store?.name ?? ""}
-          canEdit={isSupervisor}
+          canEdit={isSupervisor && packAccess.can("crm.pack.edit") !== false}
           sheets={sheets}
           onMaterial={(pack, sheet) => setMaterial({ name: pack.name, sheet })}
         />

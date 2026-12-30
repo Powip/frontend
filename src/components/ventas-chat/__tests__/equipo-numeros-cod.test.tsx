@@ -26,12 +26,14 @@ describe("Equipo y colas: tarjetas del mockup v19", () => {
     fireEvent.change(screen.getByLabelText("Los chats que llegan al número de una vendedora"), { target: { value: "reparto" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     expect(mutate).toHaveBeenCalledWith({ contextRules: { numeros: { propio: "reparto", min: 2 } } });
+    expect(screen.getByTestId("numeros-note")).toHaveTextContent("pasa a la siguiente vendedora del reparto");
   });
 
   it("Confirmación COD muestra el aviso honesto y guarda horas", () => {
     render(<CodCard settings={settings} />);
     expect(screen.getByRole("switch", { name: /Pau pide el adelanto/ })).not.toBeChecked();
-    expect(screen.getByTestId("cod-note")).toHaveTextContent("no manda mensajes a clientes");
+    expect(screen.getByTestId("cod-note")).toHaveTextContent("Apagado por defecto");
+    expect(screen.getByTestId("cod-note")).toHaveTextContent("mensajes reales al cliente");
     const h = screen.getByLabelText("Si no paga en");
     fireEvent.change(h, { target: { value: "5" } });
     fireEvent.blur(h);

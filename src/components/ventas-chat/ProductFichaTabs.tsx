@@ -72,18 +72,19 @@ export const MISSING_TAB: Record<string, FichaTab> = {
 
 export function FichaTabBar({ tab, onTab }: { tab: FichaTab; onTab: (t: FichaTab) => void }) {
   return (
-    <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Pestañas del producto" data-testid="ficha-tabs">
+    // Revisión F5: las pestañas bajan de línea (antes se cortaban 7 de 13 sin pista de que había más).
+    <div className="flex flex-wrap gap-x-3 gap-y-2 pb-1" role="tablist" aria-label="Pestañas del producto" data-testid="ficha-tabs">
       {FICHA_GROUPS.map(([group, tabs]) => (
-        <div key={group} className="shrink-0">
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group}</p>
-          <div className="flex gap-1">
+        <div key={group} className="min-w-0 max-w-full">
+          <p className="mb-1 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group}</p>
+          <div className="flex flex-wrap gap-1">
             {tabs.map(([k, label]) => (
               <TabButton key={k} on={tab === k} onClick={() => onTab(k)} label={label} />
             ))}
           </div>
         </div>
       ))}
-      <div className="shrink-0 self-end">
+      <div className="self-end">
         <TabButton on={tab === "disp"} onClick={() => onTab("disp")} label="Cómo se reconoce" />
       </div>
     </div>
@@ -570,6 +571,7 @@ export function SeguimientoTab({ product, storeId, onOpenRompeVisto }: { product
           </Badge>
         )}
       </label>
+      <Hint>Apagado por defecto. Prendido, al pasar el pedido a Entregado se envía al cliente el «Modo de uso» del Manual (un mensaje real, una sola vez por pedido).</Hint>
       <div className="flex justify-end">
         <Button type="button" onClick={submit} disabled={save.isPending || q.isLoading}>
           {save.isPending && <Loader2 className="animate-spin" />}

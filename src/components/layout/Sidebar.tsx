@@ -76,6 +76,7 @@ import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
+import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
 import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
 import { CrmNavCount } from "@/components/ventas-chat/CrmNavCounts";
@@ -231,10 +232,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
   const crmMe = useCrmMe(canAccessCrm);
   const crmPauPaid = crmAccess.data?.pau === true;
+  const crmExport = useSaleAccess(canAccessCrm && !crmMe.isAdmin).can("crm.data.export") === true;
   const crmChildren = useMemo(
     () =>
       canAccessCrm
-        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid }).map((t) => ({
+        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid, canExport: crmExport }).map((t) => ({
             name: t.label,
             href: t.href,
             icon: t.icon,
@@ -243,7 +245,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             badgeUntil: t.badgeUntil,
           }))
         : [],
-    [canAccessCrm, crmMe.isAdmin, crmPauPaid],
+    [canAccessCrm, crmMe.isAdmin, crmPauPaid, crmExport],
   );
   const commercialAccess = useQuery({
     queryKey: ["commercial-leads-capabilities", auth?.user.id, auth?.company?.id, auth?.user.role, auth?.user.permissions],

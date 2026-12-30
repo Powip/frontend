@@ -33,6 +33,7 @@ jest.mock("@/hooks/useCrmStoreProducts", () => ({
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { user: { id: "u1" } } }) }));
 // CRM v19: hooks de la ficha (anuncios, completitud, objeciones…) sin red en estas pruebas.
+const mockSalePerms: { data?: unknown } = {};
 const mockHook = () => ({ data: undefined, isLoading: false, isError: false, mutate: jest.fn(), isPending: false });
 jest.mock("@/hooks/useCrmSaleProduct", () => ({
   useAdsByProduct: () => mockHook(),
@@ -46,6 +47,7 @@ jest.mock("@/hooks/useCrmSaleProduct", () => ({
   useSaveProductObjections: () => mockHook(),
   useSaveProductSequence: () => mockHook(),
   useSaveProductTriggers: () => mockHook(),
+  useSalePermissions: () => ({ ...mockHook(), data: mockSalePerms.data }),
 }));
 jest.mock("@/hooks/useCrmEngagement", () => ({
   useBroadcasts: () => mockHook(),
@@ -234,6 +236,21 @@ describe("ProductosVentaView", () => {
       { id: "r1", patch: { pautaPrice: 55, upsells: [{ productId: "p2", price: 25 }], fallbackProductId: null } },
       expect.any(Object),
     );
+  });
+
+  it("Revisión F4: sin «Editar productos en venta» Objeciones se ve pero no deja llenar; Venta sigue igual", () => {
+    mockSalePerms.data = { role: "supervisor", permissions: [], matrix: { supervisor: { "crm.product.edit": false }, agent: {} } };
+    try {
+      render(<ProductosVentaView />);
+      fireEvent.click(within(screen.getAllByTestId("store-product-row")[0]).getByRole("button", { name: /Editar/ }));
+      expect(screen.queryByTestId("ficha-readonly")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Precio de pauta (S/)")).not.toBeDisabled();
+      fireEvent.click(screen.getByRole("tab", { name: "Objeciones" }));
+      expect(screen.getByTestId("ficha-readonly")).toHaveTextContent("pídeselo a la administradora");
+      expect(screen.getByTestId("ficha-fieldset")).toBeDisabled();
+    } finally {
+      mockSalePerms.data = undefined;
+    }
   });
 
   it("Ofrece además: agrega varios con su precio llevándolo junto y quita", () => {

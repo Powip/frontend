@@ -509,8 +509,9 @@ export function NumerosCard({ settings }: { settings: CrmSettings }) {
         </Row>
       </div>
       <p className={`mt-2 ${PENDING_NOTE}`} data-testid="numeros-note">
-        Hoy los chats del número de una vendedora los ve solo ella y el administrador. Esta preferencia se guarda; el paso
-        al reparto cuando no responde se activa en una próxima entrega.
+        Con «Solo ella», los chats de su número los ve solo ella y el administrador. Con «Si no responde → reparto», si
+        no contesta en esos minutos el chat pasa a la siguiente vendedora del reparto (no se envía nada al cliente) y
+        ella lo sigue viendo.
       </p>
     </AjustesCard>
   );
@@ -553,7 +554,9 @@ export function CodCard({ settings }: { settings: CrmSettings }) {
         />
       </div>
       <p className={`mt-2 ${PENDING_NOTE}`} data-testid="cod-note">
-        Pau todavía no envía el pedido de adelanto: el interruptor se guarda apagado y no manda mensajes a clientes.
+        Apagado por defecto. Prendido, Pau pide el adelanto en los chats de la cola COD (son mensajes reales al cliente) y
+        no inventa montos: sigue la política de la tienda. Si no paga en esas horas, o tiene dudas, deja de responder y
+        el chat pasa a una persona con permiso COD.
       </p>
     </AjustesCard>
   );

@@ -77,9 +77,22 @@ export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   { label: "Ajustes", href: "/comercial/ventas-chat/ajustes", icon: Settings, group: "Ajustes", adminOnly: true },
 ];
 
+/** Ajustes: además del admin, entra quien tiene «Descargar la base de clientes» (solo ve esa tarjeta). */
+export const AJUSTES_TAB_HREF = "/comercial/ventas-chat/ajustes";
+
 /** Pantallas que ve este usuario: las de administración solo el admin y Pau solo con Pau pagado. */
-export function visibleCrmTabs({ isAdmin, pauPaid }: { isAdmin: boolean; pauPaid: boolean }): VentasChatTab[] {
-  return VENTAS_CHAT_TABS.filter((t) => (!t.adminOnly || isAdmin) && (t.href !== PAU_TAB_HREF || pauPaid));
+export function visibleCrmTabs({
+  isAdmin,
+  pauPaid,
+  canExport = false,
+}: {
+  isAdmin: boolean;
+  pauPaid: boolean;
+  canExport?: boolean;
+}): VentasChatTab[] {
+  return VENTAS_CHAT_TABS.filter(
+    (t) => (!t.adminOnly || isAdmin || (canExport && t.href === AJUSTES_TAB_HREF)) && (t.href !== PAU_TAB_HREF || pauPaid),
+  );
 }
 
 /** Pantalla activa: la ruta exacta o una subruta suya. */

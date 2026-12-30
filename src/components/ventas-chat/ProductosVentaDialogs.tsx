@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Package, Plus, Search, X } from "lucide-react";
+import { Loader2, Lock, Package, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,6 +37,7 @@ import {
   type FichaTab,
 } from "./ProductFichaTabs";
 import { sheetForProduct } from "./productMaterial";
+import { fichaTabLocked, READ_ONLY_NOTICE, useSaleAccess } from "./salePermissions";
 
 export function ProductThumb({ url, name }: { url: string | null; name: string }) {
   if (!url)
@@ -196,6 +197,7 @@ export function EditProductDialog({
   const [pick, setPick] = useState("");
   const [tab, setTab] = useState<FichaTab>(initialTab);
   const update = useUpdateStoreProduct(storeId);
+  const access = useSaleAccess(!!product);
   useEffect(() => {
     setDraft(product ? draftOf(product) : null);
     setTab(initialTab);
@@ -216,6 +218,7 @@ export function EditProductDialog({
   const sheet = sheetForProduct(sheets, product.productId, storeId);
   const result = patchFromDraft(draft);
   const error = typeof result === "string" ? result : null;
+  const locked = fichaTabLocked(tab, access.perms, access.isAdmin);
 
   const save = () => {
     if (typeof result === "string") return;
@@ -255,14 +258,23 @@ export function EditProductDialog({
         {tab === "packs" && <PacksInfo storeName={storeName} onOpenPacks={() => onOpenPacks?.()} />}
         {tab === "fotos" && <FotosInfo product={product} sheet={sheet} />}
         {tab === "ads" && <AnunciosInfo ads={ads} />}
-        {tab === "guion" && <GuionTab product={product} sheet={sheet} storeId={storeId} storeName={storeName} />}
-        {tab === "obj" && <ObjecionesTab product={product} storeId={storeId} storeName={storeName} sheet={sheet} others={others} />}
-        {tab === "man" && <ManualTab product={product} />}
-        {tab === "ficha" && <FichaSheetTab product={product} sheet={sheet} />}
+        {locked && (
+          <p role="status" className="flex items-center gap-2 rounded-md border bg-muted/40 p-2 text-sm text-muted-foreground" data-testid="ficha-readonly">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden />
+            {READ_ONLY_NOTICE}
+          </p>
+        )}
+        {/* Revisión F4: sin permiso la pestaña se ve pero no deja llenar (antes daba 403 al guardar). */}
+        <fieldset disabled={locked} className="contents" data-testid="ficha-fieldset">
+          {tab === "guion" && <GuionTab product={product} sheet={sheet} storeId={storeId} storeName={storeName} />}
+          {tab === "obj" && <ObjecionesTab product={product} storeId={storeId} storeName={storeName} sheet={sheet} others={others} />}
+          {tab === "man" && <ManualTab product={product} />}
+          {tab === "ficha" && <FichaSheetTab product={product} sheet={sheet} />}
+          {tab === "rv" && <SeguimientoTab product={product} storeId={storeId} onOpenRompeVisto={() => onOpenRompeVisto?.()} />}
+          {tab === "disp" && <ReconoceTab product={product} storeId={storeId} ads={ads} />}
+        </fieldset>
         {tab === "material" && <MaterialInfo sheet={sheet} onOpen={() => onOpenMaterial?.()} />}
-        {tab === "rv" && <SeguimientoTab product={product} storeId={storeId} onOpenRompeVisto={() => onOpenRompeVisto?.()} />}
         {tab === "dif" && <DifusionesTab product={product} />}
-        {tab === "disp" && <ReconoceTab product={product} storeId={storeId} ads={ads} />}
         {tab === "venta" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">

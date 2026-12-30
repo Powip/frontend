@@ -22,6 +22,7 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { useAttachableMaterials, useQuickReplies, useQuickReplyActions } from "@/hooks/useCrmQuickReplies";
 import ConfirmDialog from "./ConfirmDialog";
 import { NATIVE_SELECT_CLASS } from "./format";
+import { READ_ONLY_NOTICE, useSaleAccess } from "./salePermissions";
 import {
   QUICK_REPLIES_HINT,
   QUICK_REPLY_BODY_MAX,
@@ -54,7 +55,10 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
 
   const items = replies.data ?? [];
   const current = draft.id ? items.find((r) => r.id === draft.id) ?? null : null;
-  const readOnly = !!current && !current.editable;
+  // Revisión F4: sin «Crear respuestas rápidas propias» el formulario no deja llenar (antes daba 403).
+  const access = useSaleAccess(open);
+  const noOwn = access.can("crm.qr.own") === false;
+  const readOnly = noOwn || (!!current && !current.editable);
   const saving = create.isPending || update.isPending;
   const set = (patch: Partial<QuickReplyDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? "Otra tienda" : "Todas las tiendas");
@@ -235,8 +239,12 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
             {!isAdmin && <p className="text-xs text-muted-foreground">Las del negocio las crea el administrador.</p>}
           </div>
         </fieldset>
-        {readOnly && (
-          <p className="text-xs text-muted-foreground">Esta respuesta es del negocio: solo el administrador la cambia.</p>
+        {noOwn ? (
+          <p role="status" className="text-xs text-muted-foreground" data-testid="qr-readonly">
+            {READ_ONLY_NOTICE}
+          </p>
+        ) : (
+          readOnly && <p className="text-xs text-muted-foreground">Esta respuesta es del negocio: solo el administrador la cambia.</p>
         )}
 
         <DialogFooter className="gap-2 sm:justify-between">

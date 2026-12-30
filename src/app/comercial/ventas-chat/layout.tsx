@@ -9,6 +9,7 @@ import { CrmPaywall, PauPaywall } from "@/components/ventas-chat/CrmPaywall";
 import WhatsAppCallOverlay from "@/components/ventas-chat/WhatsAppCallOverlay";
 import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
 import { VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
+import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { PAU_TAB_HREF, isCrmTabActive, visibleCrmTabs } from "./tabs";
 
 const INBOX_HREF = "/comercial/ventas-chat/bandeja";
@@ -19,18 +20,21 @@ function ViewModeControl() {
   const [sounds, setSounds] = useState(false);
   const btn = (on: boolean) =>
     cn(
-      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+      "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium transition-colors min-[420px]:px-3",
       on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
     );
   return (
-    <div role="group" aria-label="Modo de vista" className="flex shrink-0 items-center gap-1 rounded-xl border bg-muted p-1">
+    <div role="group" aria-label="Modo de vista" className="flex max-w-full shrink-0 items-center gap-1 rounded-xl border bg-muted p-1">
       <button type="button" data-testid="setfull" aria-pressed={!focused} onClick={() => setFocused(false)} className={btn(!focused)}>
         <Maximize2 className="h-4 w-4" aria-hidden />
-        Vista completa
+        {/* Revisión F6: en celular angosto dice «Completa» / «Enfocada» para no salirse del ancho. */}
+        <span className="max-[419px]:sr-only">Vista </span>
+        <span className="max-[419px]:capitalize">completa</span>
       </button>
       <button type="button" data-testid="setfocus" aria-pressed={focused} onClick={() => setFocused(true)} className={btn(focused)}>
         <Minimize2 className="h-4 w-4" aria-hidden />
-        Vista enfocada
+        <span className="max-[419px]:sr-only">Vista </span>
+        <span className="max-[419px]:capitalize">enfocada</span>
       </button>
       <button
         type="button"
@@ -54,7 +58,8 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   const access = useCrmAccess();
   // Sin Pau pagado la pantalla de Pau no se muestra (y su ruta enseña cómo agregarlo).
   const pauPaid = access.data?.pau === true;
-  const tabs = visibleCrmTabs({ isAdmin, pauPaid });
+  const exportAccess = useSaleAccess(access.data?.allowed === true && !isAdmin);
+  const tabs = visibleCrmTabs({ isAdmin, pauPaid, canExport: exportAccess.can("crm.data.export") === true });
   const onPau = pathname === PAU_TAB_HREF || pathname.startsWith(`${PAU_TAB_HREF}/`);
   // La bandeja se fija al alto de la ventana: la página no scrollea, solo lista, hilo y panel.
   const onInbox = pathname === INBOX_HREF || pathname.startsWith(`${INBOX_HREF}/`);
@@ -66,7 +71,7 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   // Las pantallas del CRM están en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5).
   // En celular (≤900 px) el menú lateral queda en íconos: aquí va el selector «Pantalla».
   const screenPicker = (
-    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm min-[901px]:hidden" data-testid="crm-screen-picker">
+    <label className="flex min-w-0 flex-1 basis-full items-center gap-2 text-sm sm:basis-auto min-[901px]:hidden" data-testid="crm-screen-picker">
       <span className="shrink-0 font-medium text-muted-foreground">Pantalla</span>
       <select
         aria-label="Pantalla de Ventas por chat"
