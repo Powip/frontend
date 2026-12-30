@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -380,9 +381,9 @@ export default function GuionEditor() {
             {" · "}
             {s.version === 0
               ? "aún sin versión guardada"
-              : `Versión ${s.version}${s.updatedByName ? ` · ${s.updatedByName}` : ""}${
+              : <>Versión {s.version}{s.updatedByName ? <> · <PersonName name={s.updatedByName} /></> : null}{`${
                   s.updatedAt ? ` · ${formatDateTime(s.updatedAt)}` : ""
-                }${s.note ? ` · ${s.note}` : ""}`}
+                }${s.note ? ` · ${s.note}` : ""}`}</>}
             {s.isMethodology && " · Pasos de la metodología POWIP: edítalos y guarda para hacerlos tuyos."}
             {!s.isMethodology && s.inheritsGeneral && " · Esta tienda usa el guion general de la empresa."}
           </span>

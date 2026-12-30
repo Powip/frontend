@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useState } from "react";
 import { Loader2, Pause, Pencil, Play, Plus, Send, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -72,7 +73,7 @@ function BroadcastRow({
         <span className="font-semibold">{b.name}</span>
         <span className="block text-[11px] text-muted-foreground">
           Plantilla {b.templateName}
-          {b.createdByName ? ` · Creada por ${b.createdByName}` : ""}
+          {b.createdByName ? <> · Creada por <PersonName name={b.createdByName} /></> : ""}
         </span>
       </td>
       <td className="px-3 py-2 text-xs">

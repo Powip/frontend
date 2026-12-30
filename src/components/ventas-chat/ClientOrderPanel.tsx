@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
@@ -200,7 +201,7 @@ function OrderRow({
       )}
       <p className="text-[11px] text-muted-foreground">
         Creado {formatTime(link.createdAt)}
-        {link.createdByName ? ` por ${link.createdByName}` : ""}
+        {link.createdByName ? <> por <PersonName name={link.createdByName} /></> : ""}
       </p>
       <div className="flex gap-2">
         <Button
