@@ -47,7 +47,7 @@ import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
 import { SendAudioButton } from "./SendAudioButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
-import { PRODUCT_REQUIRED_NOTICE, fillVariables, firstName } from "./ContentLib";
+import { PRODUCT_REQUIRED_NOTICE, chatPrice, fillVariables, firstName } from "./ContentLib";
 import { useConversationContext } from "@/hooks/useCrmContext";
 import ContentChatBar from "./ContentChatBar";
 import QuickRepliesBar from "./QuickRepliesBar";
@@ -350,7 +350,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Texto de respuestas, guion o material con sus variables ya llenas (la vendedora ve el final). */
   const fillContent = (t: string) => {
     const ad = ctxQuery.data?.adProduct;
-    return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: ad?.price ?? null }).text;
+    return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: chatPrice({ pauta: ad?.price }) }).text;
   };
   const setContentText = (t: string) => setText(fillContent(t));
   /** Quedó {producto} o {precio} sin llenar: no se puede enviar hasta elegir el producto. */

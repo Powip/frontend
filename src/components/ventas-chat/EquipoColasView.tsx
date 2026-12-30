@@ -1,5 +1,6 @@
 "use client";
 import { Loader2 } from "lucide-react";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,7 @@ function MemberRow({
   canEdit: boolean;
 }) {
   const save = useSetUserScope();
+  const personLabel = usePersonLabel();
   const allIds = stores.map((s) => s.id);
   const storeIds = member.storeIds.length === 0 ? allIds : member.storeIds;
   const send = (input: { storeIds: string[]; queues: ChatQueue[] }) =>
@@ -92,7 +94,7 @@ function MemberRow({
       { userId: member.userId, input },
       { onError: (err) => toast.error(crmError(err).message) },
     );
-  const name = (member.userName ?? "Sin nombre").split("@")[0];
+  const name = personLabel(member.userId, member.userName) || "Sin nombre";
   return (
     <tr className="border-t" data-testid="scope-row">
       <td className="py-1.5 pr-3">

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import PersonName from "./PersonName";
 import { AlertTriangle, CheckCircle2, Loader2, Phone, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -160,7 +161,7 @@ export function SellersTable({ board, stores }: { board: TeamBoard; stores: CrmS
               {board.members.map((m) => (
                 <tr key={m.userId} className="border-t" data-testid="seller-row">
                   <th scope="row" className="px-3 py-2 text-left font-medium">
-                    {m.userName}
+                    <PersonName userId={m.userId} name={m.userName} />
                   </th>
                   <td className="px-3 py-2">
                     <span className="inline-flex items-center gap-1.5 text-xs">

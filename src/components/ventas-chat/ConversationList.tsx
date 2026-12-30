@@ -22,6 +22,7 @@ import { formatWait, waitMinutes, waitTone } from "./conversationWait";
 import { ContactAvatar } from "./ContactAvatar";
 import { PresenceFlag, usePresenceViewers } from "./Presence";
 import QueueBar, { StoreDot } from "./QueueBar";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import type { ChatQueue } from "@/types/crmQueues";
 
 export const CRM_UNREACHABLE = "No se pudo conectar con el servicio de chat";
@@ -102,6 +103,7 @@ export default function ConversationList({
 }: Props) {
   const router = useRouter();
   const { phoneMasked, stores, isSupervisor, level } = useCrmMe();
+  const personLabel = usePersonLabel();
   const isAgent = level === "agent";
   const summary = useInboxSummary(storeId, queue).data;
   // Con colas activas, la tienda se elige con las pestañas de color (no en «Filtros»).
@@ -471,8 +473,8 @@ export default function ConversationList({
                     )}
                     {c.assignedUserName && (
                       <span className="text-[11px] text-muted-foreground">
-                        {/* Si el nombre es un correo, solo la parte antes de @ (el mockup muestra nombres). */}
-                        Asignada a {c.assignedUserName.split("@")[0]}
+                        {/* CRM v19 (U.10): nombre de Usuarios y roles; si no se conoce, la parte antes de @. */}
+                        Asignada a {personLabel(c.assignedUserId, c.assignedUserName)}
                       </span>
                     )}
                   </span>

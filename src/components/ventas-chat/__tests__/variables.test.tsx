@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import {
   DEFAULT_PAYMENT_METHODS_TEXT,
   HAND_PRICE_WARNING,
+  chatPrice,
   VARIABLES_HELP,
   fillVariables,
   hasHandPrice,
@@ -53,5 +54,14 @@ describe("CRM v19 cap. 37: variables", () => {
     expect(screen.queryByText(HAND_PRICE_WARNING)).toBeNull();
     rerender(<VariablesHint text="Hoy a S/ 99" />);
     expect(screen.getByRole("status")).toHaveTextContent(HAND_PRICE_WARNING);
+  });
+});
+
+describe("CRM v19 cap. 33.4: precio de {precio}", () => {
+  it("con pauta y promo va el menor; sin ninguno, el de tienda", () => {
+    expect(chatPrice({ pauta: 125.3, promo: 99, tienda: 159 })).toBe(99);
+    expect(chatPrice({ pauta: 89, promo: 99 })).toBe(89);
+    expect(chatPrice({ tienda: 159 })).toBe(159);
+    expect(chatPrice({})).toBeNull();
   });
 });

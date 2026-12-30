@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import PersonName from "./PersonName";
 import Link from "next/link";
 import { CheckCircle2, Info, Loader2, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -203,7 +204,7 @@ function ScriptReaders({ script }: { script: Audit["script"] }) {
             <tbody>
               {script.items.map((i) => (
                 <tr key={i.userId} className="border-t">
-                  <th scope="row" className="px-3 py-2 text-left font-medium">{i.userName}</th>
+                  <th scope="row" className="px-3 py-2 text-left font-medium"><PersonName userId={i.userId} name={i.userName} /></th>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     {i.readVersion == null
                       ? "Nunca"

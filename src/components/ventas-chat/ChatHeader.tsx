@@ -20,6 +20,7 @@ import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
 import PauPauseButton from "./PauPauseButton";
 import { ContactAvatar } from "./ContactAvatar";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
 
 /** Etiqueta corta de la tienda del chat (KUNCA, LIVII…). */
@@ -98,6 +99,7 @@ function StageSelect({ conversation }: { conversation: Conversation }) {
 /** Vendedora en línea (supervisor y administrador). */
 function SellerSelect({ conversation }: { conversation: Conversation }) {
   const members = useTeamMembers();
+  const label = usePersonLabel();
   const reassign = useReassignConversation();
   const update = useUpdateConversation(conversation.id);
   const people = members.data ?? [];
@@ -120,7 +122,7 @@ function SellerSelect({ conversation }: { conversation: Conversation }) {
       >
         <option value="">Sin asignar</option>
         {!known && (
-          <option value={current}>{conversation.assignedUserName?.split("@")[0] ?? "Otra persona"}</option>
+          <option value={current}>{label(conversation.assignedUserId, conversation.assignedUserName) || "Otra persona"}</option>
         )}
         {people.map((p) => (
           <option key={p.userId} value={p.userId}>
@@ -168,6 +170,7 @@ export default function ChatHeader({
   const { auth } = useAuth();
   const me = { id: auth?.user.id };
   const { isAdmin, isSupervisor, phoneMasked } = useCrmMe();
+  const personLabel = usePersonLabel();
   const adminSettings = useCrmSettings(isAdmin);
   const update = useUpdateConversation(conversation.id);
   const storeName = useStoreName(conversation.storeId);
@@ -218,7 +221,7 @@ export default function ChatHeader({
               {phone}
               {isAdmin && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
               {conversation.assignedUserName
-                ? ` · Asignada a ${conversation.assignedUserName.split("@")[0]}`
+                ? ` · Asignada a ${personLabel(conversation.assignedUserId, conversation.assignedUserName)}`
                 : " · Sin asignar"}
             </span>
             <AdOrigin conversationId={conversation.id} />

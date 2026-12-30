@@ -122,6 +122,16 @@ export interface VariableContext {
 export const PRODUCT_REQUIRED_NOTICE = "Elige el producto del chat";
 export const DEFAULT_PAYMENT_METHODS_TEXT = "Puedes pagar desde tu link de pedido";
 
+/**
+ * Precio que usa {precio}. ÚNICO sitio de la regla (cap. 33.4, confirmada por el coordinador el 29-dic):
+ * si hay precio de pauta y de promoción a la vez, va el menor para el cliente; sin ninguno, el de tienda.
+ */
+export function chatPrice(p: { pauta?: number | null; promo?: number | null; tienda?: number | null }): number | null {
+  const offers = [p.pauta, p.promo].filter((v): v is number => typeof v === "number" && v > 0);
+  if (offers.length) return Math.min(...offers);
+  return typeof p.tienda === "number" && p.tienda > 0 ? p.tienda : null;
+}
+
 export function formatSoles(n: number): string {
   return `S/ ${n.toFixed(2)}`;
 }

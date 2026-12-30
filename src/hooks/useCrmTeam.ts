@@ -1,6 +1,8 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { toast } from "sonner";
+import { usePersonLabel } from "./useCrmPeople";
 import { crmError } from "@/services/crmService";
 import {
   getAudit,
@@ -65,12 +67,16 @@ export function useTeamDay(userId?: string) {
 }
 
 export function useTeamMembers() {
-  return useQuery({
+  const q = useQuery({
     queryKey: teamKeys.members,
     queryFn: listTeamMembers,
     retry: false,
     staleTime: 60_000,
   });
+  // CRM v19 (U.10): nombre de Usuarios y roles en vez del correo.
+  const label = usePersonLabel();
+  const data = useMemo(() => q.data?.map((p) => ({ ...p, userName: label(p.userId, p.userName) })), [q.data, label]);
+  return { ...q, data };
 }
 
 export function useReassignConversation() {

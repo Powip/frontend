@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { DragDropContext, Draggable, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { Loader2, Settings2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,8 @@ interface CardProps {
 function CardBody({ conversation: c, stage, stages, onOpen, onMove }: CardProps) {
   const { phoneMasked, isAdmin } = useCrmMe();
   const name = contactLabel(c, phoneMasked);
+  const personLabel = usePersonLabel();
+  const seller = c.assignedUserName ? personLabel(c.assignedUserId, c.assignedUserName) : "";
   // Venta y Entregado los mueve el sistema; solo el administrador los corrige a mano.
   const targets = stages.filter((s) => s.id !== stage.id && (isAdmin || !isAutoStage(s.kind)));
   return (
@@ -59,11 +62,11 @@ function CardBody({ conversation: c, stage, stages, onOpen, onMove }: CardProps)
           <span className="min-w-0 flex-1 break-words sm:truncate font-medium">{name}</span>
           {c.assignedUserName && (
             <span
-              title={c.assignedUserName}
+              title={seller}
               className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
             >
-              <span aria-hidden>{initials(c.assignedUserName)}</span>
-              <span className="sr-only">{c.assignedUserName}</span>
+              <span aria-hidden>{initials(seller)}</span>
+              <span className="sr-only">{seller}</span>
             </span>
           )}
           {c.unreadCount > 0 && (

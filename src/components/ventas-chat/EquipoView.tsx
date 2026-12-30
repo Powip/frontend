@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import PersonName from "./PersonName";
 import Link from "next/link";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Info, Loader2, Target } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -235,7 +236,7 @@ function Ranking({ members }: { members: TeamMember[] }) {
               {sorted.map((m) => (
                 <tr key={`${m.kind}:${m.userId}`} className="border-t" data-testid="member-row">
                   <th scope="row" className="px-3 py-2 text-left font-medium">
-                    {m.userName}
+                    <PersonName userId={m.userId} name={m.userName} />
                     {m.kind === "pau" && (
                       <Badge variant="secondary" className="ml-2">
                         Agente IA
@@ -373,7 +374,7 @@ function DailyGoal({ today }: { today: TeamToday }) {
             return (
               <li key={m.userId} className="space-y-1">
                 <div className="flex justify-between gap-2 text-xs">
-                  <span className="break-words sm:truncate">{m.userName}</span>
+                  <span className="break-words sm:truncate"><PersonName userId={m.userId} name={m.userName} /></span>
                   <span className="tabular-nums text-muted-foreground">
                     {formatMoney(m.collected)}
                     {p != null && ` · ${p}%`}
