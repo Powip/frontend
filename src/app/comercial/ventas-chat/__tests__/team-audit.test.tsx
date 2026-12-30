@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import AuditView from "@/components/ventas-chat/AuditView";
+import AuditView, { problemDetail } from "@/components/ventas-chat/AuditView";
 import * as teamService from "@/services/crmTeamService";
 import type { Audit } from "@/types/crmTeam";
 
@@ -124,5 +124,16 @@ describe("Auditoría", () => {
     setup();
     expect(screen.getByText("Solo un administrador puede ver esta sección")).toBeInTheDocument();
     expect(team.getAudit).not.toHaveBeenCalled();
+  });
+});
+describe("problemDetail (U.10)", () => {
+  const label = (_id: null, stored: string) => (stored.includes("@") ? stored.split("@")[0] : stored);
+  it("«no leyeron el último guion» muestra nombres, no correos", () => {
+    const p = { severity: "warn" as const, code: "SCRIPT_UNREAD", title: "2 persona(s) no leyeron el último guion", detail: "ana@x.pe, Beto", href: null };
+    expect(problemDetail(p, label)).toBe("ana, Beto");
+  });
+  it("otros problemas quedan igual", () => {
+    const p = { severity: "info" as const, code: "NO_OBJECTIONS", title: "t", detail: "a@b.c", href: null };
+    expect(problemDetail(p, label)).toBe("a@b.c");
   });
 });

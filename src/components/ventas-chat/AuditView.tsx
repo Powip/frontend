@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import PersonName from "./PersonName";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import Link from "next/link";
 import { CheckCircle2, Info, Loader2, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -70,8 +71,15 @@ function ScoreCard({ audit }: { audit: Audit }) {
   );
 }
 
+/** U.10: «no leyeron el último guion» llega con lo guardado (a veces el correo); se muestra el nombre de Usuarios y roles. */
+export function problemDetail(p: AuditProblem, label: (userId: null, stored: string) => string): string {
+  if (p.code !== "SCRIPT_UNREAD" || !p.detail) return p.detail;
+  return p.detail.split(", ").map((s) => label(null, s)).join(", ");
+}
+
 function Problems({ problems }: { problems: AuditProblem[] }) {
   const sorted = useMemo(() => sortProblems(problems), [problems]);
+  const label = usePersonLabel();
   return (
     <section aria-label="Problemas" className="space-y-2">
       <h2 className="text-sm font-semibold">Problemas por resolver</h2>
@@ -96,7 +104,7 @@ function Problems({ problems }: { problems: AuditProblem[] }) {
                     <span className="mr-2 text-[11px] uppercase tracking-wide">{info.label}</span>
                     {p.title}
                   </p>
-                  <p className="text-xs opacity-90">{p.detail}</p>
+                  <p className="text-xs opacity-90">{problemDetail(p, label)}</p>
                 </div>
                 {p.href && (
                   <Button asChild size="sm" variant="outline">
