@@ -23,13 +23,10 @@ const cobranza = async (query = MES) =>
   (await finanzasCobranzaDemoSource.fetch(query, contexto())).actual;
 
 describe("Finanzas · Resultado (por fecha del pedido)", () => {
-  it("facturado = pagado + por liquidar + en curso + perdido + reembolsado y coincide con Vendí", async () => {
+  it("facturado = pagado + por liquidar + en curso (lo perdido va aparte) y coincide con Vendí", async () => {
     const { facturadoAlDinero: d } = await resultado();
     const { actual } = await resumenDemoSource.fetch(MES, contexto());
-    expect(d.pagado + d.porLiquidar + d.enCurso + d.perdido + d.reembolsado).toBeCloseTo(
-      d.facturado,
-      2,
-    );
+    expect(d.pagado + d.porLiquidar + d.enCurso).toBeCloseTo(d.facturado, 2);
     expect(d.facturado).toBe(actual.vendi.facturacion);
     expect(d.entregado).toBe(actual.entregado.entregado);
     expect(d.adelantosRecibidos).toBeNull();

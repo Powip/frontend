@@ -1,6 +1,7 @@
 import { fireEvent, render as renderRTL, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+jest.mock("@/components/guides-v23/useCanExportGuides", () => ({ useCanExportGuides: () => true }));
 jest.mock("xlsx", () => ({
   utils: {
     json_to_sheet: jest.fn(() => ({})),
@@ -812,6 +813,44 @@ describe("CourierTrackingView — Shalom (FEAT-43)", () => {
         numero: "96119999", codigo: "AB12", oficina: "AV. GRAU",
       });
       expect(field("Nro Tracking")).toHaveValue("96119999");
+    });
+
+    it("un vencido de otra página tampoco sale con su número en el Excel, y tiene su filtro de estado", async () => {
+      mockV23 = true;
+      const otros = Array.from({ length: 15 }, (_, i) => ({
+        ...manual, id: `o-${i}`, orderNumber: `PED-${i}`, externalTrackingNumber: `9700000${i}`, shalomStatus: "PENDIENTE", created_at: "2026-09-28T12:00:00Z",
+      }));
+      const vencido = { ...manual, shalomStatus: "PENDIENTE", created_at: "2026-01-01T12:00:00Z" };
+      mockedGet.mockImplementation((url: string) =>
+        Promise.resolve({
+          data: url.includes("/order-header/store/")
+            ? [...otros, vencido]
+            : url.endsWith("/registros/vencidos")
+              ? { vencidos: [{ orderId: "o-man", numeroGuia: "96110000" }, { orderId: "o-0", numeroGuia: "11111111" }] }
+              : [],
+        }),
+      );
+      render(<CourierTrackingView />);
+      await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(15));
+      expect(renderedOrderNumbers()).not.toContain("PED-MANUAL");
+      const exportar = screen.getByRole("button", { name: /Exportar Excel/ });
+      await waitFor(() => expect(exportar).toBeEnabled());
+      const { json_to_sheet } = jest.requireMock("xlsx").utils;
+      json_to_sheet.mockClear();
+      fireEvent.click(exportar);
+      const filas = json_to_sheet.mock.calls[0][0] as Record<string, unknown>[];
+      const fila = (pedido: string) => filas.find((f) => f["N° Pedido"] === pedido);
+      expect(fila("PED-MANUAL")).toMatchObject({ "Número de tracking": "-", "Código de envío": "-" });
+      // El vencido era otro número: el pedido ya tiene su guía nueva.
+      expect(fila("PED-0")).toMatchObject({ "Número de tracking": "97000000" });
+
+      fireEvent.click(screen.getByRole("button", { name: /Todos los estados/ }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: /Registro vencido/ }));
+      await waitFor(() => expect(renderedOrderNumbers()).toEqual(["PED-MANUAL"]));
+      fireEvent.click(screen.getByRole("checkbox", { name: /Registro vencido/ }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /Registrado/ }));
+      await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(15));
+      expect(renderedOrderNumbers()).not.toContain("PED-MANUAL");
     });
 
     it("mientras Shalom no informa el costo, lo dice; sin la versión 2.3 no consulta el historial", async () => {

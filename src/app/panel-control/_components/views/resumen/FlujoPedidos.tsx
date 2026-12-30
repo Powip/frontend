@@ -224,20 +224,20 @@ export function FlujoPedidos({ state }: { state: ResumenState }) {
                   </Nodo>
                 </div>
                 <p className="text-[11.5px] text-pc-text-muted">
-                  Cuadre: Ventas {formatSoles(vendi.facturacion)} = Entregados + En curso +
-                  Rechazados{" "}
+                  Cuadre: Ventas {formatSoles(vendi.facturacion)} = Entregados + En curso{" "}
                   {cuadres.flujo ? (
                     <b className="text-pc-ok">✓</b>
                   ) : (
                     <b className="text-pc-bad">✕ no cuadra</b>
                   )}{" "}
                   · Cobrado + Por liquidar + En curso por cobrar (
-                  {formatSoles(meDeben.enCursoPorCobrar)}) + Perdido{" "}
+                  {formatSoles(meDeben.enCursoPorCobrar)}){" "}
                   {cuadres.cobranza ? (
                     <b className="text-pc-ok">✓</b>
                   ) : (
                     <b className="text-pc-bad">✕ no cuadra</b>
-                  )}
+                  )}{" "}
+                  · Los rechazados no suman a las ventas.
                 </p>
               </div>
             );

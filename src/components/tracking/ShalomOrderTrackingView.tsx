@@ -47,7 +47,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import { REGISTRO_VENCIDO } from "@/components/guides-v23/registros";
-import { sinGuiaVencida, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
+import { sinGuiaVencida, useGuiasVencidas, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
@@ -109,6 +109,8 @@ const SHALOM_STATUS_FILTER_OPTIONS: {
   { value: "DEVUELTO", label: "🔄 Devuelto", matches: ["DEVUELTO"] },
   { value: "CANCELADO", label: "✖ Cancelado", matches: ["CANCELADO"] },
 ];
+/** FEAT-43 C2: lo marca Powip, Shalom no tiene este estado. */
+const FILTRO_VENCIDO = { value: "VENCIDO", label: "⌛ Registro vencido" };
 
 export default function ShalomOrderTrackingView() {
   const { auth } = useAuth();
@@ -118,10 +120,13 @@ export default function ShalomOrderTrackingView() {
   const loading = orderQuery.loading || guideQuery.loading;
   const error = orderQuery.error || guideQuery.error;
   const fetchShalomOrders = useCallback(() => Promise.all([orderQuery.refetch(), guideQuery.refetch()]), [orderQuery.refetch, guideQuery.refetch]);
+  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido, tampoco en el Excel ni en el filtro.
+  const guiasV23 = useGuiasV23();
+  const { vencidas, cargando: cargandoVencidas } = useGuiasVencidas(orderQuery.orders, guiasV23);
   const shalomOrders = useMemo<EnvioItem[]>(() => orderQuery.orders
     .filter((o) => isShalomCourier(o.courier) || isShalomCourier(o.shippingOffice))
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .map((order) => ({ order, guide: guideQuery.guides.find((g) => g.orderIds?.includes(order.id)) ?? null })), [orderQuery.orders, guideQuery.guides]);
+    .map((order) => ({ order: sinGuiaVencida(order, vencidas.has(order.id)), guide: guideQuery.guides.find((g) => g.orderIds?.includes(order.id)) ?? null })), [orderQuery.orders, guideQuery.guides, vencidas]);
   const [guideSearch, setGuideSearch] = useState("");
   const [guideStatusFilters, setGuideStatusFilters] = useState<string[]>([]);
   const [pendingFilter, setPendingFilter] = useState<"all" | "pending" | "paid">("all");
@@ -173,7 +178,7 @@ export default function ShalomOrderTrackingView() {
     [shalomOrders],
   );
   const shalomFilterTrackScope = useMemo(
-    () => (guideStatusFilters.length > 0 ? shalomEligibleForFilter : []),
+    () => (guideStatusFilters.some((f) => f !== FILTRO_VENCIDO.value) ? shalomEligibleForFilter : []),
     [guideStatusFilters, shalomEligibleForFilter],
   );
   const {
@@ -193,7 +198,9 @@ export default function ShalomOrderTrackingView() {
         if (!matchesName && !matchesNum && !matchesGuide) return false;
       }
 
-      if (guideStatusFilters.length > 0) {
+      if (guideStatusFilters.length > 0 && vencidas.has(order.id)) {
+        if (!guideStatusFilters.includes(FILTRO_VENCIDO.value)) return false;
+      } else if (guideStatusFilters.length > 0) {
         const liveLabel = filterLiveStatuses[order.id];
         const matchesLive = liveLabel
           ? SHALOM_STATUS_FILTER_OPTIONS.some(
@@ -233,6 +240,7 @@ export default function ShalomOrderTrackingView() {
     shalomOrders,
     guideSearch,
     guideStatusFilters,
+    vencidas,
     filterLiveStatuses,
     pendingFilter,
     dateFrom,
@@ -260,12 +268,10 @@ export default function ShalomOrderTrackingView() {
       ),
     [filteredOrders, page],
   );
-  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido.
-  const guiasV23 = useGuiasV23();
   const pageOrders = useMemo(() => pageItems.map(({ order }) => order), [pageItems]);
   const registros = useRegistrosRastreo(pageOrders, guideQuery.guides, guiasV23);
   const pagedOrders = useMemo(
-    () => pageItems.map((item) => ({ ...item, order: sinGuiaVencida(item.order, registros.get(item.order.id)) })),
+    () => pageItems.map((item) => ({ ...item, order: sinGuiaVencida(item.order, !!registros.get(item.order.id)?.vencidoEn) })),
     [pageItems, registros],
   );
 
@@ -445,7 +451,7 @@ export default function ShalomOrderTrackingView() {
       const days = Math.max(0, Math.floor((today.getTime() - created.getTime()) / 86400000));
       const pending = calculatePendingPayment(order);
       const saldoText = pending <= 0 ? "Pagado" : `S/ ${pending.toFixed(2)}`;
-      const estadoText = order.shalomStatus ? (STATUS_LABELS[order.shalomStatus] || order.shalomStatus) : "Sin registrar";
+      const estadoText = vencidas.has(order.id) ? REGISTRO_VENCIDO.texto : order.shalomStatus ? (STATUS_LABELS[order.shalomStatus] || order.shalomStatus) : "Sin registrar";
 
       const dataRow = ws.addRow([
         new Date(order.created_at).toLocaleDateString("es-PE"),
@@ -523,7 +529,7 @@ export default function ShalomOrderTrackingView() {
                   {guideStatusFilters.length === 0
                     ? "Todos los estados"
                     : guideStatusFilters.length === 1
-                      ? SHALOM_STATUS_FILTER_OPTIONS.find(
+                      ? [...SHALOM_STATUS_FILTER_OPTIONS, FILTRO_VENCIDO].find(
                           (opt) => opt.value === guideStatusFilters[0],
                         )?.label
                       : `${guideStatusFilters.length} estados seleccionados`}
@@ -546,7 +552,7 @@ export default function ShalomOrderTrackingView() {
                   )}
                 </div>
                 <div className="space-y-1">
-                  {SHALOM_STATUS_FILTER_OPTIONS.map((opt) => (
+                  {[...SHALOM_STATUS_FILTER_OPTIONS, ...(guiasV23 ? [FILTRO_VENCIDO] : [])].map((opt) => (
                     <label
                       key={opt.value}
                       className="flex items-center gap-2 px-1 py-1 rounded hover:bg-muted/50 cursor-pointer text-sm"
@@ -602,7 +608,7 @@ export default function ShalomOrderTrackingView() {
                 size="sm"
                 variant="outline"
                 onClick={handleExportExcel}
-                disabled={filteredOrders.length === 0}
+                disabled={filteredOrders.length === 0 || cargandoVencidas}
                 className="gap-2 text-green-700 border-green-200 hover:bg-green-50"
               >
                 <FileSpreadsheet className="h-4 w-4" />
@@ -798,7 +804,7 @@ export default function ShalomOrderTrackingView() {
                       </TableCell>
                       <TableCell className="text-center">
                         {(() => {
-                          if (registros.get(order.id)?.vencidoEn) {
+                          if (vencidas.has(order.id) || registros.get(order.id)?.vencidoEn) {
                             return (
                               <Badge
                                 variant="outline"

@@ -113,7 +113,7 @@ import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ClaveOEnviar } from "@/components/guides-v23/EnviarClave";
 import { orderFinancialState } from "@/utils/orderState";
 import { costoSinInformar, guardarGuiaEnFila, REGISTRO_VENCIDO } from "@/components/guides-v23/registros";
-import { REGISTROS_RASTREO_KEY, sinGuiaVencida, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
+import { REGISTROS_RASTREO_KEY, sinGuiaVencida, useGuiasVencidas, useRegistrosRastreo } from "@/components/guides-v23/useRegistrosRastreo";
 import { isValidManualGuideNumber, isValidManualTrackingCode } from "@/components/shalom/ShalomManualRegisterForm";
 import { claveValida } from "@/components/guides-v23/solicitudes";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
@@ -512,6 +512,9 @@ interface TrackingGuide {
   shalomTrackingData?: any;
 }
 
+/** Clave del filtro de estado para las guías vencidas (misma forma que `courierStatusFilterKey`). */
+const FILTRO_VENCIDO = `shalom:${REGISTRO_VENCIDO.texto}`;
+
 export default function CourierTrackingView({ initialSearch }: { initialSearch?: string } = {}) {
   const { auth } = useAuth();
   const guiasV23 = useGuiasV23();
@@ -645,6 +648,8 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
     return map;
   }, [guides]);
 
+  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido, tampoco en el Excel ni en el filtro.
+  const { vencidas, cargando: cargandoVencidas } = useGuiasVencidas(orders, guiasV23);
   const dispatchedOrders = useMemo(
     () =>
       orders.filter(
@@ -655,8 +660,8 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
         // Se excluyen los anulados: conservan guía/tracking de antes de
         // anularse, pero no deben listarse como pedidos despachados vigentes.
         isOrderTrackable,
-      ),
-    [orders],
+      ).map((o) => sinGuiaVencida(o, vencidas.has(o.id))),
+    [orders, vencidas],
   );
 
   // El dropdown de filtro no puede depender solo de `companyCouriers`
@@ -702,6 +707,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
       }
     };
     addAll(hasShalom, "shalom", "Shalom", SHALOM_STATUS_LABELS);
+    addAll(hasShalom && guiasV23, "shalom", "Shalom", { VENCIDO: REGISTRO_VENCIDO.texto });
     addAll(hasAliclik, "aliclik", "Aliclik", ALICLIK_STATUS_LABELS);
     addAll(hasEva, "eva", "EVA", EVA_STATUS_LABEL);
     addAll(hasOlva, "olva", "Olva", OLVA_SHIPMENT_STATUS_LABELS);
@@ -709,7 +715,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
     return Array.from(map.values()).sort(
       (a, b) => a.sourceLabel.localeCompare(b.sourceLabel) || a.label.localeCompare(b.label),
     );
-  }, [dispatchedOrders]);
+  }, [dispatchedOrders, guiasV23]);
 
   // Pedidos Shalom con tracking+código (elegibles para tracking en vivo),
   // sobre TODOS los despachados — no solo la página visible. Se usa para
@@ -734,7 +740,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
   // historial cuando nadie está filtrando por estado.
   const shalomFilterTrackScope = useMemo(
     () =>
-      statusFilters.some((f) => f.startsWith("shalom:"))
+      statusFilters.some((f) => f.startsWith("shalom:") && f !== FILTRO_VENCIDO)
         ? shalomEligibleForFilter
         : [],
     [statusFilters, shalomEligibleForFilter],
@@ -761,6 +767,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
       )
       .filter((o) => {
         if (statusFilters.length === 0) return true;
+        if (vencidas.has(o.id)) return statusFilters.includes(FILTRO_VENCIDO);
         // Preferir el estado en vivo de Shalom (mismo que ve el usuario en
         // el badge) cuando ya se rastreó; si no, caer al estado persistido.
         const liveLabel = shalomFilterLiveStatuses[o.id];
@@ -800,6 +807,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
     search,
     courierFilter,
     statusFilters,
+    vencidas,
     shalomFilterLiveStatuses,
     saldoFilter,
     fechaDesde,
@@ -823,9 +831,8 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
     () => allOrderRows.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE),
     [allOrderRows, page],
   );
-  // FEAT-43 C2: el número de un registro vencido no es el tracking del pedido.
   const registros = useRegistrosRastreo(pageRows, guides, guiasV23);
-  const pagedOrderRows = useMemo(() => pageRows.map((o) => sinGuiaVencida(o, registros.get(o.id))), [pageRows, registros]);
+  const pagedOrderRows = useMemo(() => pageRows.map((o) => sinGuiaVencida(o, !!registros.get(o.id)?.vencidoEn)), [pageRows, registros]);
 
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la lista (ya filtrada) lo trae.
   const showExternalCol = hasExternalOrderNumbers(allOrderRows);
@@ -1194,6 +1201,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                   {canExport && (
                     <Button
                       onClick={handleExportExcel}
+                      disabled={cargandoVencidas}
                       variant="outline"
                       size="sm"
                       className="gap-2 shrink-0"
@@ -1321,7 +1329,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                               </TableCell>
                               <TableCell className="px-4 py-3 text-center">
                                 {(() => {
-                                  if (registros.get(order.id)?.vencidoEn) {
+                                  if (vencidas.has(order.id) || registros.get(order.id)?.vencidoEn) {
                                     return (
                                       <Badge
                                         variant="outline"

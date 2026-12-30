@@ -35,7 +35,7 @@ export function errorHttp(status: number, message?: string) {
 export const RESULTADO: ResultadoPanel = {
   diasPeriodo: 28,
   facturadoAlDinero: {
-    facturado: 1000,
+    facturado: 850,
     entregado: 600,
     pagado: 300,
     porLiquidar: 200,

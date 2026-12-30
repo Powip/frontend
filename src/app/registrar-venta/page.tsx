@@ -2694,7 +2694,7 @@ function RegistrarVentaContent() {
   // Una venta guardada antes de esta opción no obliga a definirla para poder editarla.
   const envioError =
     envioPropio && !shippingPending && (!orderId || envioElegido || shippingRecalc)
-      ? errorEnvio({ modo: envioModo, monto: shippingTotal, enAgencia: envioEnAgencia, aceptaCliente: courierAceptaCliente, courier: orderDetails.enviaPor ?? null })
+      ? errorEnvio({ modo: envioModo, monto: shippingTotal, aceptaCliente: courierAceptaCliente, courier: orderDetails.enviaPor ?? null })
       : null;
   const fletePagaToSave = envioPropio && envioModo && (!orderId || envioElegido || shippingManual || shippingRecalc) ? fletePagaDe(envioModo) : undefined;
   const elegirEnvio = (modo: EnvioModo) => {

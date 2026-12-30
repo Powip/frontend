@@ -80,13 +80,15 @@ export function agregar(
       if (estado.estado === "ANULADO") agregado.anulados += 1;
     }
     if (!estado.venta) continue;
-    agregado.ventas += 1;
-    agregado.facturacion += pedido.neto;
-    agregado.unidades += pedido.unidades;
-    agregado.descuentos += pedido.items.reduce((total, linea) => total + linea.descuento, 0);
-    const upsell = pedido.items.filter((linea) => linea.esUpsell);
-    agregado.upsell += upsell.reduce((total, linea) => total + linea.neto, 0);
-    if (upsell.length) agregado.conUpsell += 1;
+    if (estado.factura) {
+      agregado.ventas += 1;
+      agregado.facturacion += pedido.neto;
+      agregado.unidades += pedido.unidades;
+      agregado.descuentos += pedido.items.reduce((total, linea) => total + linea.descuento, 0);
+      const upsell = pedido.items.filter((linea) => linea.esUpsell);
+      agregado.upsell += upsell.reduce((total, linea) => total + linea.neto, 0);
+      if (upsell.length) agregado.conUpsell += 1;
+    }
     agregado.flete += estado.flete;
     agregado.comision += comisionPedido(pedido);
     if (estado.operativo && OPERATIVOS_EN_CURSO.includes(estado.operativo)) agregado.enCurso += 1;
@@ -188,7 +190,9 @@ export function sesionesDemo(universo: UniversoDemo, query: PanelQuery, now: num
       const propios = items.filter(({ pedido }) => pedido.sesionId === sesion.id);
       const ventas = propios.filter(({ estado }) => estado.venta);
       const anulados = propios.filter(({ estado }) => estado.estado === "ANULADO").length;
-      const facturacion = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
+      const facturacion = ventas
+        .filter(({ estado }) => estado.factura)
+        .reduce((total, { pedido }) => total + pedido.neto, 0);
       return {
         sesionId: sesion.id,
         tiendaId: sesion.tiendaId,
@@ -226,7 +230,7 @@ export function tendenciaSemanal(
     addDays(ultima, -7 * (SEMANAS_TENDENCIA - 1 - index)),
   );
   const items = pedidosEnRango(universo, query, semanas[0], hoy, now).filter(
-    ({ estado }) => estado.venta,
+    ({ estado }) => estado.factura,
   );
   const familiaDe = new Map(universo.canales.map((canal) => [canal.id, canal.familia as string]));
   const porFamilia = new Map<string, Map<string, number>>();

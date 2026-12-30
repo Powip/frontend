@@ -27,7 +27,7 @@ export function CodFichaPagador({ ficha, disabled, onBorrador, onCambiar, onGuar
   const conMonto = modo === "cobrar" || (modo === "cliente" && !enAgencia);
 
   const elegir = (nuevo: EnvioModo) => {
-    if (nuevo === "gratis" || (nuevo === "cliente" && enAgencia)) {
+    if (nuevo === "gratis" || (nuevo === "cliente" && (enAgencia || !(montos.envio > 0)))) {
       setSinMonto(null);
       onCambiar({ fletePaga: fletePagaDe(nuevo), envioCobrado: 0 });
     } else if (montos.envio > 0) {
@@ -41,8 +41,8 @@ export function CodFichaPagador({ ficha, disabled, onBorrador, onCambiar, onGuar
       <p><b>¿Quién paga el envío?</b></p>
       <EnvioOpciones value={modo} columnas={3} disabled={disabled} onChange={elegir} />
       {conMonto ? (
-        <CodCampo key={modo} etiqueta="Envío cobrado (S/)" valor={montos.envio > 0 ? montos.envio.toFixed(2) : ""} disabled={disabled} inputMode="decimal" maxLength={8} autoComplete="off"
-          onBorrador={onBorrador} error={(t) => (/^\d+([.,]\d{1,2})?$/.test(t) && aMonto(t) > 0 ? null : "Escribe cuánto se cobra")}
+        <CodCampo key={modo} etiqueta="Envío cobrado (S/)" opcional={modo === "cliente"} valor={montos.envio > 0 ? montos.envio.toFixed(2) : ""} disabled={disabled} inputMode="decimal" maxLength={8} autoComplete="off"
+          onBorrador={onBorrador} error={(t) => ((modo === "cliente" && t === "") || (/^\d+([.,]\d{1,2})?$/.test(t) && (modo === "cliente" || aMonto(t) > 0)) ? null : "Escribe cuánto se cobra")}
           onGuardar={async (t) => { await onGuardar("Envío cobrado (S/)", { fletePaga: fletePagaDe(modo as EnvioModo), envioCobrado: aMonto(t) }); setSinMonto(null); }} />
       ) : null}
       <p className={modo ? "h" : "e"}>

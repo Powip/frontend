@@ -61,20 +61,22 @@ function metricas(
   const perdido = sumar(
     ({ estado }) => estado.cobro === "perdido" || estado.cobro === "reembolsado",
   );
-  const total = pagado + pendiente + perdido;
-  const conUpsell = items.filter((item) => upsellDe(item) > 0);
+  const total = pagado + pendiente;
+  const vendidos = items.filter(({ estado }) => estado.factura);
+  const salieronConUpsell = items.filter((item) => upsellDe(item) > 0);
+  const conUpsell = salieronConUpsell.filter(({ estado }) => estado.factura);
   const upsellPagado = conUpsell
     .filter(({ estado }) => estado.cobro === "pagado")
     .reduce((acumulado, item) => acumulado + upsellDe(item), 0);
-  const entregadosConUpsell = conUpsell.filter(
+  const entregadosConUpsell = salieronConUpsell.filter(
     ({ estado }) => estado.operativo === "entregado",
   ).length;
-  const rechazadosConUpsell = conUpsell.filter(
+  const rechazadosConUpsell = salieronConUpsell.filter(
     ({ estado }) => estado.operativo === "rechazado",
   ).length;
   const resultado: VendedoraMetricas = {
-    pedidos: items.length,
-    participacion: division(items.length, totalPedidos),
+    pedidos: vendidos.length,
+    participacion: division(vendidos.length, totalPedidos),
     entregados: entregados.length,
     efectividadEntrega: division(entregados.length, entregados.length + rechazados),
     pagado,
@@ -84,7 +86,7 @@ function metricas(
     porcentajePagado: division(pagado, total),
     upsellPagado,
     conUpsell: conUpsell.length,
-    tasaUpsell: division(conUpsell.length, items.length),
+    tasaUpsell: division(conUpsell.length, vendidos.length),
     entregaConUpsell: division(entregadosConUpsell, entregadosConUpsell + rechazadosConUpsell),
     ticketEntregado: division(
       entregados.reduce((acumulado, item) => acumulado + monto(item, upsell), 0),
@@ -123,8 +125,11 @@ function construirVendedoras(
   verComisiones: boolean,
 ): EquipoVendedorasPanel {
   const ventas = ventasDeVendedoras(pedidosEnRango(universo, query, desde, hasta, t));
-  const automaticas = ventas.filter(({ pedido }) => pedido.asesorId === null);
+  const automaticas = ventas.filter(
+    ({ pedido, estado }) => pedido.asesorId === null && estado.factura,
+  );
   const conAsesor = ventas.filter(({ pedido }) => pedido.asesorId !== null);
+  const vendidos = conAsesor.filter(({ estado }) => estado.factura);
   const dias = diffDays(desde, hasta) + 1;
   const metaDe = (asesorId: string | null) =>
     asesorId ? Math.round((metaMensualVendedora(asesorId) * dias) / 30) : null;
@@ -150,13 +155,13 @@ function construirVendedoras(
           etiqueta: ZONA_LABEL[zona],
           asesorId: null,
           rol: null,
-          metricas: metricas(grupo, conAsesor.length, upsell, null, verComisiones),
+          metricas: metricas(grupo, vendidos.length, upsell, null, verComisiones),
           hijos: porAsesora(grupo).map(([asesorId, hijos]) => ({
             clave: `${zona}|${asesorId}`,
             etiqueta: nombreDe(hijos),
             asesorId,
             rol: rolDe(hijos),
-            metricas: metricas(hijos, conAsesor.length, upsell, null, verComisiones),
+            metricas: metricas(hijos, vendidos.length, upsell, null, verComisiones),
           })),
         }))
       : porAsesora(conAsesor).map(([asesorId, grupo]) => ({
@@ -164,17 +169,17 @@ function construirVendedoras(
           etiqueta: nombreDe(grupo),
           asesorId,
           rol: rolDe(grupo),
-          metricas: metricas(grupo, conAsesor.length, upsell, metaDe(asesorId), verComisiones),
+          metricas: metricas(grupo, vendidos.length, upsell, metaDe(asesorId), verComisiones),
           hijos: porZona(grupo).map(([zona, hijos]) => ({
             clave: `${asesorId}|${zona}`,
             etiqueta: ZONA_LABEL[zona],
             asesorId,
             rol: null,
-            metricas: metricas(hijos, conAsesor.length, upsell, null, verComisiones),
+            metricas: metricas(hijos, vendidos.length, upsell, null, verComisiones),
           })),
         }));
 
-  const total = metricas(conAsesor, conAsesor.length, upsell, null, verComisiones);
+  const total = metricas(conAsesor, vendidos.length, upsell, null, verComisiones);
   const sumarCobro = (cobro: string) =>
     conAsesor
       .filter(({ estado }) => estado.cobro === cobro)
@@ -190,7 +195,7 @@ function construirVendedoras(
       perdido: total.perdido,
       total: total.total,
       ventas: total.pedidos,
-      upsell: conAsesor.reduce((acumulado, item) => acumulado + upsellDe(item), 0),
+      upsell: vendidos.reduce((acumulado, item) => acumulado + upsellDe(item), 0),
     },
     grupos,
     total,

@@ -241,7 +241,7 @@ function cierresCaja(items: PedidoConEstado[]): { metodos: string[]; cierres: Ci
   const metodos = new Set<string>();
   const porDia = new Map<string, CierreCajaDia>();
   for (const { pedido, estado } of items) {
-    if (!estado.venta) continue;
+    if (!estado.factura) continue;
     metodos.add(pedido.metodoPago);
     const dia = porDia.get(pedido.dia) ?? {
       dia: pedido.dia,
