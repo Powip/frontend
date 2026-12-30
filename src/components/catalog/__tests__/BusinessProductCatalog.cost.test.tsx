@@ -37,7 +37,7 @@ const PRODUCTS: BusinessProduct[] = [
   { id: "p3", companyId: "c1", name: "Taza sin costo", sku: "TAZ-1", status: true, priceVta: 15, type: "simple", variants: [{ id: "v5", attributeValues: {}, priceBase: "0.00" }] },
   // Un pack no guarda costo: `priceBase` siempre 0 (se calcula con sus componentes).
   { id: "p4", companyId: "c1", name: "Pack verano", sku: "PCK-1", status: true, priceVta: 60, type: "pack", variants: [{ id: "v6", attributeValues: {}, priceBase: "0.00" }] },
-  { id: "p5", companyId: "c1", name: "Vaso desactivado", sku: "VAS-1", status: false, priceVta: 9, type: "simple", variants: [{ id: "v7", attributeValues: {}, priceBase: "3.00", isActive: false }] },
+  { id: "p5", companyId: "c1", name: "Vaso desactivado", sku: "VAS-1", status: true, priceVta: 9, type: "simple", variants: [{ id: "v7", attributeValues: {}, priceBase: "3.00", isActive: false }] },
 ];
 
 function renderCatalog() {

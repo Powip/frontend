@@ -33,10 +33,16 @@ const taza: CatalogProductLike = {
   variants: [{ id: "v4", attributeValues: {}, isActive: true }],
 };
 const ALL = [polo, gorra, taza];
-const f = (overrides: Partial<CatalogFilters>): CatalogFilters => ({ ...DEFAULT_CATALOG_FILTERS, ...overrides });
+const f = (overrides: Partial<CatalogFilters>): CatalogFilters => ({ ...DEFAULT_CATALOG_FILTERS, status: "all", ...overrides });
 const ids = (list: CatalogProductLike[]) => list.map((p) => p.id);
 
 describe("catalogProducts (FEAT-24 H4)", () => {
+  it("por defecto no lista los archivados, y eso no cuenta como un filtro puesto", () => {
+    expect(ids(filterCatalogProducts(ALL, DEFAULT_CATALOG_FILTERS))).toEqual(["p1", "p3"]);
+    expect(hasActiveCatalogFilters(DEFAULT_CATALOG_FILTERS)).toBe(false);
+    expect(hasActiveCatalogFilters(f({ status: "inactivo" }))).toBe(true);
+  });
+
   it("canal desde external_source; sin él, manual", () => {
     expect(productChannel("shopify")).toBe("shopify");
     expect(productChannel("YaVendio")).toBe("yavendio");

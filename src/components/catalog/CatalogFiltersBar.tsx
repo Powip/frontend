@@ -62,7 +62,7 @@ export default function CatalogFiltersBar({
       <select aria-label="Estado" className={`${NATIVE_SELECT_CLASS} sm:w-36`} value={filters.status} onChange={(event) => set("status", event.target.value as CatalogFilters["status"])}>
         <option value="all">Todos los estados</option>
         <option value="activo">Activos</option>
-        <option value="inactivo">Inactivos</option>
+        <option value="inactivo">Inactivos (archivados)</option>
       </select>
       <select aria-label="Stock" className={`${NATIVE_SELECT_CLASS} sm:w-36`} value={filters.stock} onChange={(event) => set("stock", event.target.value as CatalogFilters["stock"])}>
         <option value="all">Con y sin stock</option>
