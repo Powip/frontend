@@ -125,6 +125,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
   const onCostSaved = async (items: VariantCostInput[]) => {
     await queryClient.cancelQueries({ queryKey: costsKey, exact: true });
     await queryClient.invalidateQueries({ queryKey: ["variant-costs"], refetchType: "none" });
+    await queryClient.invalidateQueries({ queryKey: ["pack-component-costs"], refetchType: "none" });
     queryClient.setQueryData<Map<string, number | null>>(costsKey, (current) =>
       current && new Map([...current, ...items.map((item) => [item.variantId, item.averageCost] as const)]));
   };

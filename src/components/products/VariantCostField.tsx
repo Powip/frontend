@@ -106,6 +106,8 @@ function CostEditor({ variantId, initialValue, onSaved, onClose, igv }: EditorPr
       const result = await setVariantCosts({ items: [{ variantId, averageCost: parsed }], reason, operationId });
       // Las otras pantallas con costos (/productos, la ficha) vuelven a pedirlos al abrirse.
       void queryClient?.invalidateQueries({ queryKey: ["variant-costs"], refetchType: "none" });
+      // Y los packs que lo usan como componente.
+      void queryClient?.invalidateQueries({ queryKey: ["pack-component-costs"], refetchType: "none" });
       onSaved(result.items[0]?.averageCost ?? parsed);
       toast.success("Costo promedio guardado");
       onClose();

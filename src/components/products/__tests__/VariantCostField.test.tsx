@@ -94,6 +94,7 @@ describe("VariantCostField", () => {
     expect(setVariantCosts).toHaveBeenCalledWith(expect.objectContaining({ items: [{ variantId: "v1", averageCost }], operationId: expect.any(String) }));
     // Las otras pantallas no se quedan con el costo viejo en caché.
     expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["variant-costs"] }));
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["pack-component-costs"] }));
   });
 
   it("empresa no afecta: no pregunta y guarda lo escrito", async () => {

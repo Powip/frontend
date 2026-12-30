@@ -148,17 +148,23 @@ async function fetchAllPedidosCC(
   return all;
 }
 
+interface SaleUnitCosts {
+  costs: Map<string, number>;
+  failed: boolean;
+}
+
 /**
  * Costo por unidad de cada variante, para comparar con el ingreso, que incluye IGV:
- *  1. el promedio de Inventario; se guarda sin IGV, así que se le suma si la empresa está afecta;
+ *  1. el promedio de Inventario; se guarda sin IGV, así que se le suma si la empresa está afecta. Un promedio 0
+ *     guardado cuenta como 0, igual que en la ficha;
  *  2. si falta, el costo escrito al crear el producto, tal cual (no se sabe si incluye IGV);
  *  3. si tampoco hay, la variante no aparece: «sin costo», que no es lo mismo que 0.
- * Un rol que no puede leer promedios (403) sigue viendo el costo escrito. Con otro error no se usa ninguno: el
- * número cambiaría solo porque falló una llamada.
+ * Un rol que no puede leer promedios (403) sigue viendo el costo escrito. Con otro error no se usa el escrito (el
+ * número cambiaría solo porque falló una llamada): queda lo ya leído y `failed` avisa que el resto no se pudo leer.
  */
-async function fetchSaleUnitCosts(variantIds: string[]): Promise<Map<string, number>> {
+async function fetchSaleUnitCosts(variantIds: string[]): Promise<SaleUnitCosts> {
   const costs = new Map<string, number>();
-  if (variantIds.length === 0) return costs;
+  if (variantIds.length === 0) return { costs, failed: false };
   try {
     const [averages, igvAffected] = await Promise.all([
       getVariantCosts(variantIds).catch((error) => {
@@ -169,7 +175,7 @@ async function fetchSaleUnitCosts(variantIds: string[]): Promise<Map<string, num
       getInventoryRules().then((rules) => rules.igvAffected !== false, () => true),
     ]);
     for (const { variantId, averageCost } of averages) {
-      if (averageCost !== null && averageCost > 0) costs.set(variantId, averageCost * (igvAffected ? 1 + IGV_RATE : 1));
+      if (averageCost !== null) costs.set(variantId, averageCost * (igvAffected ? 1 + IGV_RATE : 1));
     }
     const missing = variantIds.filter((id) => !costs.has(id));
     if (missing.length > 0) {
@@ -182,28 +188,29 @@ async function fetchSaleUnitCosts(variantIds: string[]): Promise<Map<string, num
         if (cost !== null) costs.set(variant.id, cost);
       }
     }
-    return costs;
+    return { costs, failed: false };
   } catch (error) {
     console.error("No se pudo leer el costo de los productos del cierre", error);
-    return new Map();
+    return { costs, failed: true };
   }
 }
 
 const roundCents = (value: number) => Math.round(value * 100) / 100;
 
-/** Costo de un grupo de ventas por variante, y lo vendido que quedó sin costo. */
+/** Costo de un grupo de ventas por variante, y lo vendido que quedó sin costo o con costo 0. */
 function costOfSales(
   sales: Iterable<[string, { unidades: number; ingreso: number }]>,
-  unitCosts: Map<string, number>,
+  { costs, failed }: SaleUnitCosts,
 ): { costo: number; sinCosto: CierreDiaSinCosto } {
   let costo = 0;
-  const sinCosto = { productos: 0, ingreso: 0 };
+  const sinCosto: CierreDiaSinCosto = { productos: 0, ingreso: 0 };
   for (const [variantId, { unidades, ingreso }] of sales) {
     if (unidades === 0) continue;
-    const unitCost = unitCosts.get(variantId);
-    if (unitCost === undefined) {
+    const unitCost = costs.get(variantId);
+    if (!unitCost) {
       sinCosto.productos += 1;
       sinCosto.ingreso += ingreso;
+      if (failed && unitCost === undefined) sinCosto.noLeido = true;
     } else {
       costo += unitCost * unidades;
     }
@@ -459,9 +466,10 @@ export async function getCierreDiaClosingData(
   const rows: CierreDiaProductoRow[] = variantIds
     .map((id) => {
       const acc = byVariant.get(id)!;
-      const unitCost = acc.unidadesFacturables > 0 ? unitCosts.get(id) : 0;
+      const unitCost = acc.unidadesFacturables > 0 ? unitCosts.costs.get(id) : 0;
       const costo = unitCost === undefined ? null : roundCents(unitCost * acc.unidadesFacturables);
-      const margen = costo === null ? null : acc.ingreso - costo;
+      // Vendido con costo 0: el margen saldría de 100 %, así que tampoco se muestra.
+      const margen = costo === null || (unitCost === 0 && acc.unidadesFacturables > 0) ? null : acc.ingreso - costo;
       return {
         productVariantId: id,
         nombre: acc.nombre,
@@ -507,9 +515,9 @@ export async function getCierreDiaClosingData(
   );
   const { costo: costoTotal, sinCosto } = costOfSales(soldByVariant, unitCosts);
   const ingresoConCosto = totals.ingreso - sinCosto.ingreso;
-  const nadaConCosto = sinCosto.productos > 0 && unitCosts.size === 0;
+  const nadaConCosto = sinCosto.productos > 0 && ![...unitCosts.costs.values()].some((cost) => cost > 0);
   totals.sinCosto = sinCosto;
-  totals.costo = nadaConCosto ? null : costoTotal;
+  totals.costo = nadaConCosto && unitCosts.costs.size === 0 ? null : costoTotal;
   totals.margen = nadaConCosto ? null : ingresoConCosto - costoTotal;
   totals.pctMargen = nadaConCosto ? null : ingresoConCosto ? ((ingresoConCosto - costoTotal) / ingresoConCosto) * 100 : 0;
 

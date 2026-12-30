@@ -108,6 +108,8 @@ interface CartItem {
   quantity: number;
   /** `null` = falta escribirlo. */
   unitCost: number | null;
+  /** Promedio (sin IGV) del que salió `unitCost`. Falta si se escribió a mano o vino del costo escrito al crear. */
+  sourceAverage?: number;
   supplierId: string;
   supplierName: string;
   brandName: string;
@@ -348,11 +350,21 @@ function RegistrarCompraForm() {
   }, [currentStep, selectedInventoryId, searchProducts]);
 
   const includesIgv = igvAffected && pricesIncludeIgv;
+  const igvFactor = includesIgv ? 1 + IGV_RATE : 1;
   /** El promedio (sin IGV: se le suma si los precios se escriben con IGV); si no, el escrito al crear; si no, vacío. */
-  const proposedCost = (product: ProductVariant): number | null =>
+  const proposedCost = (product: ProductVariant): Pick<CartItem, "unitCost" | "sourceAverage"> =>
     typeof product.averageCost === "number" && product.averageCost > 0
-      ? roundCost(product.averageCost * (includesIgv ? 1 + IGV_RATE : 1))
-      : writtenCost(product);
+      ? { unitCost: roundCost(product.averageCost * igvFactor), sourceAverage: product.averageCost }
+      : { unitCost: writtenCost(product) };
+
+  useEffect(() => {
+    // Al cambiar «Con IGV / Sin IGV» se recalculan solo las líneas que siguen con el promedio propuesto. Una compra
+    // ya enviada y pendiente de confirmar no se toca.
+    if (pendingTrackedRef.current) return;
+    setCart((prev) =>
+      prev.map((item) => (item.sourceAverage === undefined ? item : { ...item, unitCost: roundCost(item.sourceAverage * igvFactor) })),
+    );
+  }, [igvFactor]);
 
   const addToCart = (product: ProductVariant) => {
     if (formLocked) return;
@@ -367,7 +379,7 @@ function RegistrarCompraForm() {
       sku: product.sku,
       attributes: product.attributes,
       quantity: 1,
-      unitCost: proposedCost(product),
+      ...proposedCost(product),
       supplierId: product.supplierId || selectedSupplierId,
       supplierName: product.supplierName || selectedSupplier?.name || "",
       brandName: product.brandName || "",
@@ -399,7 +411,7 @@ function RegistrarCompraForm() {
     setCart((prev) =>
       prev.map((item) => {
         if (item.id !== cartItemId) return item;
-        return { ...item, [field]: value };
+        return { ...item, [field]: value, ...(field === "unitCost" ? { sourceAverage: undefined } : {}) };
       }),
     );
   };
@@ -452,7 +464,7 @@ function RegistrarCompraForm() {
     const cost = Math.round(value * 100) / 100;
     const ids = new Set(selectedInCart.map((item) => item.id));
     setCart((prev) =>
-      prev.map((item) => (ids.has(item.id) ? { ...item, unitCost: cost } : item)),
+      prev.map((item) => (ids.has(item.id) ? { ...item, unitCost: cost, sourceAverage: undefined } : item)),
     );
     toast.success(`Costo ${cost.toFixed(2)} aplicado a ${ids.size} línea${ids.size === 1 ? "" : "s"}`);
   };

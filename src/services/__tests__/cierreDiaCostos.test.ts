@@ -93,7 +93,35 @@ it("si falla la lectura de costos, el embudo sigue y todo queda «sin costo»: n
   catalog([{ id: "b", priceBase: "36.10", priceVta: "79.00" }]);
   const { rows, byDay } = await load();
   expect(rows[0].costo).toBeNull();
-  expect(byDay[0]).toMatchObject({ entregado: 1, ingreso: 79, sinCosto: { productos: 1, ingreso: 79 } });
+  expect(byDay[0]).toMatchObject({ entregado: 1, ingreso: 79, sinCosto: { productos: 1, ingreso: 79, noLeido: true } });
+});
+
+it("si falla solo el catálogo, conserva los promedios ya leídos y marca el resto como no leído", async () => {
+  orders(order([item("a", 118), item("b", 79)]));
+  averages({ a: 50 });
+  post.mockRejectedValue(new Error("503"));
+  const { rows, totals } = await load();
+  expect(rows.find((row) => row.sku === "a")).toMatchObject({ costo: 59, margen: 59 });
+  expect(rows.find((row) => row.sku === "b")).toMatchObject({ costo: null, margen: null });
+  expect(totals).toMatchObject({ costo: 59, margen: 59, sinCosto: { productos: 1, ingreso: 79, noLeido: true } });
+});
+
+it("un promedio guardado en 0 es 0, no el costo escrito: no muestra margen y se avisa", async () => {
+  orders(order([item("cero", 79), item("a", 118)]));
+  averages({ cero: 0, a: 50 });
+  catalog([{ id: "cero", priceBase: "36.10", priceVta: "79.00" }]);
+  const { rows, totals, byDay } = await load();
+  expect(rows.find((row) => row.sku === "cero")).toMatchObject({ costo: 0, margen: null, pctMargen: null });
+  expect(totals).toMatchObject({ costo: 59, margen: 59, pctMargen: 50, sinCosto: { productos: 1, ingreso: 79 } });
+  expect(totals.sinCosto?.noLeido).toBeUndefined();
+  expect(byDay[0].sinCosto).toMatchObject({ productos: 1, ingreso: 79 });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("si todo lo vendido tiene promedio 0, el total es 0 y sin margen", async () => {
+  orders(order([item("cero", 79)]));
+  averages({ cero: 0 });
+  expect((await load()).totals).toMatchObject({ costo: 0, margen: null, pctMargen: null });
 });
 
 describe("toEffectiveRecord: aviso de costo incompleto", () => {

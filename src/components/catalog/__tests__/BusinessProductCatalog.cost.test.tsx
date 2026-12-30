@@ -125,6 +125,7 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
 
   it("un clic abre el editor y guarda tras la doble confirmación", async () => {
     const user = userEvent.setup();
+    const invalidate = jest.spyOn(QueryClient.prototype, "invalidateQueries");
     renderCatalog();
     await user.click(await costReady("Gorra"));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Gorra" });
@@ -147,6 +148,9 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     await user.click(within(second).getByRole("button", { name: "Confirmar y guardar" }));
 
     await waitFor(() => expect(savedItems()).toEqual([[{ variantId: "v4", averageCost: 9.9 }]]));
+    // El costo de un pack se calcula con sus componentes: también se vuelve a pedir.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["pack-component-costs"] })));
+    invalidate.mockRestore();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(costButton(await rowOf("Gorra"))).toHaveTextContent(/S\/\s*9\.90/);
     expect(await rowOf("Gorra")).not.toHaveTextContent("Sin registrar en Inventario");

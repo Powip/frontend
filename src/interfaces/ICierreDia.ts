@@ -48,12 +48,14 @@ export interface CierreDiaFormInput extends CierreDiaFunnel {
   upsells: number;
 }
 
-/** Lo vendido que no tiene costo conocido: el costo y el margen que se muestran no lo incluyen. */
+/** Lo vendido sin costo conocido o con costo promedio 0: el margen que se muestra no lo tiene en cuenta. */
 export interface CierreDiaSinCosto {
-  /** Productos (variantes) vendidos sin costo. */
+  /** Productos (variantes) vendidos sin costo o con promedio 0. */
   productos: number;
   /** Lo que se cobró por ellos. */
   ingreso: number;
+  /** Falló la lectura de costos: no se sabe si falta el costo. */
+  noLeido?: boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ export interface CierreDiaProductoRow extends CierreDiaFunnel {
   sku: string;
   upsell: number;
   ingreso: number;
-  /** Con IGV, igual que el ingreso. `null` = sin costo: no se calcula margen. */
+  /** Con IGV, igual que el ingreso. `null` = sin costo. Sin costo o con costo 0 no se calcula margen. */
   costo: number | null;
   margen: number | null;
   pctMargen: number | null;
