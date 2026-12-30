@@ -73,4 +73,33 @@ describe("menú propio del CRM (v19 cap. 5)", () => {
     const g = groupCrmTabs([extra, ...VENTAS_CHAT_TABS]);
     expect(g[g.length - 1]).toEqual({ group: "Más", tabs: [extra] });
   });
+  it("Revisión 4: «Ajustes» y «Qué cambió» van fijos al pie; solo se desliza lo de arriba", () => {
+    render(
+      <div data-testid="app-scroll">
+        <CrmSideMenu tabs={visibleCrmTabs({ isAdmin: true, pauPaid: true })} pathname={BANDEJA} focused={false} />
+      </div>,
+    );
+    const pinned = screen.getByTestId("crm-side-menu-pinned");
+    const scroll = screen.getByTestId("crm-side-menu-scroll");
+    expect(within(pinned).getByRole("link", { name: "Ajustes" })).toBeInTheDocument();
+    expect(within(pinned).getByRole("link", { name: /Equipo y colas/ })).toBeInTheDocument();
+    expect(within(pinned).getByRole("button", { name: /Qué cambió y dónde quedó/ })).toBeInTheDocument();
+    expect(within(scroll).queryByRole("link", { name: "Ajustes" })).not.toBeInTheDocument();
+    expect(scroll.className).toContain("overflow-y-auto");
+    expect(pinned.className).toContain("shrink-0");
+    // El alto sale del área con scroll de la app, no de la ventana entera.
+    expect(screen.getByRole("navigation", { name: "Ventas por chat" }).style.maxHeight).not.toBe("");
+  });
+
+  it("vista enfocada: los íconos de Ajustes también quedan al pie", () => {
+    render(<CrmSideMenu tabs={visibleCrmTabs({ isAdmin: true, pauPaid: true })} pathname={BANDEJA} focused />);
+    expect(within(screen.getByTestId("crm-side-menu-pinned")).getByRole("link", { name: "Ajustes" })).toBeInTheDocument();
+  });
+
+  it("la vendedora (sin grupo Ajustes) conserva el pie con «Qué cambió»", () => {
+    render(<CrmSideMenu tabs={visibleCrmTabs({ isAdmin: false, pauPaid: true })} pathname={BANDEJA} focused={false} />);
+    const pinned = screen.getByTestId("crm-side-menu-pinned");
+    expect(within(pinned).queryAllByRole("link")).toHaveLength(0);
+    expect(within(pinned).getByRole("button", { name: /Qué cambió/ })).toBeInTheDocument();
+  });
 });
