@@ -136,7 +136,7 @@ describe("pastilla de provincia con la política de la tienda (cap. 11)", () => 
 });
 
 describe("producto de la conversación (CRM v19, cap. 35)", () => {
-  it("muestra el producto del anuncio primero, con su fuente en gris, sin repetir la pastilla del anuncio", async () => {
+  it("muestra el producto del anuncio primero, con su fuente en gris, y la pastilla del anuncio con su precio (mockup v19)", async () => {
     s.getConversationContext.mockResolvedValue(
       ctx({
         adProduct: { adId: "1", productId: "p-chompa", name: "Chompa Ovejera", price: 99 },
@@ -147,7 +147,19 @@ describe("producto de la conversación (CRM v19, cap. 35)", () => {
     const chip = await screen.findByTestId("conversation-product");
     expect(chip).toHaveTextContent("Producto: Chompa Ovejera");
     expect(chip).toHaveTextContent("Llegó por el anuncio «Chompa Ovejera Beige»");
-    expect(screen.queryByText(/Producto del anuncio:/)).not.toBeInTheDocument();
+    // Doc v19 (cap. 35) y mockup: chip morado «Producto del anuncio: {nombre} · S/ {precio de pauta}».
+    expect(screen.getByText("Producto del anuncio: Chompa Ovejera · S/ 99.00")).toBeInTheDocument();
+  });
+
+  it("pone los controles extra (interruptor de Pau) en la fila de contexto", async () => {
+    s.getConversationContext.mockResolvedValue(ctx());
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ChatContextBar conversation={conv} windowOpen onFill={jest.fn()} extra={<button type="button">Pau activo en este chat</button>} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Pau activo en este chat" })).toBeInTheDocument();
   });
 
   it("sin detectar sale en amarillo y la vendedora elige entre los productos activos", async () => {
@@ -249,6 +261,17 @@ describe("ChatContextBar (CRM v16 fase 3)", () => {
     setup();
     const bar = within(await screen.findByTestId("agencies-bar"));
     expect(await bar.findByText(/Sin agencias en la API para esta ciudad/)).toBeInTheDocument();
+  });
+
+  it("si la API del courier falla no dice «sin agencias»: avisa que no se pudo consultar", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ zone: { zone: "provincia", city: "Arequipa", source: "cliente", label: "lo dijo el cliente" }, showAgencies: true }),
+    );
+    s.getAgenciesForCity.mockRejectedValue(new Error("Shalom no está configurado en el servidor"));
+    setup();
+    const bar = within(await screen.findByTestId("agencies-bar"));
+    expect(await bar.findByText("No se pudo consultar las agencias ahora · pide la dirección")).toBeInTheDocument();
+    expect(bar.queryByText(/Sin agencias en la API/)).not.toBeInTheDocument();
   });
 
   it("elegir una agencia la guarda y deja el mensaje en la caja", async () => {

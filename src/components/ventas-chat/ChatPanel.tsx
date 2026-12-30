@@ -62,6 +62,8 @@ import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
 import QueueReasonBar from "./QueueReasonBar";
 import ChatContextBar from "./ChatContextBar";
+import PauPauseButton from "./PauPauseButton";
+import { AdArrivalNote } from "./ChatAdSignalSection";
 import { QuickChips, SaleStepsBar } from "./ChatSaleGuide";
 import SendLinkButton from "./SendLinkButton";
 import SuggestionCard from "./SuggestionCard";
@@ -465,10 +467,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const canCall = canTemplate && !!callPermission.data?.canCall;
 
   return (
-    <div className="flex h-full min-h-0">
+    // Celular: cabecera, contexto y caja de respuesta no caben con el hilo en 844 px; la columna
+    // crece y la página scrollea, con el hilo a media pantalla para que siempre se lean los mensajes.
+    <div className="flex h-full min-h-0 max-md:h-auto">
     <div
       className={cn(
-        "flex h-full min-h-0 min-w-0 flex-1 flex-col",
+        "flex h-full min-h-0 min-w-0 flex-1 flex-col max-md:h-auto",
       )}
       data-testid="chat-column"
     >
@@ -511,6 +515,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           setMode("message");
           setText(t);
         }}
+        extra={!closed ? <PauPauseButton conversation={conversation} /> : null}
       />
       <SaleStepsBar conversation={conversation} text={text} onFill={setContentText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
@@ -522,7 +527,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsert={insertInMessage}
       />
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col max-md:flex-none">
       <div
         ref={messagesRef}
         onScroll={(e) => {
@@ -531,7 +536,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           pinned.current = atEnd;
           if (atEnd) setNewBelow(false);
         }}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3 max-md:h-[50dvh] max-md:flex-none"
         data-testid="messages"
       >
         {msgsQuery.isLoading && (
@@ -551,6 +556,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             </Button>
           </div>
         )}
+        {msgsQuery.data && !msgsQuery.data.hasMore && <AdArrivalNote conversationId={conversation.id} />}
         {groups.map((g) => (
           <section key={g.day} className="space-y-2">
             <p className="text-center text-xs text-muted-foreground">
@@ -590,6 +596,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           <SuggestionCard
             conversationId={conversation.id}
             suggestion={suggestion}
+            // Mockup v19: la sugerencia va en una línea en las dos vistas; «Ver más» abre la tarjeta.
+            compact
             text={text}
             onFill={setText}
             onEdit={(t) => {

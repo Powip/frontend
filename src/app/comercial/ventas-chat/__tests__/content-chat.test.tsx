@@ -407,9 +407,17 @@ describe("Chat · pantalla del mockup 152", () => {
     expect(screen.queryByTestId("promo-banner")).not.toBeInTheDocument();
   });
 
+  // Mockup v19: la sugerencia sale en una línea; «Ver más» abre la tarjeta completa.
+  const fullCard = async () => {
+    const line = await screen.findByTestId("suggestion-card");
+    const more = within(line).queryByRole("button", { name: "Ver más" });
+    if (more) fireEvent.click(more);
+    return within(await screen.findByTestId("suggestion-card"));
+  };
+
   it("tarjeta «Sugerencia · paso N de M»: Usar llena la caja, Descartar la quita, nada se envía", async () => {
     setup({ scriptStep: 1 });
-    const card = within(await screen.findByTestId("suggestion-card"));
+    const card = await fullCard();
     expect(card.getByText("Sugerencia · paso 2 de 2")).toBeInTheDocument();
     expect(card.getByText("Cuesta S/ 50")).toBeInTheDocument();
     expect(card.getByText(/Enviar también/)).toBeInTheDocument();
@@ -435,20 +443,20 @@ describe("Chat · pantalla del mockup 152", () => {
       },
     });
     setup();
-    const card = within(await screen.findByTestId("suggestion-card"));
+    const card = await fullCard();
     expect(await card.findByText("Responde la objeción del cliente")).toBeInTheDocument();
     expect(card.getByTestId("suggestion-source")).toHaveTextContent(label);
   });
 
   it("sin objeción la sugerencia sale del guion: Reglas", async () => {
     setup();
-    const card = within(await screen.findByTestId("suggestion-card"));
+    const card = await fullCard();
     expect(card.getByTestId("suggestion-source")).toHaveTextContent("Reglas");
   });
 
   it("Descartar oculta la sugerencia sin tocar la caja", async () => {
     setup();
-    const card = within(await screen.findByTestId("suggestion-card"));
+    const card = await fullCard();
     fireEvent.click(card.getByRole("button", { name: "Descartar" }));
     expect(screen.queryByTestId("suggestion-card")).not.toBeInTheDocument();
     expect(await box()).toHaveValue("");

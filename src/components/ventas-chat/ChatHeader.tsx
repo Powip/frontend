@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BellPlus, Check, MoreHorizontal, Megaphone, PanelRight } from "lucide-react";
+import { ArrowLeft, BellPlus, Check, Flag, MoreHorizontal, Megaphone, PanelRight, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,7 +18,6 @@ import { LostChatButton } from "./ChatPlanningSections";
 import LostReasonDialog from "./LostReasonDialog";
 import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
-import PauPauseButton from "./PauPauseButton";
 import { ContactAvatar } from "./ContactAvatar";
 import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
@@ -45,6 +44,10 @@ export function useStoreName(storeId: string | null | undefined): string | null 
   return stores.find((s) => s.id === storeId)?.name ?? null;
 }
 
+/** Control de la cabecera con su etiqueta arriba (mockup v19: «Etapa · auto» y «Vendedora»). */
+const HEADER_CTL = "flex min-w-0 flex-col gap-0.5 max-sm:flex-1 sm:w-[9.5rem]";
+const HEADER_CTL_LABEL = "text-[10px] font-semibold uppercase tracking-wide text-muted-foreground";
+
 /** Etapa en línea: al elegir «perdida» pide el motivo, como el botón «Perdido». */
 function StageSelect({ conversation }: { conversation: Conversation }) {
   const { phoneMasked } = useCrmMe();
@@ -61,11 +64,11 @@ function StageSelect({ conversation }: { conversation: Conversation }) {
     else update.mutate({ stageId: stage.id });
   };
   return (
-    <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <span className="w-16 shrink-0">Etapa</span>
+    <label className={HEADER_CTL}>
+      <span className={HEADER_CTL_LABEL}>Etapa · auto</span>
       <select
         aria-label="Etapa del chat"
-        className={cn(NATIVE_SELECT_CLASS, "h-8 w-full flex-1 text-xs")}
+        className={cn(NATIVE_SELECT_CLASS, "h-8 w-full text-xs")}
         value={current?.id ?? ""}
         disabled={update.isPending}
         onChange={(e) => change(e.target.value)}
@@ -106,11 +109,11 @@ function SellerSelect({ conversation }: { conversation: Conversation }) {
   const current = conversation.assignedUserId ?? "";
   const known = !current || people.some((p) => p.userId === current);
   return (
-    <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <span className="w-16 shrink-0">Vendedora</span>
+    <label className={HEADER_CTL}>
+      <span className={HEADER_CTL_LABEL}>Vendedora</span>
       <select
         aria-label="Vendedora del chat"
-        className={cn(NATIVE_SELECT_CLASS, "h-8 w-full flex-1 text-xs")}
+        className={cn(NATIVE_SELECT_CLASS, "h-8 w-full text-xs")}
         value={current}
         disabled={reassign.isPending || update.isPending}
         onChange={(e) => {
@@ -151,8 +154,10 @@ function AdOrigin({ conversationId }: { conversationId: string }) {
 }
 
 /**
- * Cabecera compacta del chat (mockup 152): fila 1 con cliente, tienda, origen y acciones
- * principales; fila 2 con Etapa y Vendedora en línea y acciones secundarias como íconos.
+ * Cabecera compacta del chat (mockup 152 y v19): cliente, tienda y origen; Etapa y Vendedora a la
+ * vista; «Cerrar venta» y las acciones como íconos con title (llamar, recordatorio, cerrar chat,
+ * panel del pedido). Lo de menos uso queda en «Más acciones». Si no cabe, baja de fila.
+ * «Pau activo / pausado en este chat» va en la fila de contexto (cap. 7), no aquí.
  */
 export default function ChatHeader({
   conversation,
@@ -208,7 +213,8 @@ export default function ChatHeader({
           <ArrowLeft />
         </Button>
         <ContactAvatar photoUrl={conversation.contactPhotoUrl} label={name} className="h-8 w-8 text-xs" />
-        <div className="min-w-0 flex-1">
+        {/* Ancho mínimo: si no cabe con Etapa y Vendedora, estas bajan de fila y el nombre no queda en «M…». */}
+        <div className="min-w-[11rem] flex-1">
           <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
             <span className="min-w-0 truncate" title={name}>
               {name}
@@ -227,8 +233,11 @@ export default function ChatHeader({
             <AdOrigin conversationId={conversation.id} />
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:justify-end" data-testid="chat-header-actions">
-          {!closed && <PauPauseButton conversation={conversation} />}
+        <div className="flex min-w-0 items-end gap-2 max-sm:w-full" data-testid="chat-header-controls">
+          <StageSelect conversation={conversation} />
+          {isSupervisor && <SellerSelect conversation={conversation} />}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:justify-end" data-testid="chat-header-actions">
           {!closed && (
             <Button size="sm" onClick={() => router.push(crearPedidoUrl(conversation))}>
               <Check /> Cerrar venta
@@ -242,11 +251,26 @@ export default function ChatHeader({
           >
             {mine ? "Soltar" : "Tomar"}
           </Button>
+          <ChatCallButtons conversation={conversation} compact />
+          <Button size="icon-sm" variant="outline" aria-label="Recordatorio" title="Recordatorio" onClick={() => setReminder(true)}>
+            <BellPlus />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label={closed ? "Reabrir chat" : "Cerrar chat"}
+            title={closed ? "Reabrir chat" : "Cerrar chat"}
+            disabled={update.isPending}
+            onClick={() => update.mutate({ status: closed ? "open" : "closed" })}
+          >
+            {closed ? <RotateCcw /> : <Flag />}
+          </Button>
           <Button
             size="icon-sm"
             variant="outline"
             className={panelButtonClassName}
             aria-label="Cliente y pedido"
+            title="Mostrar el panel del pedido"
             onClick={onOpenPanel}
           >
             <PanelRight />
@@ -271,37 +295,10 @@ export default function ChatHeader({
                 !menuOpen && "hidden",
               )}
             >
-              <StageSelect conversation={conversation} />
-              {isSupervisor && <SellerSelect conversation={conversation} />}
               <div className="flex items-center gap-1.5">
-                <ChatCallButtons conversation={conversation} compact />
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label="Recordatorio"
-                  title="Recordatorio"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setReminder(true);
-                  }}
-                >
-                  <BellPlus />
-                </Button>
                 <ThinkingButton conversation={conversation} compact />
                 {!closed && <LostChatButton conversation={conversation} compact />}
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="w-full"
-                disabled={update.isPending}
-                onClick={() => {
-                  setMenuOpen(false);
-                  update.mutate({ status: closed ? "open" : "closed" });
-                }}
-              >
-                {closed ? "Reabrir" : "Cerrar chat"}
-              </Button>
             </div>
           </div>
         </div>

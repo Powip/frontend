@@ -43,6 +43,8 @@ jest.mock("../SuggestionCard", () => ({ __esModule: true, default: () => null })
 jest.mock("../PauChatBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../QueueReasonBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../ChatContextBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../PauPauseButton", () => ({ __esModule: true, default: () => null }));
+jest.mock("../ChatAdSignalSection", () => ({ __esModule: true, default: () => null, AdArrivalNote: () => null }));
 jest.mock("@/hooks/useCrmContext", () => ({ useConversationContext: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useCrmStoreProducts", () => ({ useStoreProducts: () => ({ data: undefined }) }));
 jest.mock("../QuickRepliesBar", () => ({ __esModule: true, default: () => null }));

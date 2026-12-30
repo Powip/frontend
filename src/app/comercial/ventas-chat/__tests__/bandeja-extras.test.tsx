@@ -645,6 +645,24 @@ describe("Bandeja por colas (CRM v16)", () => {
   });
 });
 
+describe("cabecera del chat (CRM v19, mockup)", () => {
+  it("muestra Etapa, llamar, recordatorio y cerrar chat sin abrir «Más acciones»", async () => {
+    s.listPipelines.mockResolvedValue([pipeline]);
+    setup(conv({ pipelineId: "p1", stageId: "s1" }));
+    const header = within(await screen.findByTestId("chat-header"));
+    const controls = within(header.getByTestId("chat-header-controls"));
+    expect(await controls.findByRole("combobox", { name: "Etapa del chat" })).toBeVisible();
+    expect(controls.getByText("Etapa · auto")).toBeInTheDocument();
+    const actions = within(header.getByTestId("chat-header-actions"));
+    expect(actions.getByRole("button", { name: "Recordatorio" })).toHaveAttribute("title", "Recordatorio");
+    expect(actions.getByRole("button", { name: "Cerrar chat" })).toHaveAttribute("title", "Cerrar chat");
+    expect(actions.getByRole("button", { name: "Registrar llamada" })).toBeInTheDocument();
+    // «Lo está pensando» y «Perdido» siguen en «Más acciones» (no se quita nada).
+    const menu = within(header.getByTestId("chat-more-menu"));
+    expect(menu.queryByRole("combobox", { name: "Etapa del chat" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
   const queuesOn = () =>
     summary({
@@ -661,6 +679,9 @@ describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
     const btn = await screen.findByTestId("pau-pause-btn");
     expect(btn).toHaveAccessibleName("Pau activo en este chat");
     expect(btn).toHaveAttribute("title", "Pausa a Pau solo en este chat");
+    // CRM v19 (cap. 8): va en la fila de contexto del chat, no en la cabecera.
+    expect(screen.getByTestId("chat-context-bar")).toContainElement(btn);
+    expect(screen.getByTestId("chat-header")).not.toContainElement(btn);
     // El interruptor ya no se repite en la barra de Pau.
     const pau = within(await screen.findByRole("region", { name: "Pau" }));
     expect(pau.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();

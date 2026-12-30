@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertCircle, MapPin, Package, Truck } from "lucide-react";
 import { toast } from "sonner";
 
@@ -86,10 +86,13 @@ export default function ChatContextBar({
   conversation,
   windowOpen,
   onFill,
+  extra,
 }: {
   conversation: Conversation;
   windowOpen: boolean;
   onFill: (text: string) => void;
+  /** Controles que van al final de la fila de contexto (cap. 8: «Pau activo / pausado en este chat»). */
+  extra?: ReactNode;
 }) {
   const q = useConversationContext(conversation.id);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -102,12 +105,19 @@ export default function ChatContextBar({
   const provincia = q.data?.zone?.zone === "provincia";
   const policy = useStorePolicy(storeId, provincia && !!storeId).data;
   const ctx = q.data;
-  if (!ctx) return null;
+  // Sin contexto (cargando o ms-crm no responde) el interruptor de Pau sigue a mano; vacío no ocupa alto.
+  if (!ctx)
+    return extra ? (
+      <div data-testid="chat-context-bar" className="flex flex-wrap items-center gap-1.5 border-b px-3 py-1.5 empty:hidden">
+        {extra}
+      </div>
+    ) : null;
   const order = ctx.openOrder;
   const city = ctx.zone?.zone === "provincia" ? (ctx.zone.city ?? "") : "";
 
   return (
-    <div data-testid="chat-context-bar" className="border-b">
+    // En celular la franja tiene tope de alto y scroll propio: los mensajes siguen a la vista.
+    <div data-testid="chat-context-bar" className="border-b max-md:max-h-[22dvh] max-md:overflow-y-auto">
       {order && (
         <div
           data-testid="open-order-bar"
@@ -159,6 +169,8 @@ export default function ChatContextBar({
             busy={setProduct.isPending}
           />
         )}
+        {/* Mockup v19: «Pau activo en este chat» va junto al producto, en la primera fila. */}
+        {extra}
         {ctx.zone ? (
           <button
             type="button"
@@ -181,8 +193,8 @@ export default function ChatContextBar({
             {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
           </span>
         )}
-        {ctx.adProduct?.name && ctx.product?.source !== "ad" && (
-          <span className={PILL_PURPLE}>
+        {ctx.adProduct?.name && (
+          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>
             Producto del anuncio: {ctx.adProduct.name}
             {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
           </span>
@@ -253,6 +265,11 @@ function AgenciesBar({
   if (ctx.agencies.olva) counts.push(["olva", olva.data ? olva.data.length : null]);
   const loading = (ctx.agencies.shalom && shalom.isLoading) || (ctx.agencies.olva && olva.isLoading);
   const none = !loading && (!city || counts.every(([, n]) => !n));
+  // Si la consulta al courier falló (API caída o sin configurar) no es lo mismo que «no hay agencias».
+  const failed =
+    !!city &&
+    counts.every(([, n]) => !n) &&
+    ((ctx.agencies.shalom && shalom.isError) || (ctx.agencies.olva && olva.isError));
   return (
     <div
       data-testid="agencies-bar"
@@ -270,6 +287,10 @@ function AgenciesBar({
       </span>
       {loading ? (
         <span className="text-xs text-muted-foreground">Buscando agencias…</span>
+      ) : failed ? (
+        <span className="text-xs text-muted-foreground" data-testid="agencies-error">
+          No se pudo consultar las agencias ahora · pide la dirección
+        </span>
       ) : none ? (
         <span className="text-xs text-muted-foreground">Sin agencias en la API para esta ciudad · pide la dirección</span>
       ) : (
