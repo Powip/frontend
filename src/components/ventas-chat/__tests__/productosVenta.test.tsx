@@ -35,7 +35,9 @@ jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { user: { i
 jest.mock("next/link", () => ({ __esModule: true, default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 const noop = () => ({ mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false });
 let mockSheets: Sheet[] = [];
+let mockLastUnits = 3;
 jest.mock("@/hooks/useCrmContent", () => ({
+  useScript: () => ({ data: { closingRules: { lastUnits: mockLastUnits } } }),
   useSheets: () => ({ data: mockSheets }),
   useMaterialActions: () => ({ create: noop(), update: noop(), remove: noop(), upload: noop() }),
 }));
@@ -155,6 +157,17 @@ describe("ProductosVentaView", () => {
     const row = screen.getByTestId("store-product-row");
     expect(row).toHaveTextContent("agotado");
     expect(row).not.toHaveTextContent("últimas");
+  });
+
+  it("CRM v19 U.4: sin almacén asignado no dice agotado; el umbral sale de Reglas de cierre", () => {
+    mockLastUnits = 5;
+    listState = { data: [product({ stock: null, lastUnits: false, noWarehouse: true })] };
+    render(<ProductosVentaView />);
+    const row = screen.getByTestId("store-product-row");
+    expect(row).toHaveTextContent("Sin almacén asignado");
+    expect(row).not.toHaveTextContent("agotado");
+    expect(screen.getByText("5 o menos en stock")).toBeInTheDocument();
+    mockLastUnits = 3;
   });
 
   it("el switch activa o apaga el producto en el chat", () => {

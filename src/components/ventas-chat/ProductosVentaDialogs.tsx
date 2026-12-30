@@ -18,7 +18,7 @@ import { crmError } from "@/services/crmService";
 import { useAddStoreProducts, useStoreCatalog, useUpdateStoreProduct } from "@/hooks/useCrmStoreProducts";
 import { UPSELLS_MAX, type StoreProduct } from "@/types/crmStoreProducts";
 import { formatMoney, NATIVE_SELECT_CLASS } from "./format";
-import { draftOf, groupCatalog, patchFromDraft, type VentaDraft } from "./productosVenta";
+import { draftOf, groupCatalog, NO_WAREHOUSE_TEXT, patchFromDraft, type VentaDraft } from "./productosVenta";
 
 export function ProductThumb({ url, name }: { url: string | null; name: string }) {
   if (!url)
@@ -190,7 +190,12 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
         <DialogHeader>
           <DialogTitle className="break-words">{product.name ?? "Producto"}</DialogTitle>
           <DialogDescription>
-            {product.stock === null ? "Stock sin confirmar" : `${product.stock} disponibles`} · {product.variants}{" "}
+            {product.noWarehouse
+              ? NO_WAREHOUSE_TEXT
+              : product.stock === null
+                ? "Stock sin confirmar"
+                : `${product.stock} disponibles`}{" "}
+            · {product.variants}{" "}
             {product.variants === 1 ? "variante" : "variantes"}
           </DialogDescription>
         </DialogHeader>

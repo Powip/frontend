@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
-import { useSheets } from "@/hooks/useCrmContent";
+import { useScript, useSheets } from "@/hooks/useCrmContent";
 import type { Sheet } from "@/types/crmContent";
 import {
   useRemoveStoreProduct,
@@ -32,6 +32,7 @@ import PacksTab from "./PacksTab";
 import {
   PRODUCTS_BANNER,
   PRODUCTS_EMPTY,
+  NO_WAREHOUSE_TEXT,
   PRODUCTS_EMPTY_HINT,
   productKpis,
 } from "./productosVenta";
@@ -144,7 +145,9 @@ function ProductRow({
         <span className="font-semibold tabular-nums">
           {p.stock === null ? "—" : p.stock}
         </span>
-        {p.stock === 0 ? (
+        {p.noWarehouse ? (
+          <p className="text-xs text-muted-foreground" data-testid="no-warehouse">{NO_WAREHOUSE_TEXT}</p>
+        ) : p.stock === 0 ? (
           <p className="text-xs text-red-600">agotado</p>
         ) : (
           p.lastUnits && <p className="text-xs text-amber-600">últimas</p>
@@ -228,6 +231,9 @@ export default function ProductosVentaView() {
   }, [storeId, isSupervisor]);
   const items = useMemo(() => list.data ?? [], [list.data]);
   const kpis = productKpis(items);
+  // CRM v19 (U.4): el umbral de «Últimas unidades» sale de Reglas de cierre (3 por defecto).
+  const script = useScript(true);
+  const lastUnitsMax = script.data?.closingRules?.lastUnits ?? 3;
   const existing = useMemo(
     () => new Set(items.map((p) => p.productId)),
     [items],
@@ -346,7 +352,7 @@ export default function ProductosVentaView() {
             <Kpi
               label="Últimas unidades"
               value={kpis.lastUnits}
-              hint="3 o menos en stock"
+              hint={`${lastUnitsMax} o menos en stock`}
               tone="amber"
             />
             <Kpi
