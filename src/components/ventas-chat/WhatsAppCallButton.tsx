@@ -46,7 +46,7 @@ export default function WhatsAppCallButton({
         })
       }
     >
-      <PhoneCall /> {mustAsk ? askLabel : "Llamar"}
+      <PhoneCall /> <span className="max-sm:sr-only">{mustAsk ? askLabel : "Llamar"}</span>
     </Button>
   );
 }

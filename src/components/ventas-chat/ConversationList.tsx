@@ -232,7 +232,7 @@ export default function ConversationList({
             )}
           >
             <SlidersHorizontal className="h-4 w-4" aria-hidden />
-            Filtros
+            <span className="max-sm:sr-only">Filtros</span>
             {activeFilters > 0 && (
               <span
                 data-testid="filters-count"

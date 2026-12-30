@@ -29,7 +29,7 @@ export default function DayStrip({ storeId, queue, onDetail, onIndicator }: Prop
     <section
       aria-label="Ventas de hoy"
       data-testid="day-strip"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border bg-card px-4 py-2.5 text-[13px] shadow-sm"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border bg-card px-4 py-2.5 text-[13px] shadow-sm max-md:flex-nowrap max-md:overflow-x-auto max-md:whitespace-nowrap max-md:[scrollbar-width:none]"
     >
       <b className="whitespace-nowrap">{day && day.who !== "all" ? "Mi día" : "Ventas de hoy"}</b>
       {day && (
