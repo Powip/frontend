@@ -107,20 +107,31 @@ export function SaleAssignmentStatus({
   );
 }
 
+/** La venta pendiente se registró desde un chat que oculta el teléfono. */
+export function isHiddenPhoneOperation(operation: PendingSaleOperation): boolean {
+  return /[?&]crmPhoneHidden=1(&|$)/.test(operation.url);
+}
+
 export function PendingSaleRecovery({
   operation,
   storageKey,
   onResolved,
   onCorrect,
   disabled = false,
+  requestParams,
 }: {
   operation: PendingSaleOperation;
   storageKey: string;
+  /** Marca de la venta desde un chat que oculta el teléfono: la consulta debe volver con el número tapado. */
+  requestParams?: Record<string, string>;
   onResolved: (order: OrderHeader) => void;
   onCorrect: () => void;
   disabled?: boolean;
 }) {
   const [retryRejected, setRetryRejected] = useState(false);
+  // La operación guardada desde un chat que oculta el teléfono lleva la marca en su URL: se respeta aunque ahora
+  // «Registrar venta» se haya abierto sin el chat.
+  const statusParams = requestParams ?? (isHiddenPhoneOperation(operation) ? { crmPhoneHidden: "1" } : undefined);
   const canCorrect = operation.definitiveRejection || retryRejected;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -138,7 +149,7 @@ export function PendingSaleRecovery({
     try {
       let order: OrderHeader;
       try {
-        order = await getSaleOperation<OrderHeader>(operation.operationId);
+        order = await getSaleOperation<OrderHeader>(operation.operationId, statusParams);
       } catch (reason) {
         if ((reason as { response?: { status?: number } })?.response?.status !== 404) throw reason;
         if (!alive.current) return;
@@ -172,7 +183,7 @@ export function PendingSaleRecovery({
     setBusy(true);
     setError("");
     try {
-      const result = await getSaleOperation<OrderHeader>(operation.operationId);
+      const result = await getSaleOperation<OrderHeader>(operation.operationId, statusParams);
       persistSaleOperation(storageKey, null);
       if (alive.current) onResolved(result);
     } catch (reason) {

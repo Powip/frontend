@@ -2,7 +2,13 @@ import { toast } from "sonner";
 import { SalesChannel } from "@/enum/Order.enum";
 import { isMaskedPhone } from "@/lib/crmPhone";
 import type { Client } from "@/interfaces/ICliente";
-import { createClient, updateClient, type UpdateClientPayload } from "@/services/clients.service";
+import {
+  createClient,
+  fetchClientByPhone,
+  fetchClientsByCompany,
+  updateClient,
+  type UpdateClientPayload,
+} from "@/services/clients.service";
 import { createConversationClient, linkConversationOrder } from "@/services/crmService";
 import type { SaleSalesChannel } from "@/services/saleContextService";
 
@@ -55,8 +61,42 @@ export function chatHidesPhone(ctx: CrmSaleContext | null): boolean {
 }
 
 /**
- * ms-ventas devuelve el teléfono sin máscara al actualizar la ficha. Si el que
- * ya se mostraba estaba oculto, se conserva oculto.
+ * Marca para ms-ventas en las peticiones de esta venta: con el teléfono oculto,
+ * sus respuestas traen todos los teléfonos tapados (no se ven en la pestaña Red).
+ */
+export const HIDDEN_PHONE_PARAMS = Object.freeze({ crmPhoneHidden: "1" });
+
+export function hiddenPhoneParams(ctx: CrmSaleContext | null): Record<string, string> | undefined {
+  return chatHidesPhone(ctx) ? { ...HIDDEN_PHONE_PARAMS } : undefined;
+}
+
+/** `url` con la marca de teléfono oculto si el chat lo oculta; si no, igual. */
+export function withHiddenPhone(url: string, ctx: CrmSaleContext | null): string {
+  if (!chatHidesPhone(ctx)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}crmPhoneHidden=1`;
+}
+
+/** `updateClient` con la marca de teléfono oculto cuando el chat lo oculta. */
+export function updateSaleClient(ctx: CrmSaleContext | null, id: string, payload: UpdateClientPayload): Promise<Client> {
+  const params = hiddenPhoneParams(ctx);
+  return params ? updateClient(id, payload, params) : updateClient(id, payload);
+}
+
+/** Buscar cliente por teléfono (mismo criterio de marca). */
+export function findSaleClientByPhone(ctx: CrmSaleContext | null, companyId: string, phone: string): Promise<Client | null> {
+  const params = hiddenPhoneParams(ctx);
+  return params ? fetchClientByPhone(companyId, phone, params) : fetchClientByPhone(companyId, phone);
+}
+
+/** Clientes de la empresa para buscar por nombre o documento (mismo criterio de marca). */
+export function listSaleClients(ctx: CrmSaleContext | null, companyId: string): Promise<Client[]> {
+  const params = hiddenPhoneParams(ctx);
+  return params ? fetchClientsByCompany(companyId, params) : fetchClientsByCompany(companyId);
+}
+
+/**
+ * La ficha que devuelve ms-ventas puede traer el teléfono sin máscara (o con la
+ * máscara del servidor). Si el que ya se mostraba estaba oculto, se conserva.
  */
 export function keepHiddenPhone(next: Client, prev: Client | null | undefined): Client {
   return prev && isMaskedPhone(prev.phoneNumber) ? { ...next, phoneNumber: prev.phoneNumber } : next;
@@ -96,7 +136,7 @@ export async function createSaleClient(
   if (payload.googleMapsUrl) extras.googleMapsUrl = payload.googleMapsUrl;
   if (!Object.keys(extras).length) return created;
   try {
-    const updated = await updateClient(created.id, { companyId: payload.companyId, ...extras });
+    const updated = await updateSaleClient(ctx, created.id, { companyId: payload.companyId, ...extras });
     // La respuesta trae el número real: se conserva el que devolvió el CRM.
     return { ...updated, phoneNumber: created.phoneNumber };
   } catch {
