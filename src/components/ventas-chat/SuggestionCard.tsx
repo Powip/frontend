@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AlertCircle, ImageIcon, Sparkles } from "lucide-react";
+import { AlertCircle, ImageIcon, Paperclip, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ChatSuggestion } from "@/hooks/useChatSuggestion";
 import ConfirmDialog from "./ConfirmDialog";
@@ -60,9 +60,25 @@ export default function SuggestionCard({ conversationId, suggestion, text, onFil
         className="mb-2 flex items-center gap-2 rounded-xl border border-primary/35 bg-primary/5 px-3 py-1.5 text-[13px]"
       >
         <Sparkles className="h-[15px] w-[15px] shrink-0 text-primary" aria-hidden />
-        <span className="min-w-0 flex-1 truncate" title={suggestion.text}>
+        <span className="min-w-[5rem] flex-1 truncate" title={suggestion.text}>
           <b className="font-semibold text-primary">{lead}:</b> {suggestion.text}
         </span>
+        {/* Revisión 3: el adjunto que acompaña la sugerencia se ve antes de «Usar». */}
+        {material && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 max-w-[9rem] shrink-0 gap-1 px-2 text-xs"
+            title={`Enviar también: ${material.title}`}
+            aria-label={`Enviar también: ${material.title}`}
+            data-testid="suggestion-attachment"
+            onClick={() => onInsert(materialText(material))}
+          >
+            <Paperclip className="h-3.5 w-3.5" aria-hidden />
+            {/* En celular, solo el clip (el nombre va en title): el texto de la sugerencia no se aplasta. */}
+            <span className="truncate max-sm:hidden">{material.title}</span>
+          </Button>
+        )}
         <kbd className="hidden shrink-0 rounded border bg-background px-1.5 text-[11px] text-muted-foreground sm:inline">Tab</kbd>
         <Button size="sm" className="h-7 shrink-0" onClick={() => (text.trim() ? setConfirming(true) : fill())}>
           Usar

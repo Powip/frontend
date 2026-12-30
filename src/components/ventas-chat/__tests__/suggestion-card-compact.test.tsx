@@ -23,6 +23,7 @@ const suggestion = (over: Partial<ChatSuggestion> = {}) =>
 
 function setup(s: ChatSuggestion, compact: boolean) {
   const onFill = jest.fn();
+  const onInsert = jest.fn();
   render(
     <SuggestionCard
       conversationId="c1"
@@ -31,10 +32,10 @@ function setup(s: ChatSuggestion, compact: boolean) {
       text=""
       onFill={onFill}
       onEdit={jest.fn()}
-      onInsert={jest.fn()}
+      onInsert={onInsert}
     />,
   );
-  return { onFill };
+  return { onFill, onInsert };
 }
 
 describe("sugerencia en vista enfocada (mockup v19)", () => {
@@ -58,6 +59,19 @@ describe("sugerencia en vista enfocada (mockup v19)", () => {
     expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ver menos" }));
     expect(screen.getByTestId("suggestion-card")).toHaveAttribute("data-compact", "true");
+  });
+
+  it("Revisión 3: el adjunto que acompaña la sugerencia se ve antes de «Usar»", () => {
+    const material = { id: "m1", title: "Catálogo chompas", kind: "pdf", url: "https://x/c.pdf" };
+    const { onInsert } = setup(suggestion({ material } as unknown as Partial<ChatSuggestion>), true);
+    const chip = screen.getByTestId("suggestion-attachment");
+    expect(chip).toHaveTextContent("Catálogo chompas");
+    expect(chip).toHaveAttribute("title", "Enviar también: Catálogo chompas");
+    // Va antes de «Usar» en la misma línea.
+    const usar = screen.getByRole("button", { name: "Usar" });
+    expect(chip.compareDocumentPosition(usar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(chip);
+    expect(onInsert).toHaveBeenCalledWith("Catálogo chompas: https://x/c.pdf");
   });
 
   it("en vista completa queda la tarjeta de siempre", () => {
