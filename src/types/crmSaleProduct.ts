@@ -97,7 +97,8 @@ export interface QuickItem {
   mediaUrl: string | null;
   thumbUrl: string | null;
   wonRate: number | null;
-  origin: "objection" | "material" | "shortcut";
+  /** pack: promo de pack de Core del producto (cap. 38.3), con la foto del producto. */
+  origin: "objection" | "material" | "shortcut" | "pack";
   closes: string | null;
 }
 

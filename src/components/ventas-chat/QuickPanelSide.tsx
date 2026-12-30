@@ -247,6 +247,10 @@ export default function QuickPanelSide({
                               <DropdownMenuItem onSelect={() => void copy(item)}>Copiar texto</DropdownMenuItem>
                               {item.origin === "shortcut" ? (
                                 <DropdownMenuItem onSelect={onManage}>Editar atajo</DropdownMenuItem>
+                              ) : item.origin === "pack" ? (
+                                <DropdownMenuItem asChild>
+                                  <a href="/packs-promos">Editar en Packs y promos</a>
+                                </DropdownMenuItem>
                               ) : (
                                 <DropdownMenuItem asChild>
                                   <a
@@ -292,7 +296,8 @@ function Thumb({ url, name }: { url: string | null; name: string | null }) {
 }
 
 function ItemThumb({ item }: { item: QuickItem }) {
-  if (item.type === "imagenes" && item.thumbUrl) {
+  // Imagen del material, o el pack con la foto de su producto (cap. 38.3).
+  if ((item.type === "imagenes" || item.origin === "pack") && item.thumbUrl) {
     return <img src={item.thumbUrl} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />;
   }
   const Icon = item.type === "videos" ? Play : item.type === "audios" ? Mic : item.type === "imagenes" ? ImageIcon : MessageSquare;
