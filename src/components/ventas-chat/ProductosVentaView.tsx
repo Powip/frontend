@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Boxes, Clock, Images, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -219,6 +219,13 @@ export default function ProductosVentaView() {
   const [material, setMaterial] = useState<{ name: string; sheet: Sheet | null } | null>(null);
   const [rompeVisto, setRompeVisto] = useState<StoreProduct | null>(null);
   const [view, setView] = useState<"prod" | "promos" | "packs">("prod");
+  // CRM v19 (U.3): «Nuevo producto» de Guion y material llega con ?agregar=1 y abre «Agregar productos».
+  const askedAdd = useRef(false);
+  useEffect(() => {
+    if (askedAdd.current || !storeId || !isSupervisor) return;
+    askedAdd.current = true;
+    if (new URLSearchParams(window.location.search).get("agregar") === "1") setAdding(true);
+  }, [storeId, isSupervisor]);
   const items = useMemo(() => list.data ?? [], [list.data]);
   const kpis = productKpis(items);
   const existing = useMemo(

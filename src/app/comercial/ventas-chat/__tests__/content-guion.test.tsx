@@ -382,7 +382,9 @@ describe("Guion y material", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Material \(1\)/ }));
     expect(screen.getByRole("link", { name: "Abrir Foto frontal" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Nuevo producto/ }));
+    // CRM v19 (U.3): «Nuevo producto» lleva a Productos en venta › Agregar productos.
+    expect(screen.getByRole("link", { name: /Nuevo producto/ })).toHaveAttribute("href", "/comercial/ventas-chat/productos?agregar=1");
+    fireEvent.click(screen.getByRole("button", { name: "Ficha sin producto de Powip" }));
     fireEvent.change(await screen.findByLabelText("Nombre"), { target: { value: "Gorra" } });
     fireEvent.change(screen.getByLabelText("Precio"), { target: { value: "S/ 30" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar producto" }));
