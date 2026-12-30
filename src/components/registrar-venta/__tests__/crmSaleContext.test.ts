@@ -7,10 +7,12 @@ import {
   chatHidesPhone,
   createSaleClient,
   crmSalePayload,
+  hiddenPhoneParams,
   keepHiddenPhone,
   linkSaleToConversation,
   parseCrmSaleContext,
   pickWhatsappChannel,
+  withHiddenPhone,
 } from "../crmSaleContext";
 import type { SaleSalesChannel } from "@/services/saleContextService";
 import type { Client } from "@/interfaces/ICliente";
@@ -124,6 +126,17 @@ describe("teléfono oculto del chat", () => {
     expect(chatHidesPhone(null)).toBe(false);
   });
 
+  it("marca las peticiones a ms-ventas solo cuando el chat oculta el teléfono", () => {
+    const visible = parseCrmSaleContext(q("crmConversationId=c1&crmPhone=51999"));
+    expect(hiddenPhoneParams(hidden)).toEqual({ crmPhoneHidden: "1" });
+    expect(hiddenPhoneParams(visible)).toBeUndefined();
+    expect(hiddenPhoneParams(null)).toBeUndefined();
+    expect(withHiddenPhone("/ventas/order-header/manual", hidden)).toBe("/ventas/order-header/manual?crmPhoneHidden=1");
+    expect(withHiddenPhone("/ventas/x?a=1", hidden)).toBe("/ventas/x?a=1&crmPhoneHidden=1");
+    expect(withHiddenPhone("/ventas/order-header/manual", visible)).toBe("/ventas/order-header/manual");
+    expect(withHiddenPhone("/ventas/order-header/manual", null)).toBe("/ventas/order-header/manual");
+  });
+
   it("crea el cliente por el chat (número real en el servidor) y guarda el resto de datos", async () => {
     createFromChat.mockResolvedValue({ id: "cl1", phoneNumber: "+51 951 *** 245" });
     // ms-ventas responde con el número real: no debe salir de createSaleClient.
@@ -137,12 +150,12 @@ describe("teléfono oculto del chat", () => {
       district: "Miraflores",
       address: "Av. 1",
     });
-    expect(updateClient).toHaveBeenCalledWith("cl1", {
-      companyId: "co",
-      email: "a@b.pe",
-      documentType: "DNI",
-      documentNumber: "12345678",
-    });
+    // Con la marca, ms-ventas responde con el número tapado (no se ve en la pestaña Red).
+    expect(updateClient).toHaveBeenCalledWith(
+      "cl1",
+      { companyId: "co", email: "a@b.pe", documentType: "DNI", documentNumber: "12345678" },
+      { crmPhoneHidden: "1" },
+    );
     expect(client).toEqual({ id: "cl1", email: "a@b.pe", phoneNumber: "+51 951 *** 245" });
   });
 

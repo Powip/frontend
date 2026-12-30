@@ -29,7 +29,7 @@ import { HeaderConfig } from "@/components/header/HeaderConfig";
 import OrderReceiptModal from "@/components/modals/orderReceiptModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import SaleUnitSelection from "@/components/registrar-venta/SaleUnitSelection";
-import { PendingSaleRecovery, SaleAssignmentStatus } from "@/components/registrar-venta/SaleTrackingRecovery";
+import { isHiddenPhoneOperation, PendingSaleRecovery, SaleAssignmentStatus } from "@/components/registrar-venta/SaleTrackingRecovery";
 import { canCorrectTrackingRequest, getSaleUnits, isTracked, trackingError, type InventoryUnit } from "@/services/inventoryTrackingService";
 import { persistSaleOperation, readSaleOperation, saleOperationKey, validateSaleUnits, type PendingSaleOperation } from "@/services/saleTrackingService";
 import CartLines from "@/components/registrar-venta/CartLines";
@@ -59,10 +59,15 @@ import {
   chatHidesPhone,
   createSaleClient,
   crmSalePayload,
+  findSaleClientByPhone,
+  hiddenPhoneParams,
   keepHiddenPhone,
   linkSaleToConversation,
   parseCrmSaleContext,
+  listSaleClients,
   pickWhatsappChannel,
+  updateSaleClient,
+  withHiddenPhone,
 } from "@/components/registrar-venta/crmSaleContext";
 import { isMaskedPhone, toLocalPhone } from "@/lib/crmPhone";
 import { getConversationClient } from "@/services/crmService";
@@ -140,7 +145,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
-import { fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
+import { fetchClientByPhone } from "@/services/clients.service";
 import { getSaldoCliente, saldoQueEntra } from "@/services/saldoFavorService";
 import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
@@ -1315,9 +1320,9 @@ function RegistrarVentaContent() {
 
     try {
       const [byPhone, byText] = await Promise.allSettled([
-        intent.phone ? fetchClientByPhone(companyId, intent.phone) : Promise.resolve(null),
+        intent.phone ? findSaleClientByPhone(crmCtx, companyId, intent.phone) : Promise.resolve(null),
         intent.text
-          ? fetchClientsByCompany(companyId).then((clients) => matchClientsByNameOrDocument(clients, intent.text as string))
+          ? listSaleClients(crmCtx, companyId).then((clients) => matchClientsByNameOrDocument(clients, intent.text as string))
           : Promise.resolve([] as Client[]),
       ]);
       const matches = mergeClients(
@@ -1363,7 +1368,7 @@ function RegistrarVentaContent() {
     } finally {
       setLoadingClient(false);
     }
-  }, [clientQuery, companyId, leadId]);
+  }, [clientQuery, companyId, leadId, crmCtx]);
 
   const clearClient = () => {
     setClientQuery("");
@@ -1506,9 +1511,10 @@ function RegistrarVentaContent() {
   const [duplicatePhoneOwnerName, setDuplicatePhoneOwnerName] = useState<string | null>(null);
   useEffect(() => {
     setDuplicatePhoneOwnerName(null);
-    if (!duplicatePhone || !companyId) return;
+    // Con el teléfono oculto el marcador llega tapado: se bloquea igual, pero no se busca a su dueño.
+    if (!duplicatePhone || duplicatePhone.includes("*") || !companyId) return;
     let cancelled = false;
-    fetchClientByPhone(companyId, duplicatePhone)
+    findSaleClientByPhone(crmCtx, companyId, duplicatePhone)
       .then((owner) => {
         if (!cancelled) setDuplicatePhoneOwnerName(owner?.fullName ?? null);
       })
@@ -1516,7 +1522,7 @@ function RegistrarVentaContent() {
     return () => {
       cancelled = true;
     };
-  }, [duplicatePhone, companyId]);
+  }, [duplicatePhone, companyId, crmCtx]);
   const districtError = clientErrors.district ?? (
     isFound && !hasValidClientDistrict ? "Selecciona el distrito para continuar." : undefined
   );
@@ -1604,7 +1610,7 @@ function RegistrarVentaContent() {
       : undefined;
     if (!paymentId) {
       const fresh = await axiosAuth.get<{ payments?: ProofPayment[] }>(
-        `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${context.orderId}`,
+        withHiddenPhone(`${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${context.orderId}`, crmCtx),
       );
       if (!isCurrentEditor()) return false;
       paymentId = resolvePaymentProofTarget(fresh.data.payments ?? [], context);
@@ -1615,7 +1621,7 @@ function RegistrarVentaContent() {
     const formData = new FormData();
     formData.append("file", file);
     await axiosAuth.patch(
-      `${process.env.NEXT_PUBLIC_API_VENTAS}/payments/payments/${paymentId}/upload-proof`,
+      withHiddenPhone(`${process.env.NEXT_PUBLIC_API_VENTAS}/payments/payments/${paymentId}/upload-proof`, crmCtx),
       formData,
       { headers: { "Content-Type": "multipart/form-data" } },
     );
@@ -1687,6 +1693,8 @@ function RegistrarVentaContent() {
           }
           if (pendingProofUpload.commercialStage === "LEAD") { notifyCommercialChange(companyId, savedLeadId ?? undefined); resetForm(); router.push(savedLeadId ? commercialLeadHref(savedLeadId) : "/leads-comerciales"); return; }
           resetForm();
+          // Desde un chat se vuelve al chat, como al registrar: el recibo pediría el pedido sin tapar el teléfono.
+          if (crmCtx) { router.push(crmCtx.returnTo); return; }
           if (orderId && returnTo) {
             const sep = returnTo.includes("?") ? "&" : "?";
             router.replace(`${returnTo}${sep}updated=${encodeURIComponent(savedOrderId)}`);
@@ -1775,7 +1783,7 @@ function RegistrarVentaContent() {
       // Auto-guardar cambios del cliente si tiene modificaciones sin guardar
       else if (isFound && Object.keys(sharedClientChanges).length > 0 && clientFound?.id) {
         try {
-          const response = await updateClient(clientFound.id, {
+          const response = await updateSaleClient(crmCtx, clientFound.id, {
             companyId: auth?.company?.id,
             ...keepingOrderAddresses(sharedClientChanges),
             ...sharedClientChanges,
@@ -1935,16 +1943,18 @@ function RegistrarVentaContent() {
         }
         if (!orderId) {
           let createPayload: Record<string, unknown> = { ...payload, ...crmSalePayload(crmCtx) };
+          // Teléfono oculto en el chat: la respuesta del pedido llega con los teléfonos tapados.
+          const createUrl = withHiddenPhone(`${GATEWAY.ventas}/order-header/manual`, crmCtx);
           const conSeries = cart.some((item) => isTracked(item.trackingMode));
           // Con saldo a favor también: si la respuesta se pierde, repetir la venta gastaría saldo de más.
           if (conSeries || saldoAplicado > 0) {
             const operationId = crypto.randomUUID();
             createPayload = { ...(conSeries ? payload : createPayload), operationId };
-            const operation: PendingSaleOperation = { operationId, method: "post", url: `${GATEWAY.ventas}/order-header/manual`, payload: createPayload };
+            const operation: PendingSaleOperation = { operationId, method: "post", url: createUrl, payload: createPayload };
             persistSaleOperation(trackedSaleKey, operation);
             setPendingTrackedSale(operation);
           }
-          const response = await axiosAuth.post(`${GATEWAY.ventas}/order-header/manual`, createPayload);
+          const response = await axiosAuth.post(createUrl, createPayload);
           persistSaleOperation(trackedSaleKey, null);
           if (isCurrentEditor()) setPendingTrackedSale(null);
           if (!isCurrentEditor()) return;
@@ -1979,7 +1989,7 @@ function RegistrarVentaContent() {
 
           if (scheduledCallbackAt) {
             try {
-              await axiosAuth.patch(`${GATEWAY.ventas}/order-header/${createdOrderId}`, {
+              await axiosAuth.patch(withHiddenPhone(`${GATEWAY.ventas}/order-header/${createdOrderId}`, crmCtx), {
                 callbackAt: scheduledCallbackAt,
                 callStatus: "SCHEDULED",
               });
@@ -2423,7 +2433,7 @@ function RegistrarVentaContent() {
     }
 
     try {
-      const response = await updateClient(clientFound.id, {
+      const response = await updateSaleClient(crmCtx, clientFound.id, {
         companyId: auth.company.id,
         ...keepingOrderAddresses(sharedClientChanges),
         ...sharedClientChanges,
@@ -2903,11 +2913,25 @@ function RegistrarVentaContent() {
   return (
     <div className="flex h-screen w-full">
       <main className="flex-1 overflow-auto bg-gradient-to-b from-muted/40 to-transparent">
-        {pendingTrackedSale && <PendingSaleRecovery operation={pendingTrackedSale} storageKey={trackedSaleKey} disabled={isSubmitting} onCorrect={() => setPendingTrackedSale(null)} onResolved={(saved) => {
+        {pendingTrackedSale && <PendingSaleRecovery operation={pendingTrackedSale} storageKey={trackedSaleKey} disabled={isSubmitting} requestParams={hiddenPhoneParams(crmCtx)} onCorrect={() => setPendingTrackedSale(null)} onResolved={(saved) => {
+          const recovered = pendingTrackedSale;
           setPendingTrackedSale(null);
           toast.success("Venta recuperada. Revisa la confirmación de sus unidades.");
           if (paymentProofFile) toast.info("Vuelve a adjuntar el comprobante de pago si aún no se guardó.");
           if (orderId === saved.id) setOrderData(saved);
+          // Desde un chat se vuelve a él, como al registrar: abrir la edición mostraría el teléfono. Solo se enlaza
+          // si la venta se registró desde este mismo chat (la operación pendiente no es de un chat en particular).
+          else if (crmCtx) {
+            const ctx = crmCtx;
+            const sameChat = recovered?.payload.conversationId === ctx.conversationId;
+            void (sameChat ? linkSaleToConversation(ctx, { id: saved.id, orderNumber: saved.orderNumber }) : Promise.resolve(false)).finally(() => {
+              resetForm();
+              router.push(ctx.returnTo);
+            });
+          } else if (recovered && isHiddenPhoneOperation(recovered)) {
+            resetForm();
+            router.push("/ventas");
+          }
           else router.replace(`/registrar-venta?orderId=${encodeURIComponent(saved.id)}`);
         }} />}
         <fieldset disabled={Boolean(pendingTrackedSale)} className={pendingTrackedSale ? "pointer-events-none opacity-60" : ""}>

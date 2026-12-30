@@ -136,7 +136,8 @@ export const INCOMPLETE_FIELD_LABELS: Record<IncompleteClientField, string> = {
  * celular y pone este marcador en `reference`. Así no hace falta migración: el número queda en el
  * marcador y el dueño se busca por ese número. Al escribir un celular propio, el marcador deja de bloquear.
  */
-const DUPLICATE_PHONE_TAG = /\[celular-repetido:(\d{9})\]/;
+// `912 *** 678`: el mismo marcador tapado, como llega en una venta desde un chat que oculta el teléfono.
+const DUPLICATE_PHONE_TAG = /\[celular-repetido:(\d{9}|\d{3} \*\*\* \d{3})\]/;
 
 export function duplicatePhoneTag(phone: string): string {
   return `[celular-repetido:${phone}]`;
