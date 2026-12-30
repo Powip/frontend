@@ -40,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import BrandSelect from "@/components/products/BrandSelect";
+import { InitialCostIgv, InventoryCostHint } from "@/components/products/InitialCostIgv";
 import CategoryTreeSelect, { NATIVE_SELECT_CLASS } from "@/components/catalog/CategoryTreeSelect";
 import CategoryQuickCreate from "@/components/catalog/CategoryQuickCreate";
 import { PrintLabelsDialog } from "@/components/labels/PrintLabelsDialog";
@@ -118,6 +119,7 @@ const initialState = (keep?: Partial<FormState>): FormState => ({
   purchaseUnit: "",
   purchaseFactor: "1",
   attributes: [],
+  costsIncludeIgv: keep?.costsIncludeIgv ?? true,
 });
 
 type Failure = { stage: "fotos" | "producto"; title: string; message: string };
@@ -415,7 +417,7 @@ function CreateProductV2Form({ onBack, onExcel, onShopify }: CreateProductV2Prop
     for (const photo of state.photos) URL.revokeObjectURL(photo.previewUrl);
     uploadedRef.current.clear();
     idempotencyRef.current = null;
-    setState(initialState({ catalogCategoryId: state.catalogCategoryId, productType: state.productType, brandId: state.brandId, inventoryId: state.inventoryId }));
+    setState(initialState({ catalogCategoryId: state.catalogCategoryId, productType: state.productType, brandId: state.brandId, inventoryId: state.inventoryId, costsIncludeIgv: state.costsIncludeIgv }));
     setTouched({});
     setShowErrors(false);
     setOptionDrafts({});
@@ -772,9 +774,12 @@ function CreateProductV2Form({ onBack, onExcel, onShopify }: CreateProductV2Prop
                   <MoneyInput id="cp2-price" value={state.simple.price} invalid={Boolean(errorOf("simple.price"))} disabled={busy} onChange={(price) => update({ simple: { ...state.simple, price } })} onBlur={() => touch("simple.price")} />
                 </Field>
                 {canSeeCosts ? (
-                  <Field id="cp2-cost" label="Costo" optional="recomendado" error={errorOf("simple.cost")}>
-                    <MoneyInput id="cp2-cost" value={state.simple.cost} invalid={Boolean(errorOf("simple.cost"))} disabled={busy} onChange={(cost) => update({ simple: { ...state.simple, cost } })} onBlur={() => touch("simple.cost")} />
-                  </Field>
+                  <div className="space-y-2">
+                    <Field id="cp2-cost" label="Costo" optional="recomendado" error={errorOf("simple.cost")}>
+                      <MoneyInput id="cp2-cost" value={state.simple.cost} invalid={Boolean(errorOf("simple.cost"))} disabled={busy} onChange={(cost) => update({ simple: { ...state.simple, cost } })} onBlur={() => touch("simple.cost")} />
+                    </Field>
+                    <InitialCostIgv includesIgv={state.costsIncludeIgv} cost={simpleCost.ok ? simpleCost.value : null} disabled={busy} onChange={(costsIncludeIgv) => update({ costsIncludeIgv })} />
+                  </div>
                 ) : null}
                 <Field id="cp2-stock" label="Stock inicial" optional="unidades" error={errorOf("simple.stock")} hint={tracked ? "Con serie o IMEI, el stock se ingresa desde Inventario." : undefined}>
                   <Input
@@ -901,6 +906,7 @@ function CreateProductV2Form({ onBack, onExcel, onShopify }: CreateProductV2Prop
 
                 {combos.length ? (
                   <div className="space-y-3">
+                    {canSeeCosts ? <InitialCostIgv includesIgv={state.costsIncludeIgv} disabled={busy} onChange={(costsIncludeIgv) => update({ costsIncludeIgv })} /> : null}
                     <div className="rounded-xl bg-muted/50 p-3">
                       <p className="mb-2 text-xs font-medium">Aplicar a todas las variantes activas</p>
                       <div className="flex flex-wrap items-end gap-2">
@@ -966,6 +972,7 @@ function CreateProductV2Form({ onBack, onExcel, onShopify }: CreateProductV2Prop
                                 {canSeeCosts ? (
                                   <td className="w-32 min-w-[7.5rem] px-2 py-1.5">
                                     <MoneyInput value={row.cost} ariaLabel={`Costo de ${label}`} invalid={Boolean(cellError("cost"))} title={cellError("cost")} disabled={busy || !row.active} onChange={(value) => setRow(key, { cost: value })} onBlur={() => touch(`row.${key}.cost`)} />
+                                    <InventoryCostHint includesIgv={state.costsIncludeIgv} cost={row.active && cost.ok ? cost.value : null} />
                                   </td>
                                 ) : null}
                                 {canSeeCosts ? (

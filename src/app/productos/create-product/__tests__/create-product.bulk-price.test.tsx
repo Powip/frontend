@@ -8,6 +8,8 @@ import ProductCreateForm from "../create-product";
 import axiosAuth from "@/lib/axiosAuth";
 
 let mockRole = "ADMINISTRADOR";
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: { company: { id: "company-a" }, user: { id: "user-a", role: mockRole, permissions: [] }, accessToken: "token" },

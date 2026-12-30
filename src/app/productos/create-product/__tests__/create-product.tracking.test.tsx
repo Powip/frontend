@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ProductCreateForm from "../create-product";
 import axiosAuth from "@/lib/axiosAuth";
 
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: { company: { id: "company-a" }, user: { id: "user-a", role: "ADMINISTRADOR" }, accessToken: "token" },

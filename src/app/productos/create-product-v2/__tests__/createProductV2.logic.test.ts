@@ -38,6 +38,7 @@ const base = (patch: Partial<FormState> = {}): FormState => ({
   purchaseUnit: "",
   purchaseFactor: "1",
   attributes: [],
+  costsIncludeIgv: true,
   ...patch,
 });
 const ctx = { canSeeCosts: true, today: "2026-12-15" };
@@ -233,5 +234,26 @@ describe("splitJoinedValue (item 235)", () => {
     expect(splitJoinedValue("Verde pistacho")).toBeNull();
     expect(splitJoinedValue("XS-S")).toBeNull();
     expect(splitJoinedValue("ROSA: XS-S-M-L-XL")).toBeNull();
+  });
+});
+
+describe("buildBody: IGV del costo", () => {
+  it("manda que el costo incluye IGV solo si hay algún costo y se eligió así", () => {
+    const withCost = base({ simple: { ...base().simple, cost: "36.10" } });
+    const body = buildBody(withCost, planForm(withCost, ctx), extra);
+    expect(body.costsIncludeIgv).toBe(true);
+    expect(body.variants[0].priceBase).toBe(36.1);
+
+    const without = base({ simple: { ...base().simple, cost: "36.10" }, costsIncludeIgv: false });
+    expect(buildBody(without, planForm(without, ctx), extra)).not.toHaveProperty("costsIncludeIgv");
+  });
+
+  it("no manda la opción de IGV si nadie puso costo o si no ve costos", () => {
+    const empty = base();
+    expect(buildBody(empty, planForm(empty, ctx), extra)).not.toHaveProperty("costsIncludeIgv");
+
+    const hidden = base({ simple: { ...base().simple, cost: "20" } });
+    const plan = planForm(hidden, { ...ctx, canSeeCosts: false });
+    expect(buildBody(hidden, plan, { ...extra, canSeeCosts: false })).not.toHaveProperty("costsIncludeIgv");
   });
 });

@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import BrandSelect from "@/components/products/BrandSelect";
+import { InitialCostIgv, InventoryCostHint } from "@/components/products/InitialCostIgv";
 import VariantStatusControl from "@/components/products/VariantStatusControl";
 import VariantCodes from "@/components/products/VariantCodes";
 import VariantCostField from "@/components/products/VariantCostField";
@@ -203,6 +204,8 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
   );
 
   const [variants, setVariants] = useState<VariantForm[]>([]);
+  // El costo escrito incluye IGV. En la edición solo vale para las variantes nuevas.
+  const [costsIncludeIgv, setCostsIncludeIgv] = useState(true);
   const [trackingMode, setTrackingMode] = useState<TrackingMode>("NONE");
   // FEAT-24 H5-L: «Maneja lotes» en el alta (en la edición se cambia en la ficha). No con IMEI/serie.
   const [tracksLots, setTracksLots] = useState(false);
@@ -847,6 +850,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
       ...purchasePayload,
       attributes: attributesPayload,
       variants: variantsPayload,
+      ...(costsIncludeIgv && canSeeCosts && submitVariants.some((v) => v.priceBase > 0) ? { costsIncludeIgv: true } : {}),
       imageUrl: form.mainImageUrl,
     };
 
@@ -901,7 +905,8 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
             } else {
               return axiosAuth.post(
                 `${(process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products)}/product-variant`,
-                { ...variantPayload, productId: editProductId },
+                // En este camino la opción va dentro de cada variante.
+                { ...variantPayload, ...(costsIncludeIgv && canSeeCosts && Number(v.priceBase) > 0 ? { costsIncludeIgv: true } : {}), productId: editProductId },
               );
             }
           }),
@@ -1320,6 +1325,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                   <div className="space-y-1">
                     <Label htmlFor="simple-base-price">Precio base</Label>
                     <Input id="simple-base-price" type="number" value={simpleVariant.priceBase || ""} onChange={(e) => setSimpleVariant((prev) => ({ ...prev, priceBase: Number(e.target.value) }))} />
+                    <InitialCostIgv includesIgv={costsIncludeIgv} onChange={setCostsIncludeIgv} cost={simpleVariant.priceBase} disabled={isSubmitting} />
                   </div>
                 ) : null}
                 <div className="space-y-1">
@@ -1463,6 +1469,10 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                 <div className="border-t pt-4 space-y-3">
                   <h3 className="font-semibold">Variantes generadas</h3>
 
+                  {canSeeCosts && variants.some((variant) => !variant.id) && (
+                    <InitialCostIgv includesIgv={costsIncludeIgv} onChange={setCostsIncludeIgv} disabled={isSubmitting} />
+                  )}
+
                   {editableVariantCount >= 2 && (
                     <VariantBulkPrice
                       editableCount={editableVariantCount}
@@ -1553,6 +1563,7 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                               )
                             }
                           />
+                          {!variant.id && <InventoryCostHint includesIgv={costsIncludeIgv} cost={variant.priceBase} />}
                         </div>
                         )}
 

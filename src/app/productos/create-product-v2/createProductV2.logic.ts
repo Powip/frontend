@@ -255,6 +255,8 @@ export interface FormState {
   purchaseUnit: string;
   purchaseFactor: string;
   attributes: { id: string; name: string; value: string }[];
+  /** El costo escrito incluye IGV (vale para todas las variantes). */
+  costsIncludeIgv: boolean;
 }
 
 export type FieldErrors = Partial<Record<string, string>>;
@@ -400,6 +402,7 @@ export interface CreateCompleteBody {
   categoryId?: string;
   brandId?: string;
   inventoryId: string;
+  costsIncludeIgv?: boolean;
   companySku?: string;
   imageUrl?: string;
   trackingMode: TrackingMode;
@@ -455,6 +458,7 @@ export function buildBody(
   if (state.catalogCategoryId) body.categoryId = state.catalogCategoryId;
   if (state.brandId) body.brandId = state.brandId;
   if (skuBase) body.companySku = skuBase;
+  if (state.costsIncludeIgv && body.variants.some((variant) => (variant.priceBase ?? 0) > 0)) body.costsIncludeIgv = true;
   if (extra.photoUrls[0]) body.imageUrl = extra.photoUrls[0].url;
   if (state.purchaseUnit.trim()) {
     body.purchaseUnit = tidy(state.purchaseUnit);

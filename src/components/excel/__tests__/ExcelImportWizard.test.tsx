@@ -62,6 +62,7 @@
  *   jsdom / no queremos navegación real al descargar la plantilla).
  */
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -448,7 +449,12 @@ function mockBulkImport(rows: PreviewRowFixture[]) {
 const crear = (n: number): PreviewRowFixture[] => Array.from({ length: n }, () => ({ status: 'crear' }));
 
 function renderWizard(onBack = jest.fn()) {
-  render(<ExcelImportWizard onBack={onBack} />);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ExcelImportWizard onBack={onBack} />
+    </QueryClientProvider>,
+  );
   return { onBack };
 }
 
@@ -922,14 +928,16 @@ describe('ExcelImportWizard', () => {
       ['Ropa', 'Polos', 'Polo', 'POL', 'M', 10, 30, 5, '', '', '', '', ''],
     ];
 
-    async function reachServerPreview() {
+    async function reachServerPreview(beforeReview?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
       mockAxiosGetImplementation(CATALOG);
       const { onBack } = renderWizard();
       await goToStep2();
       mockExcelJS.__setParseFixture({ headers: HEADERS, rows: ROWS });
       const user = userEvent.setup();
       await user.upload(getFileInput(), buildExcelFile());
-      await user.click(await screen.findByRole('button', { name: /revisar antes de importar \(2 filas\)/i }));
+      const review = await screen.findByRole('button', { name: /revisar antes de importar \(2 filas\)/i });
+      await beforeReview?.(user);
+      await user.click(review);
       return { user, onBack };
     }
 
@@ -970,6 +978,24 @@ describe('ExcelImportWizard', () => {
       await waitFor(() => expect(mockAxiosPost).toHaveBeenCalledTimes(2));
       expect(mockToast.success).toHaveBeenCalledWith('Importación completada: 2 variantes creadas, 0 actualizadas.');
       expect(onBack).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Con IGV', true],
+      ['Sin IGV', false],
+    ])('con «%s» manda la misma opción en la revisión y en la importación', async (option, sent) => {
+      mockBulkImport([{ status: 'crear' }, { status: 'crear' }]);
+      const { user } = await reachServerPreview(async (u) => {
+        // «Con IGV» ya viene marcado.
+        expect(screen.getByRole('radio', { name: 'Con IGV' })).toBeChecked();
+        await u.click(screen.getByRole('radio', { name: option }));
+      });
+      await user.click(await screen.findByRole('button', { name: /^importar \(2 filas\)/i }));
+      await waitFor(() => expect(mockAxiosPost).toHaveBeenCalledTimes(2));
+      for (const [, body] of mockAxiosPost.mock.calls) {
+        if (sent) expect(body).toHaveProperty('costsIncludeIgv', true);
+        else expect(body).not.toHaveProperty('costsIncludeIgv');
+      }
     });
 
     it('«Volver» descarta la vista previa y deja corregir', async () => {

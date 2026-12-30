@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { uploadImage } from "@/services/uploadService";
 import { saveProductContent } from "@/services/productContentService";
 
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "company-a" }, user: { id: "user-a", role: "ADMINISTRADOR" }, accessToken: "token" } }),
 }));

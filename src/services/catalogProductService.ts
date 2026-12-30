@@ -74,7 +74,7 @@ export async function updateCatalogVariant(id: string, patch: VariantPatch) {
 }
 
 /** Excel v2 (H4-D9): con `dryRun` el servidor valida y devuelve la vista previa sin escribir nada. */
-export async function bulkImportProducts(body: { tenantId?: string; inventoryId: string; rows: Array<Record<string, unknown>> }, options: { dryRun: boolean }): Promise<BulkImportResponse> {
+export async function bulkImportProducts(body: { tenantId?: string; inventoryId: string; costsIncludeIgv?: boolean; rows: Array<Record<string, unknown>> }, options: { dryRun: boolean }): Promise<BulkImportResponse> {
   const url = `${base()}/products/bulk-import${options.dryRun ? "?dryRun=true" : ""}`;
   const { data } = await axiosAuth.post(url, body);
   return parseBulkImportResponse(data);
