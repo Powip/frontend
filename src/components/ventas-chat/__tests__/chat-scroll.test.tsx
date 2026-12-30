@@ -33,6 +33,7 @@ jest.mock("../ClientOrderPanel", () => ({ __esModule: true, default: () => null 
 jest.mock("../WhatsAppMedia", () => ({ isWhatsAppMedia: () => false, WhatsAppMedia: () => null }));
 jest.mock("../SaveTestimonyButton", () => ({ __esModule: true, default: () => null, canSaveAsTestimony: () => false }));
 jest.mock("../SendImageButton", () => ({ SendImageButton: () => null }));
+jest.mock("../SendAudioButton", () => ({ SendAudioButton: () => null }));
 jest.mock("../ContentChatBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../Presence", () => ({ PresenceBanner: () => null }));
 jest.mock("../ChatBanners", () => ({ __esModule: true, default: () => null }));

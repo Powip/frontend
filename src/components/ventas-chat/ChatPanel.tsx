@@ -44,6 +44,7 @@ import ClientOrderPanel from "./ClientOrderPanel";
 import { useVista } from "./VistaContext";
 import { isWhatsAppMedia, WhatsAppMedia } from "./WhatsAppMedia";
 import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
+import { SendAudioButton } from "./SendAudioButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
 import ContentChatBar from "./ContentChatBar";
@@ -613,7 +614,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           }}
           onClearPending={() => setPendingMedia(null)}
         />
-        <div className="flex items-end gap-2">
+        {/* En pantallas angostas (celular) los botones bajan a otra fila y el texto usa todo el ancho. */}
+        <div className="flex flex-wrap items-end gap-2" data-testid="chat-composer">
           <Textarea
             ref={boxRef}
             value={text}
@@ -639,19 +641,24 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-[240px] min-h-[84px] resize-y leading-relaxed"
+            className="max-h-[240px] min-h-[84px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
-          <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
-          {IMAGE_CHANNELS.includes(conversation.channel) && (
-            <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
-          )}
-          <Button
-            onClick={submit}
-            disabled={!canType || !text.trim() || sendMaterial.isPending}
-            aria-label="Enviar mensaje"
-          >
-            <Send />
-          </Button>
+          <div className="ml-auto flex shrink-0 items-end gap-2">
+            <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
+            {IMAGE_CHANNELS.includes(conversation.channel) && (
+              <>
+                <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
+                <SendAudioButton conversationId={conversation.id} channel={conversation.channel} disabled={!canType || closed} />
+              </>
+            )}
+            <Button
+              onClick={submit}
+              disabled={!canType || !text.trim() || sendMaterial.isPending}
+              aria-label="Enviar mensaje"
+            >
+              <Send />
+            </Button>
+          </div>
         </div>
         <SendLinkButton conversation={conversation} onInsert={insertInMessage} disabled={!canType} />
         </>

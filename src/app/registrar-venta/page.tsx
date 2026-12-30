@@ -56,12 +56,16 @@ import {
 import { SaleOriginField } from "@/components/registrar-venta/SaleOriginField";
 import { BillingIssuerField } from "@/components/registrar-venta/BillingIssuerField";
 import {
+  chatHidesPhone,
+  createSaleClient,
   crmSalePayload,
+  keepHiddenPhone,
   linkSaleToConversation,
   parseCrmSaleContext,
   pickWhatsappChannel,
 } from "@/components/registrar-venta/crmSaleContext";
-import { toLocalPhone } from "@/lib/crmPhone";
+import { isMaskedPhone, toLocalPhone } from "@/lib/crmPhone";
+import { getConversationClient } from "@/services/crmService";
 import SuggestionsPanel from "@/components/registrar-venta/SuggestionsPanel";
 import SaleSuggestions from "@/components/registrar-venta/SaleSuggestions";
 import SaleGiftLines from "@/components/registrar-venta/SaleGiftLines";
@@ -136,7 +140,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
-import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
+import { fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
 import { getSaldoCliente, saldoQueEntra } from "@/services/saldoFavorService";
 import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
@@ -595,7 +599,15 @@ function RegistrarVentaContent() {
   const [usarSaldo, setUsarSaldo] = useState(false);
   const saldoCliente = useQuery({
     queryKey: ["saldo-favor", auth?.company?.id, clientFound?.id, clientFound?.phoneNumber],
-    queryFn: ({ signal }) => getSaldoCliente({ id: clientFound!.id, telefono: clientFound!.phoneNumber }, signal),
+    // Un teléfono oculto (***) no sirve para buscar saldo: basta el id del cliente.
+    queryFn: ({ signal }) =>
+      getSaldoCliente(
+        {
+          id: clientFound!.id,
+          telefono: isMaskedPhone(clientFound!.phoneNumber ?? "") ? null : clientFound!.phoneNumber,
+        },
+        signal,
+      ),
     enabled: !orderId && !leadId && !!clientFound?.id,
     retry: false,
     staleTime: 0,
@@ -680,7 +692,30 @@ function RegistrarVentaContent() {
   // CRM: prellenar cliente por el teléfono del chat (una sola vez).
   const crmClientPrefilled = useRef(false);
   useEffect(() => {
-    if (!crmCtx?.phone || !companyId || crmClientPrefilled.current) return;
+    if (!crmCtx || !companyId || crmClientPrefilled.current) return;
+    // Teléfono oculto para quien vende: el CRM busca el cliente con el número real del chat.
+    if (chatHidesPhone(crmCtx)) {
+      crmClientPrefilled.current = true;
+      setLoadingClient(true);
+      getConversationClient(crmCtx.conversationId)
+        .then((client) => {
+          if (client) {
+            setClientFound(client);
+            setSearchState("found");
+            setOriginalClient(client);
+          } else {
+            setClientFound(null);
+            setSearchState("not_found");
+          }
+        })
+        .catch(() => {
+          setSearchState("error");
+          toast.error("No se pudo buscar el cliente del chat. Intenta de nuevo.");
+        })
+        .finally(() => setLoadingClient(false));
+      return;
+    }
+    if (!crmCtx.phone) return;
     crmClientPrefilled.current = true;
     setClientForm((prev) => ({ ...prev, phoneNumber: toLocalPhone(crmCtx.phone) }));
     setClientQuery(toLocalPhone(crmCtx.phone));
@@ -1315,7 +1350,14 @@ function RegistrarVentaContent() {
     } catch {
       setClientFound(null);
       // Sin resultado fiable: lo escrito pasa al formulario y los datos ya completados se conservan.
-      if (!leadId) setClientForm((prev) => ({ ...prev, ...intent.prefill }));
+      // El teléfono oculto del cliente anterior no pasa al formulario manual.
+      if (!leadId) {
+        setClientForm((prev) => ({
+          ...prev,
+          ...(isMaskedPhone(prev.phoneNumber) ? { phoneNumber: "" } : {}),
+          ...intent.prefill,
+        }));
+      }
       setSearchState("error");
       toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
     } finally {
@@ -1521,7 +1563,7 @@ function RegistrarVentaContent() {
     }
 
     try {
-      const createdClient = await createClient({
+      const createdClient = await createSaleClient(crmCtx, {
         companyId: auth.company.id,
         fullName: clientForm.fullName,
         phoneNumber: clientForm.phoneNumber || undefined, // Evita "" que falla en backend
@@ -1701,7 +1743,7 @@ function RegistrarVentaContent() {
           return;
         }
         try {
-          const createdClient = await createClient({
+          const createdClient = await createSaleClient(crmCtx, {
             companyId: auth.company.id,
             fullName: clientForm.fullName,
             phoneNumber: clientForm.phoneNumber || undefined,
@@ -1733,11 +1775,12 @@ function RegistrarVentaContent() {
       // Auto-guardar cambios del cliente si tiene modificaciones sin guardar
       else if (isFound && Object.keys(sharedClientChanges).length > 0 && clientFound?.id) {
         try {
-          const updated = await updateClient(clientFound.id, {
+          const response = await updateClient(clientFound.id, {
             companyId: auth?.company?.id,
             ...keepingOrderAddresses(sharedClientChanges),
             ...sharedClientChanges,
           });
+          const updated = keepHiddenPhone(response, clientFound);
           if (!isCurrentEditor()) return;
           if (!ownsAddress) {
             setClientFound(updated);
@@ -2380,11 +2423,12 @@ function RegistrarVentaContent() {
     }
 
     try {
-      const updated = await updateClient(clientFound.id, {
+      const response = await updateClient(clientFound.id, {
         companyId: auth.company.id,
         ...keepingOrderAddresses(sharedClientChanges),
         ...sharedClientChanges,
       });
+      const updated = keepHiddenPhone(response, clientFound);
 
       // En un pedido con dirección propia, el formulario sigue mostrando la del pedido, no la de la ficha.
       const saved = ownsAddress && originalClient ? withFirstAddress(updated, addressOf(clientToFormFields(originalClient))) : updated;
@@ -3137,7 +3181,9 @@ function RegistrarVentaContent() {
                     )}
                     {!loadingClient && isNotFound && (
                       <p className="text-xs text-amber-700 dark:text-amber-400">
-                        Cliente no encontrado. Completa los datos para crear uno nuevo.
+                        {chatHidesPhone(crmCtx) && !clientForm.phoneNumber.trim()
+                          ? "Cliente nuevo. El teléfono del chat está oculto para ti: completa los datos y se guardará con el número del chat."
+                          : "Cliente no encontrado. Completa los datos para crear uno nuevo."}
                       </p>
                     )}
                     {!loadingClient && isSearchError && (
@@ -3203,15 +3249,27 @@ function RegistrarVentaContent() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div className="space-y-1">
                         <Label>Numero de Telefono</Label>
-                        <PhoneInput
-                          compact
-                          disabled={!formEnabled}
-                          placeholder="Numero de telefono"
-                          value={clientForm.phoneNumber}
-                          onChange={(phoneNumber) =>
-                            setClientForm({ ...clientForm, phoneNumber })
-                          }
-                        />
+                        {isMaskedPhone(clientForm.phoneNumber) ? (
+                          // PhoneInput quitaría los «*» y formaría un número falso.
+                          <>
+                            <Input
+                              disabled
+                              aria-label="Teléfono oculto"
+                              value={clientForm.phoneNumber}
+                            />
+                            <p className="text-xs text-muted-foreground">Oculto para ti.</p>
+                          </>
+                        ) : (
+                          <PhoneInput
+                            compact
+                            disabled={!formEnabled}
+                            placeholder="Numero de telefono"
+                            value={clientForm.phoneNumber}
+                            onChange={(phoneNumber) =>
+                              setClientForm({ ...clientForm, phoneNumber })
+                            }
+                          />
+                        )}
                       </div>
 
                       <div className="space-y-1">
