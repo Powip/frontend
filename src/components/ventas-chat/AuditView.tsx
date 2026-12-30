@@ -16,6 +16,7 @@ import type { AuditD } from "@/types/crmBlockD";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
 import { ProductsAudit, ReadinessKpis, ReadsByStore } from "./AuditProducts";
+import AuditFichaProductos from "./AuditFichaProductos";
 import { NATIVE_SELECT_CLASS } from "./format";
 
 const SEVERITY_ORDER: Record<AuditSeverity, number> = { bad: 0, warn: 1, info: 2 };
@@ -310,6 +311,7 @@ function AuditContent() {
       {data && (
         <>
           {full && <ReadinessKpis audit={full} />}
+          <AuditFichaProductos stores={stores} storeId={storeId} />
           <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <ScoreCard audit={data} />
             <Problems problems={data.problems} />

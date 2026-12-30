@@ -160,6 +160,33 @@ describe("Objeciones · pantalla", () => {
     );
   });
 
+  it("CRM v19 cap. 39: tabla «Objeciones por producto» con producto, tienda y «Editar» al producto", async () => {
+    c.listSheets.mockResolvedValue([
+      { id: "s1", name: "Crema ACLARI", coreProductId: "P-ACL", storeId: "T1", active: true } as never,
+    ]);
+    c.listObjections.mockResolvedValue([
+      obj({ id: "o1", name: "¿Qué contiene?", productId: "P-ACL", response: "Niacinamida" }),
+      obj({ id: "o2", name: "Datos de envío", position: 1 }),
+    ]);
+    setup();
+    const table = await screen.findByTestId("obj-por-producto");
+    expect(within(table).getByText("Objeciones por producto")).toBeInTheDocument();
+    expect(screen.getByText(/Este es el reporte\. Toca «Editar» para cambiar la respuesta en el producto/)).toBeInTheDocument();
+    await waitFor(() => expect(within(table).getAllByTestId("obj-producto-row")).toHaveLength(1));
+    const row = within(table).getByTestId("obj-producto-row");
+    expect(row).toHaveTextContent("¿Qué contiene?");
+    await waitFor(() => expect(row).toHaveTextContent("Crema ACLARI"));
+    expect(row).toHaveTextContent("Niacinamida");
+    await waitFor(() =>
+      expect(within(row).getByRole("link", { name: /Editar ¿Qué contiene\? en el producto/ })).toHaveAttribute(
+        "href",
+        "/comercial/ventas-chat/productos?tienda=T1&editar=P-ACL&tab=obj",
+      ),
+    );
+    fireEvent.change(screen.getByTestId("ob-product-filter"), { target: { value: "general" } });
+    expect(screen.queryByTestId("obj-por-producto")).not.toBeInTheDocument();
+  });
+
   it("edita, activa/desactiva y reordena", async () => {
     setup();
     fireEvent.click(await screen.findByRole("button", { name: "Editar Está caro" }));

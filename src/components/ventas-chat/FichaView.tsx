@@ -12,10 +12,11 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import type { Material, Sheet } from "@/types/crmContent";
 import { MATERIAL_KIND_LABEL } from "./ContentLib";
 import { ContentError, ContentLoading } from "./ContentStatus";
-import { FichaAlbum, FichaCoreStock } from "./FichaCoreSection";
+import { FichaAlbum, FichaCoreStock, FichaStockChips } from "./FichaCoreSection";
 import { FichaObjections, MaterialCards, ProductScript, VIEW_AS_LABEL, type ViewAs } from "./FichaProduct";
 import { NATIVE_SELECT_CLASS } from "./format";
 import { FichaManual, FichaPacksRv } from "./FichaV19";
+import ProductosSinFicha from "./ProductosSinFicha";
 
 export function FichaCopyButton({ text, label }: { text: string; label: string }) {
   const copy = async () => {
@@ -142,6 +143,7 @@ function SheetDetail({ sheet, viewAs, storeName, canEdit }: { sheet: Sheet; view
           </Button>
         )}
       </div>
+      <FichaStockChips sheetId={sheet.id} linked={!!sheet.coreProductId} />
       {viewAs === "pau" && (
         <p className="rounded-md bg-primary/5 p-2 text-xs text-primary">
           Así lo lee Pau: los datos de la ficha, el guion de este producto y las respuestas a objeciones activas.
@@ -272,6 +274,7 @@ export default function FichaView() {
             {selected && <SheetDetail sheet={selected} viewAs={viewAs} storeName={storeName(selected.storeId)} canEdit={isSupervisor} />}
           </div>
         )}
+        {sheets.data && <ProductosSinFicha stores={stores} storeId={storeId} sheets={sheets.data} search={search} />}
       </section>
 
       <FichaObjections productId={selected?.coreProductId ?? null} productName={selected?.name} />

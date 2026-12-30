@@ -107,11 +107,15 @@ export function BoardWaiting({ board, onDone }: { board: TeamBoard; onDone: () =
       </div>
       <ul className="grid gap-1 text-xs sm:grid-cols-2 xl:grid-cols-3">
         {plan.slice(0, 9).map(({ chat, to }) => (
-          <li key={chat.conversationId} className="flex items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1">
-            <Link href={bandejaUrl(chat.conversationId)} className="min-w-0 truncate font-medium hover:underline">
+          <li key={chat.conversationId} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1">
+            <Link href={bandejaUrl(chat.conversationId)} className="max-w-[45%] shrink-0 truncate font-medium hover:underline">
               {chat.contactName ?? "Cliente"}
             </Link>
-            <span className="shrink-0 text-muted-foreground">
+            {/* Nombres largos (correos) se cortan con «…» en vez de montarse sobre la columna vecina. */}
+            <span
+              className="min-w-0 truncate text-right text-muted-foreground"
+              title={`${minutes(chat.waitingMinutes)} · ${chat.assignedUserName ?? "sin asignar"} → ${to?.userName ?? "nadie en línea"}`}
+            >
               {minutes(chat.waitingMinutes)} · {chat.assignedUserName ?? "sin asignar"} → {to?.userName ?? "nadie en línea"}
             </span>
           </li>

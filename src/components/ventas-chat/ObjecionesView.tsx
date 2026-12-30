@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, BookOpen, Check, CheckCircle2, Info, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -147,6 +148,9 @@ function ObjecionesBody() {
   const [productFilter, setProductFilter] = useState("");
   const sheetsQ = useSheets("", isAdmin);
   const products = useMemo(() => objectionProductOptions(sheetsQ.data ?? []), [sheetsQ.data]);
+  /** Tienda de la ficha enlazada al producto (para abrir Editar › Objeciones en Productos en venta). */
+  const productStore = (id?: string | null) =>
+    id ? ((sheetsQ.data ?? []).find((s) => (s.coreProductId ?? "").toLowerCase() === id.toLowerCase())?.storeId ?? null) : null;
   const productName = (id?: string | null) => (id ? (products.find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? "Producto sin ficha") : null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const list = useObjections(isAdmin);
@@ -179,6 +183,15 @@ function ObjecionesBody() {
           !productFilter ? true : productFilter === "general" ? !o.productId : (o.productId ?? "").toLowerCase() === productFilter.toLowerCase(),
         ),
     [rows, familyFilter, productFilter],
+  );
+  // CRM v19 (cap. 39): tabla «Objeciones por producto» debajo de los indicadores.
+  const productRows = useMemo(
+    () =>
+      rows
+        .filter((o) => !!o.productId)
+        .filter((o) => !productFilter || productFilter === "general" || (o.productId ?? "").toLowerCase() === productFilter.toLowerCase())
+        .sort((a, b) => (byId.get(b.id)?.uses ?? 0) - (byId.get(a.id)?.uses ?? 0)),
+    [rows, productFilter, byId],
   );
   const selected = rows.find((o) => o.id === selectedId) as ObjectionWithExtra | undefined;
   const wonAll = (stats.data?.items ?? []).reduce((n, s) => n + s.won, 0);
@@ -270,6 +283,9 @@ function ObjecionesBody() {
         >
           <BookOpen /> Cargar respuestas de la metodología (VRPC)
         </Button>
+        <p className="w-full text-xs text-muted-foreground">
+          Este es el reporte. Toca «Editar» para cambiar la respuesta en el producto. Las generales siguen en Guion y material.
+        </p>
       </div>
 
       <section aria-label={`Resumen de los últimos ${STATS_DAYS} días`} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -302,6 +318,71 @@ function ObjecionesBody() {
         </div>
       </section>
       {stats.isError && <ContentError error={stats.error} onRetry={() => stats.refetch()} />}
+
+      {list.data && productFilter !== "general" && (
+        <section aria-labelledby="obj-por-producto" data-testid="obj-por-producto" className="space-y-3 rounded-md border bg-card p-4">
+          <div>
+            <h2 id="obj-por-producto" className="text-base font-semibold">
+              Objeciones por producto
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {productFilter ? (productName(productFilter) ?? "Producto sin ficha") : "Las preguntas y dudas de cada producto, con cuánto terminan en venta"}
+            </p>
+          </div>
+          <div className="min-w-0 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Objeción</TableHead>
+                  <TableHead>Producto</TableHead>
+                  <TableHead className="text-right">Veces</TableHead>
+                  <TableHead className="text-right">Termina en venta</TableHead>
+                  <TableHead>Respuesta oficial</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Acciones</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {productRows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-sm text-muted-foreground">
+                      Sin objeciones.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {productRows.map((o) => {
+                  const s = byId.get(o.id);
+                  const storeOf = productStore(o.productId);
+                  const storeName = stores.find((x) => x.id === storeOf)?.name;
+                  const href = `/comercial/ventas-chat/productos?${storeOf ? `tienda=${encodeURIComponent(storeOf)}&` : ""}editar=${encodeURIComponent(o.productId ?? "")}&tab=obj`;
+                  return (
+                    <TableRow key={o.id} data-testid="obj-producto-row">
+                      <TableCell className="font-medium">{o.name}</TableCell>
+                      <TableCell className="text-sm">
+                        {productName(o.productId) ?? "Producto sin ficha"}
+                        {storeName && <span className="block text-xs text-muted-foreground">{storeName}</span>}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{s?.uses ?? 0}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatRate(s?.won ?? 0, s?.conversations ?? 0)}</TableCell>
+                      <TableCell className="max-w-[340px] whitespace-pre-wrap text-sm">{o.response}</TableCell>
+                      <TableCell className="text-right">
+                        {isAdmin && (
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={href} aria-label={`Editar ${o.name} en el producto`}>
+                              <Pencil /> Editar
+                            </Link>
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
 
       {proposals.length > 0 && (
         <section

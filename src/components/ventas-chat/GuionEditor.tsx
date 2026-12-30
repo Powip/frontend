@@ -10,6 +10,9 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { useSaveScript, useSaveScriptOverride, useScript, useSheets } from "@/hooks/useCrmContent";
 import type { Script, ScriptStep, ScriptStepOverride, Sheet } from "@/types/crmContent";
 import ConfirmDialog from "./ConfirmDialog";
+import Link from "next/link";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
+import { productEditHref, withoutSheet } from "./ProductosSinFicha";
 import VariablesHint from "./VariablesHint";
 import {
   SCRIPT_MAX_STEPS,
@@ -309,10 +312,20 @@ export default function GuionEditor() {
     () => [...new Set(mine.map((x) => x.category?.trim()).filter((x): x is string => !!x))].sort(),
     [mine],
   );
-  const options = level === "cat" ? categories.map((c) => [c, c] as const) : mine.map((x) => [x.id, x.name] as const);
+  // CRM v19 (cap. 51, criterio 3): los productos activos en Productos en venta sin ficha también se listan.
+  const storeProducts = useStoreProducts(level === "prod" && storeId ? storeId : null);
+  const noSheet = level === "prod" ? withoutSheet(storeProducts.data, sheets.data) : [];
+  const options: ReadonlyArray<readonly [string, string]> =
+    level === "cat"
+      ? categories.map((c) => [c, c] as const)
+      : [
+          ...mine.map((x) => [x.id, x.name] as const),
+          ...noSheet.map((p) => [`sp:${p.productId}`, `${p.name ?? "Producto"} (sin ficha)`] as const),
+        ];
   const value = options.some(([v]) => v === target) ? target : (options[0]?.[0] ?? "");
+  const pending = level === "prod" && value.startsWith("sp:") ? noSheet.find((p) => `sp:${p.productId}` === value) : undefined;
   const sheet = level === "prod" ? mine.find((x) => x.id === value) : undefined;
-  const overrideKey = !value ? "" : level === "cat" ? `cat:${storeId}:${value}` : `prod:${value}`;
+  const overrideKey = !value || pending ? "" : level === "cat" ? `cat:${storeId}:${value}` : `prod:${value}`;
   const storeName = stores.find((x) => x.id === storeId)?.name ?? "la empresa";
   const s = script.data;
 
@@ -392,7 +405,16 @@ export default function GuionEditor() {
 
       {s && level === "gen" && <GeneralSteps key={`${storeId}:${s.version}`} script={s} storeId={storeId} />}
       {s && level !== "gen" && sheets.isLoading && <ContentLoading />}
-      {s && level !== "gen" && !sheets.isLoading && !overrideKey && (
+      {s && pending && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="guion-sin-ficha">
+          Para cambiar un paso solo para {pending.name ?? "este producto"}, primero completa su Ficha (pestaña «Ficha»). Mientras
+          tanto hereda el guion de la tienda.{" "}
+          <Link href={productEditHref(storeId, pending.productId)} className="font-medium text-primary underline">
+            Completar su ficha
+          </Link>
+        </p>
+      )}
+      {s && level !== "gen" && !sheets.isLoading && !overrideKey && !pending && (
         <p role="status" className="text-sm text-muted-foreground">
           {level === "cat"
             ? "Aún no hay categorías: asígnalas en las fichas de producto."
