@@ -16,6 +16,8 @@ export interface FleteClienteConfig {
   /** Pedidos que se pueden corregir; empiezan todos marcados. */
   orders: LiquidationOrder[];
   onConfirm: (orderIds: string[], motivo: string) => Promise<void>;
+  /** «deshacer»: vuelve a «paga el negocio» lo corregido aquí; por defecto corrige a «lo paga el cliente». */
+  modo?: "corregir" | "deshacer";
 }
 
 /**
@@ -33,9 +35,11 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
     setPicked(new Set(config?.orders.map((o) => o.orderId) ?? []));
   }
   const orders = config?.orders ?? [];
+  const undo = config?.modo === "deshacer";
   const many = orders.length > 1;
   const chosen = orders.filter((o) => picked.has(o.orderId));
-  const ahorro = chosen.reduce((sum, o) => sum + (o.deliveryCost ?? 0), 0);
+  // Deshaciendo, el costo de esos pedidos hoy es 0: el que vuelve recién se ve en el detalle recalculado.
+  const ahorro = undo ? 0 : chosen.reduce((sum, o) => sum + (o.deliveryCost ?? 0), 0);
   const tooShort = motivo.trim().length < FLETE_MOTIVO_MIN;
   const toggle = (id: string) =>
     setPicked((prev) => {
@@ -63,10 +67,17 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
     <Dialog open={!!config} onOpenChange={(value) => !value && !saving && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{many ? "El cliente pagó el flete en la agencia" : `${orders[0]?.orderNumber ?? ""}: el cliente pagó el flete`}</DialogTitle>
+          <DialogTitle>
+            {undo
+              ? `${many ? "Volver" : `${orders[0]?.orderNumber ?? ""}: volver`} a «el flete lo paga el negocio»`
+              : many
+                ? "El cliente pagó el flete en la agencia"
+                : `${orders[0]?.orderNumber ?? ""}: el cliente pagó el flete`}
+          </DialogTitle>
           <DialogDescription>
-            Corrige pedidos ya registrados en Shalom. Su flete deja de restarse del dinero de la prenda en esta liquidación. Queda guardado quién lo
-            cambió y por qué.
+            {undo
+              ? "Deshace la corrección hecha en esta liquidación. El flete vuelve a restarse del dinero de la prenda. Queda guardado quién lo cambió y por qué."
+              : "Corrige pedidos ya registrados en Shalom. Su flete deja de restarse del dinero de la prenda en esta liquidación. Queda guardado quién lo cambió y por qué."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -81,7 +92,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
                       className="h-4 w-4 accent-[#027778]"
                       checked={picked.has(o.orderId)}
                       onChange={() => toggle(o.orderId)}
-                      aria-label={`Corregir ${o.orderNumber}`}
+                      aria-label={`${undo ? "Deshacer" : "Corregir"} ${o.orderNumber}`}
                     />
                     <span className="w-[78px] shrink-0 font-semibold">{o.orderNumber}</span>
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">{o.customerName ?? "—"}</span>
@@ -102,7 +113,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
               id="flete-cliente-motivo"
               maxLength={FLETE_MOTIVO_MAX}
               rows={3}
-              placeholder="Ej.: el cliente pagó el flete al recoger en Shalom"
+              placeholder={undo ? "Ej.: me equivoqué de pedido, el flete lo paga la tienda" : "Ej.: el cliente pagó el flete al recoger en Shalom"}
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
             />
@@ -117,7 +128,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
           </Button>
           <Button onClick={submit} disabled={tooShort || !chosen.length || saving} className="bg-[#027778] text-white hover:bg-[#026263]">
             {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            {many ? `Corregir ${chosen.length} pedido${chosen.length === 1 ? "" : "s"}` : "Corregir"}
+            {many ? `${undo ? "Deshacer" : "Corregir"} ${chosen.length} pedido${chosen.length === 1 ? "" : "s"}` : undo ? "Deshacer" : "Corregir"}
           </Button>
         </DialogFooter>
       </DialogContent>

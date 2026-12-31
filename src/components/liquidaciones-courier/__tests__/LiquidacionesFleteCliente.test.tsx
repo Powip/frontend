@@ -8,7 +8,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import type { GuideLiquidation, LiquidationOrder } from "@/services/courierLiquidationsService";
+import type { GuideLiquidation, LiquidationEvent, LiquidationOrder } from "@/services/courierLiquidationsService";
 import { LiquidacionesCourierView } from "../LiquidacionesCourierView";
 import { detail, guide, order, overview } from "./fixtures";
 
@@ -16,6 +16,7 @@ const service = {
   getLiquidationOverview: jest.fn(),
   getLiquidationDetail: jest.fn(),
   setFleteCliente: jest.fn(),
+  undoFleteCliente: jest.fn(),
 };
 jest.mock("@/services/courierLiquidationsService", () => {
   const actual = jest.requireActual("@/services/courierLiquidationsService");
@@ -24,6 +25,7 @@ jest.mock("@/services/courierLiquidationsService", () => {
     getLiquidationOverview: (...args: unknown[]) => service.getLiquidationOverview(...args),
     getLiquidationDetail: (...args: unknown[]) => service.getLiquidationDetail(...args),
     setFleteCliente: (...args: unknown[]) => service.setFleteCliente(...args),
+    undoFleteCliente: (...args: unknown[]) => service.undoFleteCliente(...args),
   };
 });
 jest.mock("@/api/Ventas", () => ({ getShippingCostHistory: jest.fn() }));
@@ -53,9 +55,9 @@ beforeEach(() => jest.clearAllMocks());
 const shalom = (over: Partial<LiquidationOrder>) =>
   order({ bucket: "en_agencia", status: "EN_AGENCIA", agencyName: "Shalom Arequipa", deliveryCost: 12, fletePagaCliente: false, fleteClienteCorregible: true, ...over });
 
-async function openGuide(g: GuideLiquidation, orders: LiquidationOrder[]) {
+async function openGuide(g: GuideLiquidation, orders: LiquidationOrder[], events: LiquidationEvent[] = []) {
   service.getLiquidationOverview.mockResolvedValue(overview([g]));
-  service.getLiquidationDetail.mockResolvedValue(detail(g, { orders }));
+  service.getLiquidationDetail.mockResolvedValue(detail(g, { orders, events }));
   const user = userEvent.setup();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -117,5 +119,40 @@ describe("Liquidaciones: el cliente pagó el flete en Shalom (caso Dealer)", () 
     await openGuide(guide({ status: "liquidado" }), [shalom({ fleteClienteCorregible: false }), order({ orderId: "o2", orderNumber: "ORD-2" })]);
     expect(screen.queryByRole("button", { name: /El cliente pagó el flete/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Corregir varios" })).not.toBeInTheDocument();
+  });
+  it("deshacer: vuelve a «paga el negocio» con motivo y la fila descuenta el flete otra vez", async () => {
+    const g = guide();
+    const corregido = shalom({ deliveryCost: 0, fletePagaCliente: true, fleteClienteCorregible: false, fleteClienteDeshacible: true });
+    const { user, dialog } = await openGuide(g, [corregido]);
+    service.undoFleteCliente.mockResolvedValue({ ...detail(g, { orders: [shalom({})] }), fleteCliente: { omitidos: [] } });
+
+    await user.click(within(dialog).getByRole("button", { name: "Volver a flete del negocio en ORD-1" }));
+    const prompt = await screen.findByRole("dialog", { name: /ORD-1: volver a «el flete lo paga el negocio»/ });
+    expect(within(prompt).queryByText(/Deja de descontarse/)).not.toBeInTheDocument();
+    await user.type(within(prompt).getByLabelText(/Motivo/), "Me equivoqué de pedido");
+    await user.click(within(prompt).getByRole("button", { name: "Deshacer" }));
+
+    await waitFor(() => expect(service.undoFleteCliente).toHaveBeenCalledWith("company-1", "g1", ["o1"], "Me equivoqué de pedido"));
+    expect(service.setFleteCliente).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Listo: el flete vuelve a descontarse");
+    expect(await within(dialog).findByRole("button", { name: "El cliente pagó el flete de ORD-1" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Volver a flete del negocio en ORD-1" })).not.toBeInTheDocument();
+  });
+
+  it("historial: etiqueta la corrección y el deshacer con los pedidos y el motivo", async () => {
+    const ev = (id: string, eventType: string, motivo: string) => ({
+      id, guideId: "g1", eventType, actorId: "u1", createdAt: "2026-12-31T15:00:00.000Z",
+      data: { motivo, orders: [{ orderId: "o1", orderNumber: "ORD-1" }] },
+    });
+    const { user, dialog } = await openGuide(guide({ status: "liquidado" }), [shalom({ fleteClienteCorregible: false })], [
+      ev("e2", "FLETE_CLIENTE_DESHECHO", "Me equivoqué"),
+      ev("e1", "FLETE_CLIENTE_CORREGIDO", "Pagó en agencia"),
+    ]);
+    expect(within(dialog).queryByRole("button", { name: /Volver a flete del negocio/ })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /Historial de cambios \(2\)/ }));
+    expect(within(dialog).getByText("Flete corregido: lo paga el cliente en la agencia")).toBeInTheDocument();
+    expect(within(dialog).getByText("Corrección deshecha: el flete vuelve a pagarlo el negocio")).toBeInTheDocument();
+    expect(within(dialog).getByText(/ORD-1 «Pagó en agencia»/)).toBeInTheDocument();
+    expect(within(dialog).queryByText("FLETE_CLIENTE_CORREGIDO")).not.toBeInTheDocument();
   });
 });

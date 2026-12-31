@@ -290,6 +290,8 @@ export interface LiquidationOrder extends OrderPickupView {
   fletePagaCliente?: boolean;
   /** Se puede corregir a «lo paga el cliente» (guía de Shalom sin liquidar). Si falta, no se ofrece. */
   fleteClienteCorregible?: boolean;
+  /** Se puede deshacer esa corrección (se hizo en esta liquidación y la guía sigue abierta). Si falta, no se ofrece. */
+  fleteClienteDeshacible?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -576,6 +578,15 @@ export async function setFleteCliente(companyId: string, guideId: string, orderI
   return (
     await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
       `${guidePath(companyId, guideId)}/flete-cliente`,
+      { orderIds, motivo },
+    )
+  ).data;
+}
+/** Deshace la corrección: el pedido vuelve a «paga el negocio» y su flete vuelve a descontarse. Devuelve el detalle y lo omitido. */
+export async function undoFleteCliente(companyId: string, guideId: string, orderIds: string[], motivo: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/deshacer`,
       { orderIds, motivo },
     )
   ).data;

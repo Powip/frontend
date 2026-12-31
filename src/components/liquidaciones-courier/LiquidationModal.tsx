@@ -26,6 +26,7 @@ import {
   setChargeType,
   setLiquidationStatus,
   setFleteCliente,
+  undoFleteCliente,
   setOrderCourierCost,
   startAgencyReturn,
   validateProof,
@@ -35,6 +36,7 @@ import {
   type CodSubtype,
   type CostCollection,
   type LiquidationDetail,
+  type LiquidationEvent,
   type LiquidationOrder,
   type OrderBucket,
   type PaymentMethod,
@@ -97,6 +99,8 @@ const BAR_COLOR = { green: "bg-[#22c55e]", amber: "bg-[#f59e0b]", red: "bg-[#ef4
 const BAR_TEXT = { green: "text-[#15803d] dark:text-emerald-400", amber: "text-[#d97706] dark:text-amber-400", red: "text-[#dc2626] dark:text-red-400" };
 const EVENT_LABEL: Record<string, string> = {
   CHARGE_TYPE_CHANGED: "Cambió el tipo de cobro",
+  FLETE_CLIENTE_CORREGIDO: "Flete corregido: lo paga el cliente en la agencia",
+  FLETE_CLIENTE_DESHECHO: "Corrección deshecha: el flete vuelve a pagarlo el negocio",
   STATUS_INCOBRABLE: "Declarada incobrable",
   STATUS_REABRIR: "Reabierta",
   STATUS_CONFIRMAR_COSTOS: "Costos confirmados",
@@ -117,6 +121,14 @@ const EVENT_LABEL: Record<string, string> = {
   SHALOM_FREIGHT_PAID: "Flete de Shalom pagado",
   SHALOM_FREIGHT_UNPAID: "Flete de Shalom marcado como no pagado",
 };
+/** Caso Dealer: qué pedidos tocó la corrección del flete y por qué; vacío en los demás eventos. */
+function eventDetail(e: LiquidationEvent): string {
+  if (e.eventType !== "FLETE_CLIENTE_CORREGIDO" && e.eventType !== "FLETE_CLIENTE_DESHECHO") return "";
+  const orders = Array.isArray(e.data?.orders) ? (e.data.orders as Array<{ orderNumber?: unknown }>) : [];
+  const numbers = orders.map((o) => (typeof o.orderNumber === "string" ? o.orderNumber : "")).filter(Boolean).join(", ");
+  const motivo = typeof e.data?.motivo === "string" ? e.data.motivo : "";
+  return [numbers, motivo && `«${motivo}»`].filter(Boolean).join(" ");
+}
 /** FEAT-43 T3 — el estado de la clave de Shalom lo decide ms-courier; Olva y las respuestas sin `clave` siguen con la regla de siempre. */
 const hasKeyState = (o: LiquidationOrder) => !!o.clave && o.clave.estado !== "no_aplica";
 const FREIGHT_BUCKETS: ReadonlySet<OrderBucket> = new Set(["pendiente", "en_envio", "en_agencia", "entregado"]);
@@ -351,16 +363,27 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       delta === 1 ? `${o.orderNumber}: intento fallido sumado` : `${o.orderNumber}: intento fallido quitado`,
     );
 
-  // Caso Dealer: «El cliente pagó el flete», uno o varios. Los que ms-courier omite se avisan con su motivo.
-  const askFleteCliente = (list: LiquidationOrder[]) =>
+  // Caso Dealer: «El cliente pagó el flete», uno o varios, y deshacerlo. Los que ms-courier omite se avisan con su motivo.
+  const askFleteCliente = (list: LiquidationOrder[], modo: "corregir" | "deshacer" = "corregir") =>
     setFleteClienteDialog({
       orders: list,
+      modo,
       onConfirm: (orderIds, motivo) =>
         run("flete-cliente", async () => {
-          const next = await setFleteCliente(companyId, guideId, orderIds, motivo);
+          const next = await (modo === "deshacer" ? undoFleteCliente : setFleteCliente)(companyId, guideId, orderIds, motivo);
           const omitidos = next.fleteCliente?.omitidos ?? [];
           const done = orderIds.length - omitidos.length;
-          if (done > 0) toast.success(done === 1 && orderIds.length === 1 ? "Listo: el flete ya no se descuenta" : `${done} pedido${done === 1 ? "" : "s"} corregido${done === 1 ? "" : "s"}`);
+          const one = done === 1 && orderIds.length === 1;
+          if (done > 0)
+            toast.success(
+              modo === "deshacer"
+                ? one
+                  ? "Listo: el flete vuelve a descontarse"
+                  : `${done} corrección${done === 1 ? "" : "es"} deshecha${done === 1 ? "" : "s"}`
+                : one
+                  ? "Listo: el flete ya no se descuenta"
+                  : `${done} pedido${done === 1 ? "" : "s"} corregido${done === 1 ? "" : "s"}`,
+            );
           for (const om of omitidos) toast.warning(`${om.orderNumber ?? "Pedido"}: ${om.motivo}`);
           return next;
         }),
@@ -919,6 +942,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         onRemind={() => sendWa("recordatorio_agencia", "Recordatorio de agencia", reminderRecipients([o]))}
                         onKey={() => void sendKeys([o])}
                         onFleteCliente={() => askFleteCliente([o])}
+                        onUndoFleteCliente={() => askFleteCliente([o], "deshacer")}
                       />
                     ))}
                     {!tabOrders.length && <p className="py-5 text-center text-xs text-muted-foreground">Sin pedidos en esta pestaña.</p>}
@@ -1386,7 +1410,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   <ul className="mx-5 mb-3 space-y-1 rounded-lg border p-3 text-[11px]">
                     {detail.events.map((e) => (
                       <li key={e.id} className="flex justify-between gap-2">
-                        <span>{EVENT_LABEL[e.eventType] ?? e.eventType}</span>
+                        <span>
+                          {EVENT_LABEL[e.eventType] ?? e.eventType}
+                          {eventDetail(e) && <span className="text-muted-foreground"> · {eventDetail(e)}</span>}
+                        </span>
                         <span className="text-muted-foreground">{dateTimeLabel(e.createdAt)}</span>
                       </li>
                     ))}
@@ -1514,6 +1541,7 @@ function OrderRowView({
   onRemind,
   onKey,
   onFleteCliente,
+  onUndoFleteCliente,
 }: {
   o: LiquidationOrder;
   chargeType: ChargeType;
@@ -1528,6 +1556,7 @@ function OrderRowView({
   onRemind: () => void;
   onKey: () => void;
   onFleteCliente: () => void;
+  onUndoFleteCliente: () => void;
 }) {
   const bucket = orderBucketInfo(o);
   const agencyDays = o.agency?.days ?? null;
@@ -1672,6 +1701,18 @@ function OrderRowView({
             onClick={onFleteCliente}
           >
             Cliente pagó flete
+          </button>
+        )}
+        {o.fleteClienteDeshacible && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-border bg-card text-foreground/80`}
+            disabled={busy === "flete-cliente"}
+            aria-label={`Volver a flete del negocio en ${o.orderNumber}`}
+            title="Deshace la corrección: el flete vuelve a descontarse"
+            onClick={onUndoFleteCliente}
+          >
+            Deshacer flete cliente
           </button>
         )}
       </div>
