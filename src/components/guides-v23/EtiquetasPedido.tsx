@@ -2,6 +2,7 @@ import { useCambiosPedido } from "@/hooks/useCambios";
 import { cn } from "@/lib/utils";
 import { ExchangeOrderTag } from "@/components/orders/exchange/ExchangeOrderTag";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { etiquetaRetorno } from "./retornos/textos";
 import { accionCambio, type PedidoConCambios, quePasoTexto, SOLUCIONES, TIPO_CAMBIO } from "./cambios";
 
 const base = "inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold";
@@ -20,10 +21,12 @@ export function EtiquetasPedido({ pedido, conProductos, onVer, className }: {
   const { cambios, parentOrderNumber } = pedido;
   if (!cambios) return null;
   const vinculado = cambios.some((c) => c.esVinculado);
+  const retorno = pedido.retorno ? etiquetaRetorno(pedido.retorno) : null;
   return (
     <div className={cn("mt-0.5 flex flex-col items-start gap-0.5", className)} data-testid="etiquetas-pedido">
       {!vinculado && parentOrderNumber && <ExchangeOrderTag order={pedido} className="whitespace-normal" />}
       {!vinculado && !parentOrderNumber && <span className={cn(base, "bg-[#eef0f4] text-[#4b5563] dark:bg-muted dark:text-muted-foreground")}>Venta</span>}
+      {retorno && <span className={cn(base, "whitespace-normal bg-[#fdf0dc] text-[#8a3f05] dark:bg-amber-500/20 dark:text-amber-200")}>{retorno}</span>}
       {cambios.map((c) => {
         const t = TIPO_CAMBIO[c.tipo];
         return (

@@ -28,13 +28,15 @@ export const useAgenciasShalom = () => useQuery({
  * La agencia de Shalom sale siempre de su lista: nunca se escribe a mano. Se busca por agencia, distrito, provincia o
  * departamento y, al elegirla, la zona se llena sola. Si la lista no carga, se reintenta.
  */
-export function AgenciaShalomCorrecta({ zona, elegida, excluir, onElegir, onZona }: {
+export function AgenciaShalomCorrecta({ zona, elegida, excluir, onElegir, onZona, etiqueta = "Agencia correcta", distrito }: {
   zona: QuotationLocation;
   elegida: AgenciaElegida;
   /** La agencia errada: no se ofrece. */
   excluir?: string | null;
   onElegir: (agencia: AgenciaElegida, zona: QuotationLocation) => void;
   onZona: (zona: QuotationLocation) => void;
+  etiqueta?: string;
+  distrito?: string;
 }) {
   const [busca, setBusca] = useState("");
   const { data, isError, isFetching, refetch } = useAgenciasShalom();
@@ -54,9 +56,9 @@ export function AgenciaShalomCorrecta({ zona, elegida, excluir, onElegir, onZona
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <Label>Agencia correcta</Label>
+        <Label>{etiqueta}</Label>
         <Combobox
-          ariaLabel="Agencia correcta"
+          ariaLabel={etiqueta}
           value={elegida.id}
           options={opciones}
           placeholder={data ? "Busca y elige la agencia" : "Cargando agencias..."}
@@ -70,7 +72,7 @@ export function AgenciaShalomCorrecta({ zona, elegida, excluir, onElegir, onZona
           }}
         />
       </div>
-      {elegida.id && !isCompleteQuotationLocation(zona) && <ZonaSelects id="agencia" zona={zona} onCambio={onZona} />}
+      {elegida.id && !isCompleteQuotationLocation(zona) && <ZonaSelects id="agencia" zona={zona} onCambio={onZona} distrito={distrito} />}
     </div>
   );
 }

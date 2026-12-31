@@ -1,3 +1,4 @@
+import type { RetornoEtiqueta } from "@/services/retornosService";
 import type { EtiquetaCambio } from "@/services/cambiosService";
 import type { InventoryUnit, TrackingMode } from "@/services/inventoryTrackingService";
 import type { UnitAssignmentState } from "@/services/saleTrackingService";
@@ -136,6 +137,9 @@ export type OrderStatus =
   | "ASIGNADO_A_GUIA"
   | "EN_ENVIO"
   | "DESPACHADO"
+  /** FEAT-48: nadie lo recogió. Solo los pone el flujo de retornos, nunca una persona. */
+  | "EN_RETORNO"
+  | "DEVUELTO_POR_RESOLVER"
   | "ENTREGADO"
   | "ANULADO"
   | "PAGADO";
@@ -312,6 +316,8 @@ export interface OrderHeader extends UnitAssignmentState {
   parentOrderNumber?: string | null;
   /** FEAT-44: faltantes y cambios del pedido. Sin el campo, la empresa no tiene la v2.3. */
   cambios?: EtiquetaCambio[];
+  /** FEAT-48: el retorno abierto o el último reenvío. */
+  retorno?: RetornoEtiqueta | null;
   /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
   saldoVinculado?: number | string | null;
   /** FEAT-31: N° con el que el cliente identifica el pedido fuera de Powip (Shopify, Excel o API). */

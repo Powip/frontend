@@ -63,6 +63,8 @@ const trackingStatusLabels: Record<string, string> = {
   LLAMADO: "Contactándote",
   EN_ENVIO: "En envío",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "Volviendo a la tienda",
+  DEVUELTO_POR_RESOLVER: "Volvió a la tienda",
   ENTREGADO: "Entregado",
   ANULADO: "Anulado",
   LEAD: "Compra pendiente de confirmación",
@@ -468,7 +470,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
     verifiedBalance != null ? verifiedBalance <= 0 : quote.pendingBalance <= 0 && !pendingPayment;
   const stage = /ENTREGAD|DELIVERED/i.test(trackingStatus)
     ? 3
-    : /DESPACHADO|ENVIAD|CAMINO|TRANSIT/i.test(trackingStatus)
+    : /DESPACHADO|RETORNO|DEVUELTO|ENVIAD|CAMINO|TRANSIT/i.test(trackingStatus)
       ? 2
       : /EN_ENVIO|ASIGNADO_A_GUIA|PREPAR|CONFIRM/i.test(trackingStatus)
         ? 1

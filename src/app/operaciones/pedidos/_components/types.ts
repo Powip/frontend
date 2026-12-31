@@ -1,4 +1,5 @@
 import type { EtiquetaCambio } from "@/services/cambiosService";
+import type { RetornoEtiqueta } from "@/services/retornosService";
 import { columnasCambio } from "@/components/guides-v23/cambios";
 import {
   parseWhatsAppLastNotice,
@@ -40,6 +41,7 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   orderNumber: string;
   /** FEAT-44: faltantes y cambios; sin el campo, la empresa no tiene la v2.3. */
   cambios?: EtiquetaCambio[];
+  retorno?: RetornoEtiqueta | null;
   parentOrderNumber?: string | null;
   externalOrderNumber?: string | null;
   clientName: string;
@@ -167,6 +169,7 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     customerId: order.customer?.id,
     orderNumber: order.orderNumber,
     cambios: order.cambios,
+    retorno: order.retorno,
     parentOrderNumber: order.parentOrderNumber ?? null,
     externalOrderNumber: order.externalOrderNumber ?? null,
     clientName: order.customer?.fullName ?? "—",

@@ -276,6 +276,8 @@ const ORDER_STATUS_COLORS: Record<string, string> = {
   ASIGNADO_A_GUIA: "bg-primary/10 text-primary",
   EN_ENVIO: "bg-amber-100 text-amber-800",
   DESPACHADO: "bg-amber-100 text-amber-800",
+  EN_RETORNO: "bg-amber-100 text-amber-800",
+  DEVUELTO_POR_RESOLVER: "bg-amber-100 text-amber-800",
   ENTREGADO: "bg-green-100 text-green-800",
   ANULADO: "bg-red-100 text-red-800",
 };
