@@ -11,7 +11,7 @@ import { useCompanyBrands } from "@/hooks/useCompanyBrands";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
 import { fetchBusinessProducts, scopeBusinessProducts } from "@/services/businessProductsService";
 import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
-import { catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
+import { BUSINESS_STOCK_KEY, catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -19,6 +19,8 @@ import CatalogFiltersBar from "@/components/catalog/CatalogFiltersBar";
 import CatalogProductTable from "@/components/catalog/CatalogProductTable";
 import { DEFAULT_CATALOG_FILTERS, filterCatalogProducts, type CatalogFilters } from "@/lib/catalog/catalogProducts";
 import { PrintLabelsDialog } from "@/components/labels/PrintLabelsDialog";
+import BulkRemovalDialog from "@/components/catalog/BulkRemovalDialog";
+import type { BulkRemovalAction } from "@/services/productRemovalService";
 import { ChannelLegend } from "@/components/catalog/ChannelIcons";
 import { productChannelStates } from "@/lib/catalog/productChannels";
 import { getChannelSummary } from "@/services/productChannelsService";
@@ -26,9 +28,11 @@ import { listPromotions } from "@/services/promotionsService";
 import { getVariantCosts, type VariantCostInput } from "@/services/purchasesService";
 import { costVariants, isPack } from "@/lib/catalog/productCost";
 import { activeCampaign, campaignTag, productCampaigns } from "@/lib/promotions/campaign";
-import { canManagePromotions, hasAdminAccess } from "@/config/permissions.config";
+import { canEditInventory, canManagePromotions, hasAdminAccess } from "@/config/permissions.config";
 
 const PAGE_SIZE = 20;
+/** FEAT-46 T5 — tope de una acción masiva: se procesan de a pocos y el usuario espera con la pantalla abierta. */
+export const MAX_BULK_REMOVAL = 500;
 /** FEAT-32 M3 — tope de «Crear promoción» desde la selección (los ids viajan en la URL). */
 export const MAX_PROMO_PRODUCTS = 200;
 
@@ -46,6 +50,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
   // FEAT-24 H7 — productos elegidos para imprimir sus etiquetas.
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState(false);
+  const [bulkAction, setBulkAction] = useState<BulkRemovalAction | null>(null);
   const products = useQuery({
     queryKey: ["business-product-catalog", companyId, auth?.user?.id],
     queryFn: ({ signal }) => fetchBusinessProducts({ companyId, accessToken, signal }),
@@ -93,6 +98,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
     },
     [promos.data, scopeStores],
   );
+  const canRemove = canEditInventory(auth?.user);
   const canPromote = canManagePromotions(auth?.user);
   const goCreatePromotion = () => router.push(`/packs-promos?nueva=campana&productos=${selected.map(encodeURIComponent).join(",")}`);
   const availableByProduct = useMemo(() => {
@@ -130,6 +136,16 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
       current && new Map([...current, ...items.map((item) => [item.variantId, item.averageCost] as const)]));
   };
   const allPageSelected = pageProducts.length > 0 && pageProducts.every((product) => selected.includes(product.id));
+  const allFilteredSelected = filtered.every((product) => selected.includes(product.id));
+  const productName = useMemo(() => new Map((products.data ?? []).map((product) => [product.id, product.name])), [products.data]);
+  // Los eliminados o archivados dejan la selección; el catálogo y el stock se piden de nuevo.
+  const onBulkDone = (doneIds: string[]) => {
+    if (!doneIds.length) return;
+    setSelected((current) => current.filter((id) => !doneIds.includes(id)));
+    setPage(1);
+    void queryClient.invalidateQueries({ queryKey: ["business-product-catalog"] });
+    void queryClient.invalidateQueries({ queryKey: [BUSINESS_STOCK_KEY] });
+  };
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   const togglePage = () => setSelected((current) => allPageSelected
     ? current.filter((id) => !pageProducts.some((product) => product.id === id))
@@ -163,7 +179,22 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
       {selected.length ? (
         <div role="region" aria-label="Productos seleccionados" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           <span className="font-medium">{selected.length} producto{selected.length === 1 ? "" : "s"} seleccionado{selected.length === 1 ? "" : "s"}</span>
+          {allPageSelected && !allFilteredSelected ? (
+            <Button variant="link" size="sm" className="px-1" onClick={() => setSelected((current) => [...new Set([...current, ...filtered.map((product) => product.id)])])}>
+              Seleccionar los {filtered.length} del filtro
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => setSelected([])}>Quitar selección</Button>
+          {canRemove ? (
+            <>
+              <Button variant="outline" size="sm" disabled={selected.length > MAX_BULK_REMOVAL} onClick={() => setBulkAction(filters.status === "inactivo" ? "restore" : "archive")}>
+                {filters.status === "inactivo" ? "Reactivar" : "Archivar"}
+              </Button>
+              <Button variant="outline" size="sm" className="text-red-700 hover:text-red-800" disabled={selected.length > MAX_BULK_REMOVAL} onClick={() => setBulkAction("delete")}>
+                Eliminar
+              </Button>
+            </>
+          ) : null}
           {canPromote ? (
             <Button
               variant="outline"
@@ -174,6 +205,9 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
             >
               ％ Crear promoción
             </Button>
+          ) : null}
+          {selected.length > MAX_BULK_REMOVAL && canRemove ? (
+            <span className="text-xs text-muted-foreground">Para archivar o eliminar elige hasta {MAX_BULK_REMOVAL} productos.</span>
           ) : null}
           {selected.length > MAX_PROMO_PRODUCTS && canPromote ? (
             <span className="text-xs text-muted-foreground">Para crear una promoción elige hasta {MAX_PROMO_PRODUCTS} productos.</span>
@@ -196,6 +230,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
       />
       <ChannelLegend />
       {printing ? <PrintLabelsDialog open source={{ kind: "products", productIds: selected }} onOpenChange={setPrinting} /> : null}
+      {bulkAction ? <BulkRemovalDialog action={bulkAction} productIds={selected} productName={productName} onClose={() => setBulkAction(null)} onDone={onBulkDone} /> : null}
       <Pagination currentPage={page} totalPages={Math.ceil(filtered.length / PAGE_SIZE)} totalItems={filtered.length} itemsPerPage={PAGE_SIZE} onPageChange={setPage} itemName="productos" />
     </>}
   </div>;
