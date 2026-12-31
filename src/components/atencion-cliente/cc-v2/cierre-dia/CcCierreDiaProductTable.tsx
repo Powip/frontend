@@ -26,8 +26,12 @@ function BucketBadge({ value, className }: { value: number; className: string })
   );
 }
 
+const marginClass = (pct: number | null) => (pct === null ? "text-muted-foreground" : marginColorClass(pct));
+
 export function CcCierreDiaProductTable({ rows, totals, isLoading, isError, subtitle }: Props) {
   const [search, setSearch] = useState("");
+  const missing = totals.sinCosto;
+  const noCostLabel = missing?.noLeido ? "No leído" : "Sin costo";
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -114,9 +118,9 @@ export function CcCierreDiaProductTable({ rows, totals, isLoading, isError, subt
                     <TableCell className="text-center"><BucketBadge value={r.anulado} className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300" /></TableCell>
                     <TableCell className="text-center"><BucketBadge value={r.upsell} className="bg-primary/10 text-primary dark:bg-primary/30" /></TableCell>
                     <TableCell className="text-right font-semibold">{formatCurrency(r.ingreso)}</TableCell>
-                    <TableCell className="text-right text-muted-foreground">{formatCurrency(r.costo)}</TableCell>
-                    <TableCell className={`text-right font-semibold ${marginColorClass(r.pctMargen)}`}>{formatCurrency(r.margen)}</TableCell>
-                    <TableCell className={`text-right font-semibold ${marginColorClass(r.pctMargen)}`}>{formatPct(r.pctMargen)}</TableCell>
+                    <TableCell className="text-right text-muted-foreground">{r.costo === null ? noCostLabel : formatCurrency(r.costo)}</TableCell>
+                    <TableCell className={`text-right font-semibold ${marginClass(r.pctMargen)}`}>{r.margen === null ? "—" : formatCurrency(r.margen)}</TableCell>
+                    <TableCell className={`text-right font-semibold ${marginClass(r.pctMargen)}`}>{r.pctMargen === null ? "—" : formatPct(r.pctMargen)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -132,12 +136,22 @@ export function CcCierreDiaProductTable({ rows, totals, isLoading, isError, subt
                   <TableCell className="text-center">{totals.anulado}</TableCell>
                   <TableCell className="text-center text-primary">{totals.upsell}</TableCell>
                   <TableCell className="text-right text-emerald-600 dark:text-emerald-400">{formatCurrency(totals.ingreso)}</TableCell>
-                  <TableCell className="text-right">{formatCurrency(totals.costo)}</TableCell>
-                  <TableCell className="text-right text-emerald-600 dark:text-emerald-400">{formatCurrency(totals.margen)}</TableCell>
-                  <TableCell className="text-right text-emerald-600 dark:text-emerald-400">{formatPct(totals.pctMargen)}</TableCell>
+                  <TableCell className="text-right">{totals.costo === null ? noCostLabel : formatCurrency(totals.costo)}</TableCell>
+                  <TableCell className="text-right text-emerald-600 dark:text-emerald-400">{totals.margen === null ? "—" : formatCurrency(totals.margen)}</TableCell>
+                  <TableCell className="text-right text-emerald-600 dark:text-emerald-400">{totals.pctMargen === null ? "—" : formatPct(totals.pctMargen)}</TableCell>
                 </TableRow>
               </tfoot>
             </Table>
+            {missing && missing.productos > 0 ? (
+              <p role="note" className="px-4 pt-3 text-xs text-amber-700 dark:text-amber-400">
+                {missing.noLeido ? "No se pudieron leer los costos. " : ""}
+                {missing.productos === 1 ? "1 producto vendido" : `${missing.productos} productos vendidos`}
+                {missing.noLeido ? "" : " sin costo o con costo promedio 0"} ({formatCurrency(missing.ingreso)}): no entra en el margen total.{" "}
+                {missing.noLeido
+                  ? "Vuelve a cargar la página en unos minutos."
+                  : "Registra su costo en la ficha del producto. Si es un pack, su costo todavía no se calcula aquí."}
+              </p>
+            ) : null}
           </div>
         )}
       </CardContent>

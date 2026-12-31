@@ -81,6 +81,7 @@ const variants = COLORS.flatMap((color, c) =>
       trackingMode: "NONE",
       attributes: { Color: color, Capacidad: size },
       priceBase: 2000,
+      priceVta: 3000,
       physicalStock: 0,
       availableStock: 0,
     };

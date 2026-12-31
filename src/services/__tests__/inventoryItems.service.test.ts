@@ -36,6 +36,7 @@ import type { VariantStock } from '@/services/inventoryItems.service';
 type ServiceModule = typeof import('@/services/inventoryItems.service');
 
 let getStockByVariants: ServiceModule['getStockByVariants'];
+let minStockInWarehouse: ServiceModule['minStockInWarehouse'];
 
 beforeAll(() => {
   process.env.NEXT_PUBLIC_API_INVENTORY = FAKE_API_INVENTORY;
@@ -44,6 +45,7 @@ beforeAll(() => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('@/services/inventoryItems.service') as ServiceModule;
     getStockByVariants = mod.getStockByVariants;
+    minStockInWarehouse = mod.minStockInWarehouse;
   });
 });
 
@@ -130,5 +132,22 @@ describe('inventoryItems.service', () => {
       expect(result).toEqual([]);
       expect(mockPost).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('minStockInWarehouse', () => {
+  const row = (inventoryId: string, minStock?: number) => ({
+    inventory_id: inventoryId, inventory_name: inventoryId, store_id: null, quantity: 1, reserved_quantity: 0,
+    ...(minStock === undefined ? {} : { min_stock: minStock }),
+  });
+
+  it('toma el mínimo del almacén pedido y deja fuera lo que no se sabe', () => {
+    const rows = [
+      makeStock('a', { inventories: [row('otro', 9), row('base', 2)] }),
+      makeStock('b', { inventories: [row('base', 0)] }),
+      makeStock('c', { inventories: [row('otro', 7)] }), // no está en el almacén
+      makeStock('d', { inventories: [row('base')] }), // servidor anterior: sin min_stock
+    ];
+    expect([...minStockInWarehouse(rows, 'base')]).toEqual([['a', 2], ['b', 0]]);
   });
 });

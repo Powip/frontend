@@ -39,6 +39,7 @@ import {
   todayISO,
   toEffectiveRecord,
 } from "./cierreDiaUtils";
+import { CcCierreDiaCostNotice } from "./CcCierreDiaCostNotice";
 
 interface Props {
   storeId: string;
@@ -463,6 +464,9 @@ export function CcCierreDiaModal({
             </div>
           </div>
         </div>
+
+        {/* Si se corrige el costo a mano, ya no falta. */}
+        {effective && form.costo === effective.costo ? <CcCierreDiaCostNotice records={[effective]} /> : null}
 
         <div className="flex items-center justify-between gap-3 bg-muted/50 rounded-lg px-3 py-2 text-xs">
           <span className="text-muted-foreground">

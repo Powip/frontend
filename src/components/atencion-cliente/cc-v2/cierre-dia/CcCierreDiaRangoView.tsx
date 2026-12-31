@@ -1,5 +1,6 @@
 "use client";
 import { CcCierreDiaMoneyNotice } from "./CcCierreDiaMoneyNotice";
+import { CcCierreDiaCostNotice } from "./CcCierreDiaCostNotice";
 
 import { useMemo, useState } from "react";
 import { CcCierreDiaAdvertisingScope } from "./CcCierreDiaAdvertisingScope";
@@ -168,6 +169,7 @@ export function CcCierreDiaRangoView({ storeId, range, onRegularizar }: Props) {
         error={closingError}
         hasSaved={records.length > 0}
       />
+      <CcCierreDiaCostNotice records={[...effectiveByDate.values()]} />
       {startDate && endDate && (
         <CcCierreDiaAdvertisingScope from={startDate} to={endDate} />
       )}

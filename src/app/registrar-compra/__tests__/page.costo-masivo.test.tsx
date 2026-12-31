@@ -76,6 +76,7 @@ const variants = Array.from({ length: 12 }, (_, i) => ({
   trackingMode: "NONE",
   attributes: {},
   priceBase: 10,
+  priceVta: 25,
   physicalStock: 0,
   availableStock: 0,
 }));

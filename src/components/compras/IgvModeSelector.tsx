@@ -15,6 +15,9 @@ interface IgvModeSelectorProps {
   disabled?: boolean;
   id?: string;
   className?: string;
+  /** Título y texto de ayuda, si la pantalla no habla de una compra. */
+  label?: string;
+  help?: string;
 }
 
 const OPTIONS = [
@@ -22,10 +25,10 @@ const OPTIONS = [
   { value: "con", label: "Con IGV" },
 ] as const;
 
-export function IgvModeSelector({ includesIgv, onChange, igvAffected, disabled = false, id = "igv-mode", className }: IgvModeSelectorProps) {
+export function IgvModeSelector({ includesIgv, onChange, igvAffected, disabled = false, id = "igv-mode", className, label = "Precios de compra", help: helpText }: IgvModeSelectorProps) {
   const checked = igvAffected && includesIgv;
   const percent = Math.round(IGV_RATE * 100);
-  const help = !igvAffected
+  const defaultHelp = !igvAffected
     ? "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."
     : checked
       ? `Los precios ya incluyen IGV: se separa el ${percent} %`
@@ -34,7 +37,7 @@ export function IgvModeSelector({ includesIgv, onChange, igvAffected, disabled =
   return (
     <div className={cn("space-y-1.5", className)} data-testid="igv-mode">
       <span id={`${id}-label`} className="block text-sm font-medium text-foreground">
-        Precios de compra
+        {label}
       </span>
       <RadioGroupPrimitive.Root
         aria-labelledby={`${id}-label`}
@@ -62,7 +65,7 @@ export function IgvModeSelector({ includesIgv, onChange, igvAffected, disabled =
         ))}
       </RadioGroupPrimitive.Root>
       <p id={`${id}-help`} className="text-sm text-foreground/80">
-        {help}
+        {helpText ?? defaultHelp}
       </p>
     </div>
   );

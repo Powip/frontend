@@ -1,5 +1,6 @@
 "use client";
 import { CcCierreDiaMoneyNotice } from "./CcCierreDiaMoneyNotice";
+import { CcCierreDiaCostNotice } from "./CcCierreDiaCostNotice";
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -101,6 +102,7 @@ export function CcCierreDiaDayView({ storeId, date, onRegularizar }: Props) {
     <div className="space-y-4">
       {advertisingScope}
       <CcCierreDiaMoneyNotice error={closingError} hasSaved={!!manualRecord} />
+      <CcCierreDiaCostNotice records={[record]} />
       <CcCierreDiaDayContent
         storeId={storeId}
         date={date}

@@ -10,6 +10,8 @@ import { hasSkuConflict, liveVariants, productChannel, productKind, visibleProdu
 import type { ProductChannelStates } from "@/lib/catalog/productChannels";
 import { ProductChannelStrip } from "./ChannelIcons";
 import ProductCostCell from "./ProductCostCell";
+import type { AverageCosts } from "@/lib/catalog/productCost";
+import type { VariantCostInput } from "@/services/purchasesService";
 import type { BusinessProduct } from "@/services/businessProductsService";
 import { ChannelBadge, KindBadge, ProductThumb, SkuConflictBadge, StatusBadge } from "./CatalogBadges";
 
@@ -21,7 +23,7 @@ export const productFichaHref = (productId: string) => `/productos/${encodeURICo
  * FEAT-32 M2 (§7.1): «Canal» pasa a «Origen» y, con `channelStates`, se suma «Canales» y «Varía por canal».
  * FEAT-32 M3 (§7.1): con `promoTags`, la etiqueta de la campaña activa bajo el precio.
  * `leadingHead`/`leadingCell` dejan una columna al inicio para quien la necesite (p. ej. selección).
- * Con `onCostSaved` (solo Administrador), «Precio costo» editable con doble clic y doble confirmación.
+ * Con `onCostSaved` (solo Administrador), «Precio costo» editable con un clic y doble confirmación.
  */
 export default function CatalogProductTable({
   products,
@@ -33,6 +35,7 @@ export default function CatalogProductTable({
   leadingCell,
   channelStates,
   promoTags,
+  averageCosts,
   onCostSaved,
 }: {
   products: BusinessProduct[];
@@ -47,8 +50,10 @@ export default function CatalogProductTable({
   channelStates?: (productId: string) => ProductChannelStates;
   /** FEAT-32 M3 — «Cyber Wow −20%» de las campañas activas del producto en el alcance. */
   promoTags?: (productId: string) => string[];
-  /** Muestra la columna «Precio costo» editable; avisa cada variante guardada. Sin él, la columna no aparece. */
-  onCostSaved?: (productId: string, variantId: string, priceBase: number) => void;
+  /** Costo promedio de las variantes que se ven. Sin él, está cargando; `"error"` si no se pudo leer. */
+  averageCosts?: AverageCosts | "error";
+  /** Muestra la columna «Precio costo» editable; avisa los costos guardados. Sin él, la columna no aparece. */
+  onCostSaved?: (items: VariantCostInput[]) => void;
 }) {
   const columns = 10 + (leadingHead ? 1 : 0) + (channelStates ? 1 : 0) + (onCostSaved ? 1 : 0);
   return (
@@ -112,7 +117,7 @@ export default function CatalogProductTable({
                   </small>
                 ))}
               </TableCell>
-              {onCostSaved ? <TableCell className="text-right"><ProductCostCell product={product} onSaved={onCostSaved} /></TableCell> : null}
+              {onCostSaved ? <TableCell className="text-right"><ProductCostCell product={product} averageCosts={averageCosts} onSaved={onCostSaved} /></TableCell> : null}
               <TableCell><StatusBadge active={product.status !== false} /></TableCell>
               <TableCell className="text-right"><Link href={productFichaHref(product.id)} className="text-sm font-medium text-primary hover:underline">Ver ficha</Link></TableCell>
             </TableRow>

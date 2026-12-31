@@ -23,6 +23,7 @@ import {
 } from "@/lib/catalog/catalogPayloads";
 import type { CatalogCategoryNode } from "@/lib/catalog/categoryTree";
 import VariantCostField from "@/components/products/VariantCostField";
+import { writtenCost } from "@/lib/catalog/productCost";
 
 export const formFromProduct = (product: CatalogProductDetail): ProductGeneralForm => ({
   name: product.name ?? "",
@@ -236,7 +237,7 @@ export default function FichaGeneralTab({
             {costs ? (
               <div className="space-y-2 md:col-span-2">
                 {costs.byVariant === "error" ? <p className="text-xs text-muted-foreground">No se pudo leer el costo promedio.</p> : (
-                  <VariantCostField variantId={simpleVariant.id} cost={costs.byVariant === undefined ? undefined : costs.byVariant.get(simpleVariant.id) ?? null} canEdit={costs.canEdit} onSaved={(cost) => costs.onSaved(simpleVariant.id, cost)} />
+                  <VariantCostField variantId={simpleVariant.id} cost={costs.byVariant === undefined ? undefined : costs.byVariant.get(simpleVariant.id) ?? null} writtenCost={writtenCost(simpleVariant)} canEdit={costs.canEdit} onSaved={(cost) => costs.onSaved(simpleVariant.id, cost)} />
                 )}
               </div>
             ) : null}

@@ -9,7 +9,7 @@ import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useBusinessInventories } from "@/hooks/useBusinessInventories";
 import { useCompanyBrands } from "@/hooks/useCompanyBrands";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
-import { fetchBusinessProducts, scopeBusinessProducts, type BusinessProduct } from "@/services/businessProductsService";
+import { fetchBusinessProducts, scopeBusinessProducts } from "@/services/businessProductsService";
 import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
 import { catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
@@ -23,6 +23,8 @@ import { ChannelLegend } from "@/components/catalog/ChannelIcons";
 import { productChannelStates } from "@/lib/catalog/productChannels";
 import { getChannelSummary } from "@/services/productChannelsService";
 import { listPromotions } from "@/services/promotionsService";
+import { getVariantCosts, type VariantCostInput } from "@/services/purchasesService";
+import { costVariants, isPack } from "@/lib/catalog/productCost";
 import { activeCampaign, campaignTag, productCampaigns } from "@/lib/promotions/campaign";
 import { canManagePromotions, hasAdminAccess } from "@/config/permissions.config";
 
@@ -44,9 +46,8 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
   // FEAT-24 H7 — productos elegidos para imprimir sus etiquetas.
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState(false);
-  const productsKey = useMemo(() => ["business-product-catalog", companyId, auth?.user?.id], [companyId, auth?.user?.id]);
   const products = useQuery({
-    queryKey: productsKey,
+    queryKey: ["business-product-catalog", companyId, auth?.user?.id],
     queryFn: ({ signal }) => fetchBusinessProducts({ companyId, accessToken, signal }),
     enabled: canFetch, retry: false,
   });
@@ -93,16 +94,6 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
     [promos.data, scopeStores],
   );
   const canPromote = canManagePromotions(auth?.user);
-  // Precio costo editable en la tabla: solo el Administrador. La lista se actualiza sin volver a pedir el catálogo.
-  const canEditCost = hasAdminAccess(auth?.user?.role);
-  const onCostSaved = useCallback(
-    (productId: string, variantId: string, priceBase: number) => queryClient.setQueryData<BusinessProduct[]>(productsKey, (current) =>
-      current?.map((product) => product.id !== productId ? product : {
-        ...product,
-        variants: product.variants?.map((variant) => (variant.id === variantId ? { ...variant, priceBase } : variant)),
-      })),
-    [queryClient, productsKey],
-  );
   const goCreatePromotion = () => router.push(`/packs-promos?nueva=campana&productos=${selected.map(encodeURIComponent).join(",")}`);
   const availableByProduct = useMemo(() => {
     const sums = new Map<string, number>();
@@ -118,6 +109,26 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
   const changeFilters = (next: CatalogFilters) => { setFilters(next); setPage(1); };
   // FEAT-24 H7: selección por página para «Imprimir etiquetas» (se conserva al cambiar de página o de filtro).
   const pageProducts = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Precio costo editable en la tabla: solo el Administrador. Es el promedio de Inventario de las variantes de la
+  // página, en una sola llamada; el costo de un pack se calcula y no se pide.
+  const canEditCost = hasAdminAccess(auth?.user?.role);
+  const costIds = canEditCost
+    ? pageProducts.filter((product) => !isPack(product)).flatMap((product) => costVariants(product.variants).map((variant) => variant.id)).sort()
+    : [];
+  const costsKey = ["variant-costs", companyId, costIds];
+  const costs = useQuery({
+    queryKey: costsKey,
+    queryFn: async () => new Map((await getVariantCosts(costIds)).map((row) => [row.variantId, row.averageCost])),
+    enabled: canFetch && costIds.length > 0, retry: false, staleTime: 0,
+  });
+  // Lo guardado se ve sin volver a pedir la página; las otras pantallas con costos los piden de nuevo al abrirse.
+  const onCostSaved = async (items: VariantCostInput[]) => {
+    await queryClient.cancelQueries({ queryKey: costsKey, exact: true });
+    await queryClient.invalidateQueries({ queryKey: ["variant-costs"], refetchType: "none" });
+    await queryClient.invalidateQueries({ queryKey: ["pack-component-costs"], refetchType: "none" });
+    queryClient.setQueryData<Map<string, number | null>>(costsKey, (current) =>
+      current && new Map([...current, ...items.map((item) => [item.variantId, item.averageCost] as const)]));
+  };
   const allPageSelected = pageProducts.length > 0 && pageProducts.every((product) => selected.includes(product.id));
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   const togglePage = () => setSelected((current) => allPageSelected
@@ -180,6 +191,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
         leadingCell={(product) => <input type="checkbox" aria-label={`Seleccionar ${product.name}`} checked={selected.includes(product.id)} onChange={() => toggle(product.id)} />}
         channelStates={channelStates}
         promoTags={promoTags}
+        averageCosts={costs.data ?? (costs.isError ? "error" : undefined)}
         onCostSaved={canEditCost ? onCostSaved : undefined}
       />
       <ChannelLegend />
