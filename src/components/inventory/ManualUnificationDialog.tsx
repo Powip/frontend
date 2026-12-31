@@ -36,8 +36,11 @@ import {
   parseCountedQuantity,
   type MergeStockSides,
 } from "./mergeStockCost";
+import { MissingAttributesConfirm } from "./MissingAttributesConfirm";
 import {
+  archivedText,
   isSerializedTracking,
+  onlyOneHasAttributes,
   pickFromSearch,
   unificationWarnings,
   validateUnificationStock,
@@ -237,6 +240,7 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
   const [origin, setOrigin] = useState<UnificationPick | null>(initialOrigin);
   const [stockMode, setStockMode] = useState<UnificationStockMode | null>(null);
   const [countedRaw, setCountedRaw] = useState("");
+  const [missingConfirmed, setMissingConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -262,10 +266,12 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
   }
   const check = validateUnificationStock(stockMode, countedRaw, stockLoaded ? { sides, rows: warehouseRows } : null);
   const warnings = unificationWarnings(origin, target);
+  const needsMissingConfirm = Boolean(origin && target && onlyOneHasAttributes(origin.attribute_values, target.attribute_values));
 
   const resetStock = () => {
     setStockMode(null);
     setCountedRaw("");
+    setMissingConfirmed(false);
     setServerError(null);
   };
 
@@ -285,8 +291,9 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
         targetVariantId: target.variant_id,
         stockMode,
         ...(stockMode === "count" && counted !== null ? { countedQuantity: counted } : {}),
+        ...(needsMissingConfirm && missingConfirmed ? { allowMissingAttributes: true } : {}),
       });
-      toast.success(`«${origin.product_name}» se unió a «${target.product_name}».`);
+      toast.success(`«${origin.product_name}» se unió a «${target.product_name}».${archivedText(result.archived_products)}`);
       await onUnified(result);
       onClose();
     } catch (error) {
@@ -367,8 +374,9 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
               <p className="rounded-md bg-primary/5 px-3 py-2 text-xs text-foreground">
                 {target && origin
                   ? `«${origin.product_name}» (${skuOf(origin)}) se unirá a «${target.product_name}» (${skuOf(target)}). En el siguiente paso eliges qué pasa con el stock.`
-                  : "Elige las dos variantes tocándolas en la lista para poder continuar. Pueden tener nombre y SKU distintos, pero la talla, el color y las demás opciones tienen que coincidir."}
+                  : "Elige las dos variantes tocándolas en la lista para poder continuar. Pueden tener nombre y SKU distintos, pero la talla, el color y las demás opciones tienen que coincidir (si una no tiene ninguna, te pediremos confirmarlo)."}
               </p>
+              {needsMissingConfirm ? <MissingAttributesConfirm checked={missingConfirmed} onChange={setMissingConfirmed} /> : null}
               {warningList}
             </>
           ) : null}
@@ -443,6 +451,7 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
               <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                 <li>La variante que se une queda desactivada y unida a la madre.</li>
                 <li>Sus reservas, pedidos abiertos y vínculos con los canales pasan a la madre, y sus próximas ventas descuentan de ella.</li>
+                <li>Si su producto se queda sin variantes, se archiva solo.</li>
                 <li>Queda registrada en el Historial con tu usuario.</li>
               </ul>
               {warningList}
@@ -461,7 +470,7 @@ export function ManualUnificationDialog({ open, initialOrigin = null, onClose, o
           {step === "elegir" ? (
             <>
               <Button type="button" variant="outline" onClick={close}>Cancelar</Button>
-              <Button type="button" disabled={!bothPicked} onClick={() => setStep("stock")}>
+              <Button type="button" disabled={!bothPicked || (needsMissingConfirm && !missingConfirmed)} onClick={() => setStep("stock")}>
                 Continuar <ArrowRight className="ml-1 h-4 w-4" />
               </Button>
             </>

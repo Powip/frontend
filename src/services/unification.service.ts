@@ -27,6 +27,13 @@ export interface CreateUnificationInput {
   stockMode: UnificationStockMode;
   /** Obligatoria con `count` (0 a 10.000) y prohibida con los otros modos. */
   countedQuantity?: number;
+  /** La persona confirmó que son el mismo producto aunque solo una tenga talla, color u otra opción. */
+  allowMissingAttributes?: boolean;
+}
+
+export interface ArchivedProduct {
+  product_id: string;
+  name: string;
 }
 
 export interface UnificationVariantSnapshot {
@@ -62,6 +69,8 @@ export interface UnificationHistoryItem {
   /** Tarea anterior a H11: ganadora y perdedoras deducidas del catálogo, sin detalle guardado. */
   derived: boolean;
   items: ReconciliationTaskItem[];
+  /** Solo al unir: productos archivados porque quedaron sin variantes. */
+  archived_products?: ArchivedProduct[];
 }
 
 export interface PageMeta {
@@ -112,8 +121,68 @@ export async function createUnification(input: CreateUnificationInput): Promise<
     targetVariantId: input.targetVariantId,
     stockMode: input.stockMode,
     ...(input.stockMode === "count" ? { countedQuantity: input.countedQuantity } : {}),
+    ...(input.allowMissingAttributes ? { allowMissingAttributes: true } : {}),
   };
   const { data } = await axiosAuth.post<UnificationHistoryItem>(`${base()}/unifications`, body);
+  return data;
+}
+
+export interface ProductSearchResult {
+  product_id: string;
+  name: string;
+  company_sku: string | null;
+  image_url: string | null;
+  external_source: string | null;
+  /** Variantes activas y sin unificar. */
+  variants: number;
+}
+
+export interface ProductUnificationSide {
+  product_id: string;
+  name: string;
+  image_url: string | null;
+  external_source: string | null;
+}
+
+export interface ProductUnificationPreview {
+  origin: ProductUnificationSide;
+  target: ProductUnificationSide;
+  /** Una fila por variante del producto que se une; `target_variant_id: null` = sin pareja con la misma talla y color. */
+  pairs: Array<{ origin: UnificationVariantSnapshot; target_variant_id: string | null; blockers: string[] }>;
+  target_variants: UnificationVariantSnapshot[];
+}
+
+export interface CreateProductUnificationInput {
+  originProductId: string;
+  targetProductId: string;
+  stockMode: "winner" | "sum";
+  pairs: Array<{ originVariantId: string; targetVariantId: string }>;
+  allowMissingAttributes?: boolean;
+}
+
+export interface ProductUnificationResult {
+  unified: number;
+  remaining: number;
+  archived_products: ArchivedProduct[];
+}
+
+/** Productos activos (sin packs) por nombre o SKU, de 2 a 100 caracteres. */
+export async function searchUnificationProducts(q: string): Promise<ProductSearchResult[]> {
+  const { data } = await axiosAuth.get<ProductSearchResult[]>(`${base()}/unifications/product-search`, { params: { q } });
+  return data;
+}
+
+/** Cómo quedaría la unión de dos productos. No cambia nada. */
+export async function previewProductUnification(originProductId: string, targetProductId: string): Promise<ProductUnificationPreview> {
+  const { data } = await axiosAuth.get<ProductUnificationPreview>(`${base()}/unifications/product-preview`, {
+    params: { originProductId, targetProductId },
+  });
+  return data;
+}
+
+/** Une todas las parejas elegidas o ninguna. */
+export async function createProductUnification(input: CreateProductUnificationInput): Promise<ProductUnificationResult> {
+  const { data } = await axiosAuth.post<ProductUnificationResult>(`${base()}/unifications/product`, input);
   return data;
 }
 

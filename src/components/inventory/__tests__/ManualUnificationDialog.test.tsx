@@ -248,6 +248,32 @@ describe("ManualUnificationDialog (FEAT-24 H11)", () => {
     expect(screen.getByRole("button", { name: /Continuar/ })).toBeEnabled();
   });
 
+  it("una sin talla ni color con otra que sí tiene: pide confirmarlo y lo manda", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await pickBoth(user, { ...OTRA, attribute_values: { Title: "Default Title" } });
+    expect(screen.queryByText(/Los atributos no coinciden/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continuar/ })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Confirmo que son el mismo producto/ }));
+    await user.click(screen.getByRole("button", { name: /Continuar/ }));
+    await user.click(screen.getByRole("radio", { name: /Quedarse con el stock de la madre/ }));
+    await user.click(screen.getByRole("button", { name: /Vista previa/ }));
+    await user.click(screen.getByRole("button", { name: "Aplicar unificación" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith({ originVariantId: "v-otra", targetVariantId: "v-madre", stockMode: "winner", allowMissingAttributes: true }));
+  });
+
+  it("dice qué producto quedó archivado por quedarse sin variantes", async () => {
+    mockCreate.mockResolvedValue({ archived_products: [{ product_id: "p-2", name: "Polo azul Shopify" }] } as Awaited<ReturnType<typeof createUnification>>);
+    const user = userEvent.setup();
+    renderDialog();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: /Continuar/ }));
+    await user.click(screen.getByRole("radio", { name: /Quedarse con el stock de la madre/ }));
+    await user.click(screen.getByRole("button", { name: /Vista previa/ }));
+    await user.click(screen.getByRole("button", { name: "Aplicar unificación" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("«Polo azul Shopify» se unió a «Polo Azul». «Polo azul Shopify» quedó archivado porque ya no tiene variantes."));
+  });
+
   it("avisa si se eligió la misma variante en los dos lados", async () => {
     mockSearch.mockResolvedValue([MADRE]);
     const user = userEvent.setup();
