@@ -221,6 +221,8 @@ export const validarPagosService = {
   cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
   crearCuenta: async (b: { metodo: string; numero: string; alias?: string; titular?: string }) =>
     (await axiosAuth.post<CuentaTienda>(`${BASE}/cuentas`, b)).data,
+  editarCuenta: async (id: string, b: { alias: string; titular?: string }) =>
+    (await axiosAuth.patch<CuentaTienda>(`${BASE}/cuentas/${id}`, b)).data,
   desactivarCuenta: async (id: string) => (await axiosAuth.patch(`${BASE}/cuentas/${id}/desactivar`)).data,
   precuadre: async (periodo: string) => (await axiosAuth.get<Precuadre>(`${BASE}/precuadre`, { params: { periodo } })).data,
   guardarPrecuadre: async (b: { fecha: string; cuentaId: string; montoBanco: number | null }) =>
