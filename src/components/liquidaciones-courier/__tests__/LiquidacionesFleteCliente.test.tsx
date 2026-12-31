@@ -42,7 +42,8 @@ jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "company-1", name: "Mi Tienda" }, user: { id: "u1", name: "Octa", surname: "Admin" } } }),
 }));
 jest.mock("@/hooks/usePdfDownload", () => ({ usePdfDownload: () => jest.fn(), useReportAuthor: () => "Tester" }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
+let mockSearch = new URLSearchParams();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => mockSearch }));
 const toast = { success: jest.fn(), error: jest.fn(), warning: jest.fn() };
 jest.mock("sonner", () => ({
   toast: {
@@ -58,7 +59,10 @@ beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.releasePointerCapture = () => undefined;
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockSearch = new URLSearchParams();
+});
 
 const shalom = (over: Partial<LiquidationOrder>) =>
   order({ bucket: "en_agencia", status: "EN_AGENCIA", agencyName: "Shalom Arequipa", deliveryCost: 12, fletePagaCliente: false, fleteClienteCorregible: true, ...over });
@@ -238,5 +242,21 @@ describe("Liquidaciones: el cliente pagó el flete en Shalom (caso Dealer)", () 
     expect(within(dialog).getByText("Corrección deshecha: el flete vuelve a pagarlo el negocio")).toBeInTheDocument();
     expect(within(dialog).getByText(/ORD-1 «Pagó en agencia»/)).toBeInTheDocument();
     expect(within(dialog).queryByText("FLETE_CLIENTE_CORREGIDO")).not.toBeInTheDocument();
+  });
+
+  it("el aviso global llega con ?tab=flete: abre «Falta confirmar en Shalom» y solo muestra esas guías", async () => {
+    mockSearch = new URLSearchParams("tab=flete");
+    service.getLiquidationOverview.mockResolvedValue(
+      overview([guide({ guideId: "g1", guideNumber: "GE-FALTA", fleteSinConfirmar: 2 }), guide({ guideId: "g2", guideNumber: "GE-OTRA" })]),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <LiquidacionesCourierView companyId="company-1" canSeeShippingCosts canEditShippingCosts />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("GE-FALTA")).toBeInTheDocument();
+    expect(screen.queryByText("GE-OTRA")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Falta confirmar en Shalom/ })).toHaveClass("bg-[#027778]");
   });
 });

@@ -510,6 +510,15 @@ export async function getLiquidationDetail(companyId: string, guideId: string, s
     throw new Error("No se pudo verificar la liquidación de la guía.");
   return data;
 }
+/** Aviso global «Falta confirmar en Shalom»: pedidos con guía abierta de Shalom que esperan confirmar que el flete lo paga el cliente. */
+export interface FleteSinConfirmar {
+  pedidos: number;
+  guias: Array<{ guideId: string; guideNumber: string; courierName: string; pedidos: number }>;
+}
+export async function getFleteSinConfirmar(companyId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<FleteSinConfirmar>(`${base(companyId)}/flete-cliente/sin-confirmar`, { signal });
+  return { pedidos: Number(data?.pedidos) || 0, guias: Array.isArray(data?.guias) ? data.guias : [] };
+}
 export async function getAgencyPending(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<{ today: string; orders: AgencyPendingOrder[] }>(`${base(companyId)}/agency/pending`, { signal })).data;
 }
