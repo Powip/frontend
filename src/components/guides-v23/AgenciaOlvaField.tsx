@@ -10,12 +10,13 @@ import { Label } from "@/components/ui/label";
  * Agencias de Olva en la zona elegida: las del distrito o, si Olva no tiene ahí, las de la provincia. Quien lo usa pone
  * la zona como `key`: al cambiarla, busca de nuevo.
  */
-export function AgenciaOlvaField({ zona, elegida, onElegir, onSinCatalogo }: {
+export function AgenciaOlvaField({ zona, elegida, onElegir, onSinCatalogo, etiqueta = "Agencia correcta" }: {
   zona: { department: string; province: string; district: string };
   elegida: string;
   onElegir: (agencia: { codigo: string; nombre: string }) => void;
   /** Olva no respondió: la agencia se escribe a mano. */
   onSinCatalogo: () => void;
+  etiqueta?: string;
 }) {
   const { province, departments, provinces, agencies } = useOlvaAgencyCascade({
     department: [zona.department], province: [zona.province], district: [zona.district],
@@ -29,7 +30,7 @@ export function AgenciaOlvaField({ zona, elegida, onElegir, onSinCatalogo }: {
   const lista = agencies.data ?? [];
   return (
     <div className="space-y-1">
-      <Label>Agencia correcta</Label>
+      <Label>{etiqueta}</Label>
       <Combobox
         value={elegida}
         options={lista.map((a) => ({ value: a.code, label: toOlvaAgencyLabel(a) }))}

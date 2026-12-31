@@ -107,6 +107,8 @@ export interface ResultadosAdministracion {
     entregasSinHistorial: number;
   };
   enCurso: EnCursoPeriodo;
+  /** FEAT-48: pagos que quedaron en el negocio de pedidos que nadie recogió. No es venta. */
+  noRecogidos?: { pedidos: number; monto: number };
 }
 
 export interface SaldoEnTransito {

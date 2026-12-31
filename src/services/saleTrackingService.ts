@@ -83,6 +83,8 @@ const fulfillmentStatuses = new Set([
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
 ]);
 export function hasUnitAssignment(order: UnitAssignmentState): boolean {

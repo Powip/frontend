@@ -1,5 +1,6 @@
 "use client";
 import type { EtiquetaCambio } from "@/services/cambiosService";
+import type { RetornoEtiqueta } from "@/services/retornosService";
 import { accionCambio, columnasCambio, FILTRO_TIPO, type FiltroTipo } from "@/components/guides-v23/cambios";
 import { CambioDialog } from "@/components/guides-v23/CambioDialog";
 import { EtiquetasPedido, ItemCambio } from "@/components/guides-v23/EtiquetasPedido";
@@ -174,6 +175,8 @@ const ORDER_STATUS = {
   LLAMADO: "LLAMADO",
   EN_ENVIO: "EN_ENVIO",
   DESPACHADO: "DESPACHADO",
+  EN_RETORNO: "EN_RETORNO",
+  DEVUELTO_POR_RESOLVER: "DEVUELTO_POR_RESOLVER",
   ENTREGADO: "ENTREGADO",
   ANULADO: "ANULADO",
 };
@@ -184,6 +187,8 @@ const ALL_STATUSES: OrderStatus[] = [
   "LLAMADO",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
   "ANULADO",
 ];
@@ -225,6 +230,7 @@ export interface Sale extends UnitAssignmentState {
   parentOrderNumber?: string | null;
   /** FEAT-44: faltantes y cambios; sin el campo, la empresa no tiene la v2.3. */
   cambios?: EtiquetaCambio[];
+  retorno?: RetornoEtiqueta | null;
   clientName: string;
   phoneNumber: string;
   documentType?: string | null;
@@ -379,6 +385,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     parentOrderId: order.parentOrderId ?? null,
     parentOrderNumber: order.parentOrderNumber ?? null,
     cambios: order.cambios,
+    retorno: order.retorno,
     clientName: order.customer.fullName,
     phoneNumber: order.customer.phoneNumber ?? "999",
     documentType: order.customer.documentType ?? null,

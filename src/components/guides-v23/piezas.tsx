@@ -34,16 +34,22 @@ export function Chip({ activo, cantidad, onClick, children }: { activo: boolean;
   );
 }
 
-export function Indicadores({ items }: { items: Array<{ titulo: string; valor: ReactNode; nota: string; rojo?: boolean }> }) {
+export function Indicadores({ items }: { items: Array<{ titulo: string; valor: ReactNode; nota: string; rojo?: boolean; activo?: boolean; onClick?: () => void }> }) {
   return (
     <div className="my-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {items.map((i) => (
-        <div key={i.titulo} className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">{i.titulo}</p>
-          <p className={cn("text-2xl font-extrabold tabular-nums", i.rojo && "text-[#b42a22] dark:text-red-300")}>{i.valor}</p>
-          <p className="text-xs text-muted-foreground">{i.nota}</p>
-        </div>
-      ))}
+      {items.map((i) => {
+        const dentro = (
+          <>
+            <span className="block text-sm text-muted-foreground">{i.titulo}</span>
+            <span className={cn("block text-2xl font-extrabold tabular-nums", i.rojo && "text-[#b42a22] dark:text-red-300")}>{i.valor}</span>
+            <span className="block text-xs text-muted-foreground">{i.nota}</span>
+          </>
+        );
+        return i.onClick ? (
+          <button key={i.titulo} type="button" aria-pressed={!!i.activo} onClick={i.onClick}
+            className={cn("rounded-xl border bg-card p-4 text-left transition-colors hover:bg-muted", i.activo && "border-primary ring-1 ring-primary")}>{dentro}</button>
+        ) : <div key={i.titulo} className="rounded-xl border bg-card p-4">{dentro}</div>;
+      })}
     </div>
   );
 }

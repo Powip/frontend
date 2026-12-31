@@ -12,7 +12,7 @@ export type SalesPhysicalOrderProjection = CommercialOrderProjection & {
   stockVersion?: number | null;
 };
 
-const physicalStatuses = new Set(["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO"]);
+const physicalStatuses = new Set(["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO"]);
 
 /**
  * A sale already confirmed by a seller (stage SALE) with its stock still deferred registers its
