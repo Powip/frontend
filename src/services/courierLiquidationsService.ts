@@ -116,6 +116,8 @@ export interface GuideLiquidation {
   clientesDeben?: number | null;
   fletesListos?: ReadyFreights;
   fletesCubiertos?: number;
+  /** Caso Dealer: pedidos de Shalom «paga el cliente» que faltan confirmar en la página de Shalom (su flete aún se descuenta). */
+  fleteSinConfirmar?: number;
 }
 
 /** FEAT-43 T3 — fletes de Shalom con el saldo ya validado, que el negocio puede pagar. */
@@ -292,6 +294,12 @@ export interface LiquidationOrder extends OrderPickupView {
   fleteClienteCorregible?: boolean;
   /** Se puede deshacer esa corrección (se hizo en esta liquidación y la guía sigue abierta). Si falta, no se ofrece. */
   fleteClienteDeshacible?: boolean;
+  /** En Shalom: figura «paga el cliente» pero falta confirmar que en la página de Shalom quedó así; su flete sigue descontándose. */
+  fleteSinConfirmar?: boolean;
+  /** Se puede confirmar ahora (guía abierta). Si falta, no se ofrece. */
+  fleteConfirmable?: boolean;
+  /** Se puede marcar «Shalom me cobró el flete»: vuelve a «paga el negocio». Si falta, no se ofrece. */
+  fleteCobrableAlNegocio?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -612,6 +620,27 @@ export async function undoFleteCliente(companyId: string, guideId: string, order
     await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
       `${guidePath(companyId, guideId)}/flete-cliente/deshacer`,
       { orderIds, motivo },
+    )
+  ).data;
+}
+/**
+ * Caso Dealer — confirma que en la página de Shalom el envío quedó como pago en destino: el flete deja de descontarse.
+ * Queda quién y cuándo en el historial del pedido. Devuelve el detalle y lo omitido.
+ */
+export async function confirmarFleteShalom(companyId: string, guideId: string, orderIds: string[]) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/confirmar`,
+      { orderIds },
+    )
+  ).data;
+}
+/** «Shalom me cobró el flete»: el pedido vuelve a «paga el negocio» y su flete se descuenta. Devuelve el detalle y lo omitido. */
+export async function fleteCobradoAlNegocio(companyId: string, guideId: string, orderIds: string[], motivo?: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/cobrado-al-negocio`,
+      { orderIds, ...(motivo ? { motivo } : {}) },
     )
   ).data;
 }

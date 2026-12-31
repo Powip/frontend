@@ -15,8 +15,12 @@ export interface PedidoPagador {
   totals?: { shippingTotal?: number; pendingAmount?: number; fletePaga?: FletePaga | null } | null;
 }
 
-/** La API de Shalom no recibe quién paga: se define al dejar el paquete en la agencia. */
-export const AVISO_CLIENTE_PAGA = "Al dejar el paquete en Shalom, indica que el flete lo paga el cliente al recoger. Powip no puede avisarlo por ti.";
+/**
+ * La API de Shalom no recibe quién paga: el negocio lo cambia en la página de Shalom. Hasta que lo confirma en Powip, el
+ * pedido queda «Falta confirmar en Shalom» y Liquidaciones sigue contando su flete como costo del negocio.
+ */
+export const AVISO_CLIENTE_PAGA =
+  "Shalom no recibe este dato: cámbialo en la página de Shalom como pago en destino. El pedido queda «Falta confirmar en Shalom» hasta que lo confirmes en Liquidaciones.";
 
 const cents = (value: unknown) => Math.round((Number(value) || 0) * 100);
 const listoPara = (fila: PagadorFila | undefined) => !fila || (!fila.error && (!fila.yaCobrado || fila.yaCobrado.elegido));

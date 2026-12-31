@@ -12,13 +12,45 @@ import { soles } from "./liquidationFormat";
 export const FLETE_MOTIVO_MIN = 3;
 export const FLETE_MOTIVO_MAX = 200;
 
+/** Shalom no recibe quién paga el flete: el negocio lo cambia en la página de Shalom y lo confirma en Powip. */
+export const AVISO_SHALOM_NO_RECIBE =
+  "Shalom no recibe este dato: cámbialo en la página de Shalom como pago en destino. Hasta que lo confirmes, el pedido queda «Falta confirmar en Shalom» y su flete se sigue descontando.";
+
+export type FleteClienteModo = "corregir" | "deshacer" | "confirmar" | "cobrado";
+
 export interface FleteClienteConfig {
-  /** Pedidos que se pueden corregir; empiezan todos marcados. */
+  /** Pedidos que se pueden cambiar; empiezan todos marcados. */
   orders: LiquidationOrder[];
-  onConfirm: (orderIds: string[], motivo: string) => Promise<void>;
-  /** «deshacer»: vuelve a «paga el negocio» lo corregido aquí; por defecto corrige a «lo paga el cliente». */
-  modo?: "corregir" | "deshacer";
+  /** `confirmado`: al corregir, el negocio marcó que ya lo dejó como pago en destino en la página de Shalom. */
+  onConfirm: (orderIds: string[], motivo: string, confirmado: boolean) => Promise<void>;
+  /**
+   * «corregir» (por defecto): pasa a «lo paga el cliente». «deshacer»: vuelve a «paga el negocio» lo corregido aquí.
+   * «confirmar»: en la página de Shalom quedó como pago en destino. «cobrado»: Shalom le cobró el flete al negocio.
+   */
+  modo?: FleteClienteModo;
 }
+
+const TITULO: Record<FleteClienteModo, [uno: string, varios: string]> = {
+  corregir: [": el cliente pagó el flete", "El cliente pagó el flete en la agencia"],
+  deshacer: [": volver a «el flete lo paga el negocio»", "Volver a «el flete lo paga el negocio»"],
+  confirmar: [": confirmar en Shalom", "Confirmar en Shalom"],
+  cobrado: [": Shalom me cobró el flete", "Shalom me cobró el flete"],
+};
+const DESCRIPCION: Record<FleteClienteModo, string> = {
+  corregir: "Corrige pedidos ya registrados en Shalom. Queda guardado quién lo cambió y por qué.",
+  deshacer:
+    "Deshace la corrección hecha en esta liquidación. El flete vuelve a restarse del dinero de la prenda. Queda guardado quién lo cambió y por qué.",
+  confirmar:
+    "Confirma que en la página de Shalom el envío quedó como pago en destino. Desde ahí su flete ya no se descuenta. Queda quién y cuándo en el historial.",
+  cobrado: "Shalom te cobró el flete. El pedido vuelve a «el flete lo paga el negocio» y su flete se descuenta. Queda en el historial.",
+};
+const pedidos = (n: number) => `${n} pedido${n === 1 ? "" : "s"}`;
+const BOTON: Record<FleteClienteModo, [uno: string, varios: (n: number) => string]> = {
+  corregir: ["Corregir", (n) => `Corregir ${pedidos(n)}`],
+  deshacer: ["Deshacer", (n) => `Deshacer ${pedidos(n)}`],
+  confirmar: ["Confirmar", (n) => `Confirmar ${pedidos(n)}`],
+  cobrado: ["Volver a paga el negocio", (n) => `Volver a paga el negocio (${pedidos(n)})`],
+};
 
 /**
  * Caso Dealer: pedidos ya registrados en Shalom con «paga el negocio» (o sin dato) cuyo cliente pagó el flete en la
@@ -28,19 +60,26 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
   const [motivo, setMotivo] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const [enShalom, setEnShalom] = useState(false);
   const [current, setCurrent] = useState<FleteClienteConfig | null>(null);
   if (config !== current) {
     setCurrent(config);
     setMotivo("");
+    setEnShalom(false);
     setPicked(new Set(config?.orders.map((o) => o.orderId) ?? []));
   }
   const orders = config?.orders ?? [];
-  const undo = config?.modo === "deshacer";
+  const modo: FleteClienteModo = config?.modo ?? "corregir";
+  const undo = modo === "deshacer";
+  const corregir = modo === "corregir";
+  // Confirmar y «Shalom me cobró» no piden motivo (en «Shalom me cobró» es opcional).
+  const pideMotivo = corregir || undo;
   const many = orders.length > 1;
   const chosen = orders.filter((o) => picked.has(o.orderId));
-  // Deshaciendo, el costo de esos pedidos hoy es 0: el que vuelve recién se ve en el detalle recalculado.
-  const ahorro = undo ? 0 : chosen.reduce((sum, o) => sum + (o.deliveryCost ?? 0), 0);
-  const tooShort = motivo.trim().length < FLETE_MOTIVO_MIN;
+  // El flete deja de descontarse solo cuando queda confirmado en Shalom. Deshaciendo o con «Shalom me cobró», el costo
+  // que vuelve recién se ve en el detalle recalculado.
+  const ahorro = modo === "confirmar" || (corregir && enShalom) ? chosen.reduce((sum, o) => sum + (o.deliveryCost ?? 0), 0) : 0;
+  const tooShort = pideMotivo && motivo.trim().length < FLETE_MOTIVO_MIN;
   const toggle = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev);
@@ -55,6 +94,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
       await config.onConfirm(
         chosen.map((o) => o.orderId),
         motivo.trim(),
+        corregir && enShalom,
       );
       onClose();
     } catch {
@@ -67,18 +107,8 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
     <Dialog open={!!config} onOpenChange={(value) => !value && !saving && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {undo
-              ? `${many ? "Volver" : `${orders[0]?.orderNumber ?? ""}: volver`} a «el flete lo paga el negocio»`
-              : many
-                ? "El cliente pagó el flete en la agencia"
-                : `${orders[0]?.orderNumber ?? ""}: el cliente pagó el flete`}
-          </DialogTitle>
-          <DialogDescription>
-            {undo
-              ? "Deshace la corrección hecha en esta liquidación. El flete vuelve a restarse del dinero de la prenda. Queda guardado quién lo cambió y por qué."
-              : "Corrige pedidos ya registrados en Shalom. Su flete deja de restarse del dinero de la prenda en esta liquidación. Queda guardado quién lo cambió y por qué."}
-          </DialogDescription>
+          <DialogTitle>{many ? TITULO[modo][1] : `${orders[0]?.orderNumber ?? ""}${TITULO[modo][0]}`}</DialogTitle>
+          <DialogDescription>{DESCRIPCION[modo]}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           {many && (
@@ -92,7 +122,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
                       className="h-4 w-4 accent-[#027778]"
                       checked={picked.has(o.orderId)}
                       onChange={() => toggle(o.orderId)}
-                      aria-label={`${undo ? "Deshacer" : "Corregir"} ${o.orderNumber}`}
+                      aria-label={`${BOTON[modo][0]} ${o.orderNumber}`}
                     />
                     <span className="w-[78px] shrink-0 font-semibold">{o.orderNumber}</span>
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">{o.customerName ?? "—"}</span>
@@ -102,18 +132,39 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
               </div>
             </fieldset>
           )}
+          {corregir && (
+            <div className="space-y-2 rounded-md border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 text-[12px] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <p>{AVISO_SHALOM_NO_RECIBE}</p>
+              <label className="flex cursor-pointer items-start gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 accent-[#027778]"
+                  checked={enShalom}
+                  onChange={(e) => setEnShalom(e.target.checked)}
+                />
+                Ya lo dejé como pago en destino en la página de Shalom
+              </label>
+            </div>
+          )}
           {ahorro > 0 && (
             <p className="rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[12px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
               Deja de descontarse: <strong>{soles(ahorro)}</strong>
             </p>
           )}
+          {modo !== "confirmar" && (
           <div className="space-y-1">
-            <Label htmlFor="flete-cliente-motivo">Motivo (mínimo {FLETE_MOTIVO_MIN} caracteres)</Label>
+            <Label htmlFor="flete-cliente-motivo">{pideMotivo ? `Motivo (mínimo ${FLETE_MOTIVO_MIN} caracteres)` : "Motivo (opcional)"}</Label>
             <Textarea
               id="flete-cliente-motivo"
               maxLength={FLETE_MOTIVO_MAX}
               rows={3}
-              placeholder={undo ? "Ej.: me equivoqué de pedido, el flete lo paga la tienda" : "Ej.: el cliente pagó el flete al recoger en Shalom"}
+              placeholder={
+                undo
+                  ? "Ej.: me equivoqué de pedido, el flete lo paga la tienda"
+                  : modo === "cobrado"
+                    ? "Ej.: en Shalom quedó como pago en origen"
+                    : "Ej.: el cliente pagó el flete al recoger en Shalom"
+              }
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
             />
@@ -121,6 +172,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
               {motivo.length}/{FLETE_MOTIVO_MAX}
             </p>
           </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -128,7 +180,7 @@ export function FleteClienteDialog({ config, onClose }: { config: FleteClienteCo
           </Button>
           <Button onClick={submit} disabled={tooShort || !chosen.length || saving} className="bg-[#027778] text-white hover:bg-[#026263]">
             {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            {many ? `${undo ? "Deshacer" : "Corregir"} ${chosen.length} pedido${chosen.length === 1 ? "" : "s"}` : undo ? "Deshacer" : "Corregir"}
+            {many ? BOTON[modo][1](chosen.length) : BOTON[modo][0]}
           </Button>
         </DialogFooter>
       </DialogContent>
