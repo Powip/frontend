@@ -40,6 +40,8 @@ interface AlertMeta {
   action: string;
   /** Qué significa y qué hacer, en una línea (encabezado del grupo). */
   hint?: string;
+  /** Botón de «Y N más», cuando lleva a la pantalla general y no a corregir un ítem. */
+  moreAction?: string;
 }
 
 /** FEAT-24 H8: Inventario › Couriers; con `almacen` abre ese almacén y con `reclamo`, el detalle del reclamo. */
@@ -54,11 +56,11 @@ export function couriersHref(params: { inventoryId?: string | null; claimId?: st
 
 export const ALERT_META: Record<string, AlertMeta> = {
   // FEAT-46 T2.
-  pedidos_trabados: { title: "Pedido trabado", tone: "red", href: "/ventas", action: "Ver pedido", hint: "Su último movimiento no llegó al inventario, así que el stock no está al día. Reintenta; si vuelve a aparecer, revisa los productos del pedido." },
-  stock_negativo: { title: "Stock negativo", tone: "red", href: "/inventario/stock", action: "Ver movimientos", hint: "Salió más de lo que había registrado. Revisa los movimientos y corrige con un conteo o un ajuste." },
-  vendido_sin_stock: { title: "Vendido sin stock", tone: "red", href: "/inventario/stock", action: "Ver movimientos", hint: "Hay más unidades reservadas en pedidos que en el almacén. Compra, traslada o ajusta el stock." },
-  archivados_con_stock: { title: "Archivado con stock", tone: "amber", href: "/productos", action: "Abrir producto", hint: "Ya no se venden, pero todavía tienen unidades o reservas. Reactívalos o da de baja el stock." },
-  sin_costo: { title: "Sin costo", tone: "slate", href: "/productos", action: "Poner costo", hint: "Tienen stock y no tienen costo: su ganancia y el valor del inventario salen mal." },
+  pedidos_trabados: { title: "Pedido trabado", tone: "red", href: "/ventas", action: "Ver pedido", moreAction: "Ver ventas", hint: "Su último movimiento no llegó al inventario, así que el stock no está al día. Reintenta; si vuelve a aparecer, revisa los productos del pedido." },
+  stock_negativo: { title: "Stock negativo", tone: "red", href: "/inventario/stock", action: "Ver movimientos", moreAction: "Ver stock", hint: "Salió más de lo que había registrado. Revisa los movimientos y corrige con un conteo o un ajuste." },
+  vendido_sin_stock: { title: "Vendido sin stock", tone: "red", href: "/inventario/stock", action: "Ver movimientos", moreAction: "Ver stock", hint: "Hay más unidades reservadas en pedidos que en el almacén. Compra, traslada o ajusta el stock." },
+  archivados_con_stock: { title: "Archivado con stock", tone: "amber", href: "/productos", action: "Abrir producto", moreAction: "Ver productos", hint: "Ya no se venden, pero todavía tienen unidades o reservas. Reactívalos o da de baja el stock." },
+  sin_costo: { title: "Sin costo", tone: "slate", href: "/productos", action: "Poner costo", moreAction: "Ver productos", hint: "Tienen stock y no tienen costo: su ganancia y el valor del inventario salen mal." },
   sku_repetido: { title: "SKU repetido", tone: "slate", href: "/inventario/unificacion", action: "Unificar", hint: "Dos o más variantes comparten el mismo SKU. Únelas para que el stock y las ventas vayan a una sola." },
   bajo_minimo: { title: "Bajo mínimo", tone: "amber", href: "/compras", action: "Crear compra" },
   sin_stock_con_pedidos: { title: "Pedido sin stock", tone: "red", href: "/inventario/pedidos-sin-stock", action: "Gestionar" },
@@ -90,6 +92,8 @@ function variantText(item: { productName?: string | null; sku?: string | null; a
   const name = [item.productName || "Variante", formatVariantLabel(item.attributes ?? undefined)].filter(Boolean).join(" · ");
   return `${name}${item.sku ? ` (${item.sku})` : ""}`;
 }
+
+const reserved = (units: number) => `${units} ${units === 1 ? "reservada" : "reservadas"}`;
 
 const movementsHref = (item: VariantStockAlertItem) =>
   `/inventario/movimientos?${new URLSearchParams({ variantId: item.variantId, q: item.productName || item.sku || "" })}`;
@@ -136,8 +140,8 @@ function rowsOf(alert: InventoryAlert, ctx: RowsContext): AlertRow[] {
       return (alert.items as VariantStockAlertItem[]).map((item) => {
         const detail =
           alert.type === "vendido_sin_stock"
-            ? `${item.reserved} reservadas y ${item.physical} en el almacén: faltan ${item.reserved - item.physical}`
-            : `${item.physical} en el almacén${item.reserved ? `, ${item.reserved} reservadas` : ""}`;
+            ? `${reserved(item.reserved)} y ${item.physical} en el almacén: ${item.reserved - item.physical === 1 ? "falta" : "faltan"} ${item.reserved - item.physical}`
+            : `${item.physical} en el almacén${item.reserved ? `, ${reserved(item.reserved)}` : ""}`;
         return base(`${item.inventoryId}:${item.variantId}`, `${variantText(item)} en ${item.inventoryName || ctx.warehouseName(item.inventoryId)}: ${detail}.`, {
           href: alert.type === "archivados_con_stock" ? productHref(item.productId) : movementsHref(item),
         });
@@ -274,7 +278,7 @@ export function alertRows(
       const missing = SUMMARY_ALERTS.includes(alert.type) ? 0 : alert.count - rows.length;
       if (missing > 0) {
         const meta = metaOf(alert.type);
-        rows.push({ key: `${alert.type}:more`, type: alert.type, tone: meta.tone, title: meta.title, description: `Y ${missing} más.`, href: alertHref(alert), action: meta.action });
+        rows.push({ key: `${alert.type}:more`, type: alert.type, tone: meta.tone, title: meta.title, description: `Y ${missing} más.`, href: alertHref(alert), action: meta.moreAction ?? meta.action });
       }
       return rows;
     });

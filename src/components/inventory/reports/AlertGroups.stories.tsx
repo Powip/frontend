@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { fn } from "storybook/test";
-import { alertGroups } from "@/lib/reports/alerts";
+import { alertGroups } from "../../../lib/reports/alerts";
 import AlertGroups from "./AlertGroups";
 
 const variant = (n: number, productName: string, sku: string) => ({ inventoryId: "w1", inventoryName: "Almacén principal", variantId: `v${n}`, productId: `p${n}`, productName, sku, attributes: { Talla: "M", Color: "Negro" } });
