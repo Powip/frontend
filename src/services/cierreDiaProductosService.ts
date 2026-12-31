@@ -1,5 +1,3 @@
-import axiosAuth from "@/lib/axiosAuth";
-import { GATEWAY } from "@/lib/gateway";
 import {
   getPedidosCC,
   getUpsellRecords,
@@ -7,7 +5,6 @@ import {
 } from "@/services/atencionClienteService";
 import { OrderHeader, OrderStatus } from "@/interfaces/IOrder";
 import { CierreDiaFunnel, CierreDiaProductoRow, CierreDiaSinCosto } from "@/interfaces/ICierreDia";
-import { writtenCost } from "@/lib/catalog/productCost";
 import { IGV_RATE } from "@/lib/purchaseOrders";
 import { getVariantCosts } from "@/services/purchasesService";
 import { getInventoryRules } from "@/services/warehousesService";
@@ -17,8 +14,7 @@ import { EMPTY_FUNNEL } from "@/utils/cierreDiaFunnel";
  * Todo lo "en vivo" del Cierre del Día — a diferencia del resto del módulo
  * (que se guarda manualmente), esto se calcula cruzando datos reales:
  *  - `getPedidosCC` (embudo real por pedido vía status/subEstadoCc)
- *  - el costo promedio de Inventario o, si falta, el escrito al crear el producto
- *    (ver `fetchSaleUnitCosts`)
+ *  - el costo promedio de Inventario (ver `fetchSaleUnitCosts`)
  *  - `getUpsellRecords` para unidades/monto de upsell (por SKU y por pedido)
  *
  * Se usa para dos cosas con distinta unidad de conteo, calculadas en el mismo
@@ -157,36 +153,20 @@ interface SaleUnitCosts {
  * Costo por unidad de cada variante, para comparar con el ingreso, que incluye IGV:
  *  1. el promedio de Inventario; se guarda sin IGV, así que se le suma si la empresa está afecta. Un promedio 0
  *     guardado cuenta como 0, igual que en la ficha;
- *  2. si falta, el costo escrito al crear el producto, tal cual (no se sabe si incluye IGV);
- *  3. si tampoco hay, la variante no aparece: «sin costo», que no es lo mismo que 0.
- * Un rol que no puede leer promedios (403) sigue viendo el costo escrito. Con otro error no se usa el escrito (el
- * número cambiaría solo porque falló una llamada): queda lo ya leído y `failed` avisa que el resto no se pudo leer.
+ *  2. si no hay, la variante no aparece: «sin costo», que no es lo mismo que 0.
+ * Si la lectura falla (o el rol no puede leer costos), `failed` lo avisa.
  */
 async function fetchSaleUnitCosts(variantIds: string[]): Promise<SaleUnitCosts> {
   const costs = new Map<string, number>();
   if (variantIds.length === 0) return { costs, failed: false };
   try {
     const [averages, igvAffected] = await Promise.all([
-      getVariantCosts(variantIds).catch((error) => {
-        if (error?.response?.status === 403) return [];
-        throw error;
-      }),
+      getVariantCosts(variantIds),
       // Sin la regla se asume empresa afecta, igual que en Compras.
       getInventoryRules().then((rules) => rules.igvAffected !== false, () => true),
     ]);
     for (const { variantId, averageCost } of averages) {
       if (averageCost !== null) costs.set(variantId, averageCost * (igvAffected ? 1 + IGV_RATE : 1));
-    }
-    const missing = variantIds.filter((id) => !costs.has(id));
-    if (missing.length > 0) {
-      const { data } = await axiosAuth.post<Array<{ id: string; priceBase?: string | number; priceVta?: string | number }>>(
-        `${process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products}/product-variant/multiple/by-ids`,
-        { ids: missing, light: true },
-      );
-      for (const variant of data) {
-        const cost = writtenCost(variant);
-        if (cost !== null) costs.set(variant.id, cost);
-      }
     }
     return { costs, failed: false };
   } catch (error) {

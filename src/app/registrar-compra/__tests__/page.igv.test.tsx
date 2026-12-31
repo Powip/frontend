@@ -167,7 +167,7 @@ describe("costo propuesto al agregar", () => {
   const mockAverage = (averageCost: number | null) =>
     jest.mocked(axiosAuth.post).mockResolvedValue({ data: [{ variantId: "v1", averageCost }] });
 
-  it("propone el costo promedio de Inventario antes que el escrito al crear", async () => {
+  it("propone el costo promedio de Inventario y no el escrito al crear", async () => {
     mockApi(true);
     mockAverage(40.5);
     render(<RegistrarCompraPage />);
@@ -232,18 +232,8 @@ describe("costo propuesto al agregar", () => {
     expect(costInput()).toHaveValue(50);
   });
 
-  it("el costo escrito al crear (no se sabe si incluye IGV) no se convierte", async () => {
-    mockApi(true);
-    mockAverage(null);
-    render(<RegistrarCompraPage />);
-    await fillCart();
-    expect(costInput()).toHaveValue(100);
-    setIgv("Con IGV");
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Con IGV" })).toBeChecked());
-    expect(costInput()).toHaveValue(100);
-  });
-
   it.each([
+    ["con un costo escrito al crear", { priceBase: 36.1, priceVta: 79 }],
     ["sin costo escrito (Shopify)", { priceBase: 0, priceVta: 79 }],
     ["con el precio de venta copiado como costo", { priceBase: 79, priceVta: 79 }],
   ])("%s y sin promedio: deja el costo vacío y no deja registrar hasta escribirlo", async (_caso, prices) => {
