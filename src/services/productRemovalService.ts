@@ -4,7 +4,7 @@ import { GATEWAY } from "@/lib/gateway";
 /**
  * Item 235 — eliminar o archivar un producto (ms-products).
  * Sin ventas, compras, stock, movimientos, unidades con serie o IMEI ni historial de precios se borra por completo;
- * con cualquiera de ellos solo se archiva, y el backend dice por qué.
+ * con cualquiera de ellos solo se archiva, y el backend dice por qué. Uno de Shopify sin uso también se borra.
  */
 const base = () => process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products;
 
@@ -20,6 +20,8 @@ export interface ProductRemovalCheck {
   mode: RemovalMode;
   reasons: RemovalReason[];
   archived: boolean;
+  /** Sigue publicado en Shopify: al eliminarlo, POWIP no lo vuelve a traer salvo que llegue una venta suya. */
+  externalSource?: "shopify" | null;
 }
 
 export async function checkProductRemoval(productId: string): Promise<ProductRemovalCheck> {
@@ -33,6 +35,23 @@ export async function deleteProduct(productId: string): Promise<void> {
 
 export async function setProductArchived(productId: string, archived: boolean): Promise<void> {
   await axiosAuth.patch(`${base()}/products/${encodeURIComponent(productId)}/archive`, { archived });
+}
+
+export type BulkRemovalAction = "delete" | "archive" | "restore";
+
+export interface BulkRemovalResult {
+  id: string;
+  ok: boolean;
+  reasons?: RemovalReason[];
+  message?: string;
+}
+
+/** Eliminar revisa el historial de cada producto en toda la base: tandas cortas para que ninguna llamada venza. */
+export const BULK_REMOVAL_CHUNK = 5;
+
+export async function bulkRemoval(productIds: string[], action: BulkRemovalAction): Promise<BulkRemovalResult[]> {
+  const { data } = await axiosAuth.post(`${base()}/products/bulk-removal`, { productIds, action });
+  return data.results as BulkRemovalResult[];
 }
 
 /** Motivos que vienen en un 409 HAS_HISTORY (otra persona vendió entre la revisión y el borrado). */
