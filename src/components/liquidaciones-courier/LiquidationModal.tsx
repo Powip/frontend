@@ -22,6 +22,7 @@ import {
   liquidationErrorMessage,
   logWhatsapp,
   markPickedUp,
+  reviewBatchPayment,
   reviewPayment,
   setChargeType,
   setLiquidationStatus,
@@ -269,6 +270,12 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     }
   };
   const quiet = (label: string, action: () => Promise<LiquidationDetail | void>, success?: string) => run(label, action, success).catch(() => undefined);
+  /** Pago conjunto neto: se revisa completo (todas sus guías o ninguna) y se vuelve a leer esta guía y las demás abiertas. */
+  const reviewLot = (batchId: string, body: { action: "approve" | "reject" | "void"; notes?: string }) => async () => {
+    await reviewBatchPayment(companyId, batchId, body);
+    await queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "detail"] });
+    return getLiquidationDetail(companyId, guideId!);
+  };
 
   const orders = useMemo(() => detail?.orders ?? [], [detail]);
   const tabOrders = useMemo(() => {
@@ -1063,8 +1070,14 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                   🔗 comp.
                                 </button>
                               )}
-                              {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Pago conjunto</span>}
+                              {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{p.batch?.isNet ? "Pago conjunto neto" : "Pago conjunto"}</span>}
+                              {p.batch?.isNet && p.batch.compensation && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] text-sky-700">Se compensa</span>}
                             </div>
+                            {p.batch?.isNet && (
+                              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                Neto {soles(p.batch.net)} = cobros {soles(p.batch.collections)} − fletes {soles(p.batch.freight)} · {p.batch.guides} guías. Se revisa completo.
+                              </div>
+                            )}
                           </div>
                           <span className={`rounded px-[7px] py-0.5 text-[10px] font-semibold ${st.badge}`}>{st.label}</span>
                         </div>
@@ -1085,7 +1098,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                       confirmLabel: "Rechazar",
                                       minLength: 5,
                                       destructive: true,
-                                      onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note }), "Pago rechazado"),
+                                      onConfirm: (note) => run("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "reject", notes: note })() : reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note })), p.batch?.isNet ? "Pago rechazado (todas las guías del pago conjunto)" : "Pago rechazado"),
                                     })
                                   }
                                 >
@@ -1095,7 +1108,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                   type="button"
                                   className={`${MINI_BTN} border-[#15803d] bg-[#15803d] text-white`}
                                   disabled={busy === "review"}
-                                  onClick={() => quiet("review", () => reviewPayment(companyId, guideId, p.id, { action: "approve" }), "Pago aprobado")}
+                                  onClick={() => quiet("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "approve" })() : reviewPayment(companyId, guideId, p.id, { action: "approve" })), p.batch?.isNet ? "Pago aprobado (todas las guías del pago conjunto)" : "Pago aprobado")}
                                 >
                                   Aprobar
                                 </button>
@@ -1111,7 +1124,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                     confirmLabel: "Anular pago",
                                     minLength: 5,
                                     destructive: true,
-                                    onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "void", notes: note }), "Pago anulado"),
+                                    onConfirm: (note) => run("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "void", notes: note })() : reviewPayment(companyId, guideId, p.id, { action: "void", notes: note })), p.batch?.isNet ? "Pago anulado (todas las guías del pago conjunto)" : "Pago anulado"),
                                   })
                                 }
                               >

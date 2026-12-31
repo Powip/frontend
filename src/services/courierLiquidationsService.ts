@@ -304,6 +304,17 @@ export interface LiquidationPayment {
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
+  /** Solo en pagos conjuntos: lo que suma el lote completo (cobros − fletes). */
+  batch?: {
+    guides: number;
+    net: number;
+    collections: number;
+    freight: number;
+    /** El lote mezcla cobros y fletes (pago conjunto neto). */
+    isNet: boolean;
+    /** Esta fila va en dirección contraria al método con que se pagó el lote: se compensa, no mueve dinero propio. */
+    compensation: boolean;
+  } | null;
 }
 export interface LiquidationCharge {
   id: string;
@@ -527,7 +538,7 @@ export async function createPayment(companyId: string, guideId: string, input: P
 }
 export async function createBatchPayment(
   companyId: string,
-  input: Omit<PaymentInput, "amount"> & { allocations: Array<{ guideId: string; amount: string }> },
+  input: Omit<PaymentInput, "amount" | "method"> & { method?: PaymentMethod; allocations: Array<{ guideId: string; amount: string }> },
   file?: File | null,
 ) {
   const { allocations, ...rest } = input;
@@ -542,6 +553,19 @@ export async function reviewPayment(
 ) {
   return (
     await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/payments/${encodeURIComponent(paymentId)}`, body)
+  ).data;
+}
+/** Aprobar, rechazar o anular un pago conjunto completo: todas sus guías juntas o ninguna. */
+export async function reviewBatchPayment(
+  companyId: string,
+  batchId: string,
+  body: { action: "approve" | "reject" | "void"; notes?: string },
+) {
+  return (
+    await axiosAuth.patch<{ batchId: string; status: PaymentStatus; guides: number }>(
+      `${base(companyId)}/payments/batch/${encodeURIComponent(batchId)}`,
+      body,
+    )
   ).data;
 }
 export async function getPaymentProofUrl(companyId: string, paymentId: string) {

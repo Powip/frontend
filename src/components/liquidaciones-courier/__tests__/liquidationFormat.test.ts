@@ -17,6 +17,7 @@ import {
   operationLabel,
   payableAmount,
   paymentDirection,
+  planNetBatch,
   orderBucketInfo,
   pickupKeyMessage,
   pickupKeyReady,
@@ -85,6 +86,53 @@ describe("distributeBatch (pago conjunto, D12)", () => {
     const plan = distributeBatch(125.5, [g1, g2, g3]);
     expect(plan.allocations.map((a) => a.amount)).toEqual([30, 50, 30]);
     expect(plan.leftover).toBe(15.5);
+  });
+});
+
+describe("planNetBatch (pago conjunto neto: cobros − fletes)", () => {
+  // Caso Dealer 30-dic: cobros 89 + 140, fletes 23 + 23 + 24 = 70.
+  const dealer = [
+    guide({ guideId: "c1", createdAt: "2026-12-30T10:00:00.000Z", neto: 89, saldo: 89 }),
+    guide({ guideId: "c2", createdAt: "2026-12-30T10:05:00.000Z", neto: 140, saldo: 140 }),
+    guide({ guideId: "f1", createdAt: "2026-12-30T10:10:00.000Z", neto: -23, saldo: -23 }),
+    guide({ guideId: "f2", createdAt: "2026-12-30T10:15:00.000Z", neto: -23, saldo: -23 }),
+    guide({ guideId: "f3", createdAt: "2026-12-30T10:20:00.000Z", neto: -24, saldo: -24 }),
+  ];
+  it("el neto es 159: el courier entrega 159 y las 5 guías quedan cubiertas", () => {
+    const plan = planNetBatch(159, dealer);
+    expect(plan).toMatchObject({ collections: 229, freight: 70, net: 159, direction: "courier", mixed: true, maxTotal: 159, leftover: 0, cash: 159 });
+    const byId = Object.fromEntries(plan.allocations.map((a) => [a.guideId, a.amount]));
+    expect(byId).toEqual({ c1: 89, c2: 140, f1: 23, f2: 23, f3: 24 });
+    const signed = plan.allocations.reduce((s, a) => s + (a.kind === "cobro" ? a.amount : -a.amount), 0);
+    expect(signed).toBeCloseTo(159);
+  });
+  it("pago parcial: los fletes se compensan completos y los cobros más viejos se cubren primero", () => {
+    const plan = planNetBatch(100, dealer);
+    expect(plan).toMatchObject({ cash: 100, leftover: 0 });
+    expect(plan.allocations.filter((a) => a.kind === "flete").map((a) => a.amount)).toEqual([23, 23, 24]);
+    expect(plan.allocations.filter((a) => a.kind === "cobro").map((a) => [a.guideId, a.amount])).toEqual([["c1", 89], ["c2", 81]]);
+  });
+  it("si el total pasa del neto, avisa lo que sobra", () => {
+    expect(planNetBatch(200, dealer)).toMatchObject({ leftover: 41 });
+  });
+  it("neto a favor del courier: la dirección es «negocio» y los cobros se compensan", () => {
+    const guides = [guide({ guideId: "c", neto: 30, saldo: 30 }), guide({ guideId: "f", createdAt: "2026-11-21T10:00:00.000Z", neto: -90, saldo: -90 })];
+    const plan = planNetBatch(60, guides);
+    expect(plan).toMatchObject({ net: -60, direction: "negocio", maxTotal: 60, cash: 60, leftover: 0 });
+    expect(plan.allocations).toEqual([
+      { guideId: "c", amount: 30, kind: "cobro" },
+      { guideId: "f", amount: 90, kind: "flete" },
+    ]);
+  });
+  it("neto 0: todo se compensa y no hay dinero que mover", () => {
+    const guides = [guide({ guideId: "c", neto: 50, saldo: 50 }), guide({ guideId: "f", neto: -50, saldo: -50 })];
+    expect(planNetBatch(0, guides)).toMatchObject({ net: 0, direction: null, mixed: true, cash: 0, leftover: 0, allocations: [{ guideId: "c", amount: 50 }, { guideId: "f", amount: 50 }] });
+  });
+  it("una sola dirección: igual que distributeBatch", () => {
+    const guides = [guide({ guideId: "a", createdAt: "2026-11-10T10:00:00.000Z", saldo: 50 }), guide({ guideId: "b", createdAt: "2026-11-05T10:00:00.000Z", saldo: 30 })];
+    const plan = planNetBatch(60, guides);
+    expect(plan).toMatchObject({ mixed: false, direction: "courier", leftover: 0, cash: 60 });
+    expect(plan.allocations.map((a) => [a.guideId, a.amount])).toEqual([["b", 30], ["a", 30]]);
   });
 });
 
