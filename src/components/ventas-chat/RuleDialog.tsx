@@ -36,6 +36,9 @@ import {
   withSampleNames,
   type RuleDraft,
   type WaitUnit,
+  PRODUCT_VARS_WARNING,
+  PRODUCT_VARS_WARNING_CLASS,
+  usesProductVars,
 } from "./engagement";
 import { NATIVE_SELECT_CLASS } from "./format";
 
@@ -298,6 +301,11 @@ export default function RuleDialog({
               ))}
             </div>
             <FieldError>{showErr("message")}</FieldError>
+            {d.target === "customer" && usesProductVars(d.message, ...d.templateVariables) && (
+              <p role="status" data-testid="product-vars-warning" className={PRODUCT_VARS_WARNING_CLASS}>
+                {PRODUCT_VARS_WARNING}
+              </p>
+            )}
           </div>
 
           {d.target === "customer" && (

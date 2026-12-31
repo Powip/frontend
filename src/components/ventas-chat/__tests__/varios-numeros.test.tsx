@@ -31,6 +31,9 @@ const mockFilters = {
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
+jest.mock("@/hooks/useCrmPeople", () => ({
+  usePersonLabel: () => (_id: string | null, name: string | null) => (name ?? "").split("@")[0],
+}));
 jest.mock("@/hooks/useCrmMe", () => ({
   useCrmMe: () => ({
     level: mockMe.level,

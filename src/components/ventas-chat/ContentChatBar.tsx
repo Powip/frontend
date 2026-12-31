@@ -18,10 +18,12 @@ import { useDetectObjection } from "@/hooks/useCrmSalesTools";
 import type { Conversation } from "@/types/crm";
 import type { Material } from "@/types/crmContent";
 import ConfirmDialog from "./ConfirmDialog";
-import { MATERIAL_KIND_LABEL, firstName, materialText, stepText } from "./ContentLib";
+import { MATERIAL_KIND_LABEL, firstName, materialText, objectionsForProduct, stepText } from "./ContentLib";
 
 interface Props {
   conversation: Conversation;
+  /** CRM v19 (U.9): producto de la conversación; sus objeciones salen primero. */
+  productId?: string | null;
   /** Texto actual de la caja de mensaje. */
   text: string;
   /** Pone el texto en la caja SIN enviarlo. */
@@ -33,13 +35,15 @@ interface Props {
    * detectada (tarjeta «Sugerencia»): aquí solo queda el panel «Respuestas».
    */
   compact?: boolean;
+  /** CRM v19 (38): ⚠ abre el panel «Respuestas rápidas» al lado del chat en vez de la lista. */
+  onOpenObjections?: () => void;
 }
 
 /**
  * Barra «Guion» y panel «Respuestas» sobre la caja de mensaje. Los textos y enlaces se ponen
  * en la caja sin enviarse; las fotos del catálogo y los archivos subidos se envían con su botón.
  */
-export default function ContentChatBar({ conversation, text, onFill, windowOpen, compact = false }: Props) {
+export default function ContentChatBar({ conversation, productId, text, onFill, windowOpen, compact = false, onOpenObjections }: Props) {
   const script = useScript(true, conversation.storeId);
   const objections = useObjections();
   const general = useGeneralMaterials();
@@ -64,7 +68,8 @@ export default function ContentChatBar({ conversation, text, onFill, windowOpen,
   }, [search]);
 
   const steps = script.data?.steps ?? [];
-  const activeObjections = (objections.data ?? []).filter((o) => o.active);
+  // CRM v19 (U.9): primero las del producto del chat, después las generales; las de otro producto no.
+  const activeObjections = objectionsForProduct((objections.data ?? []).filter((o) => o.active), productId);
   const generalItems = general.data ?? [];
   const sheetItems = (sheets.data ?? []).filter((s) => s.active);
   const hasSheets = sheetItems.length > 0 || debounced !== "";
@@ -247,7 +252,20 @@ export default function ContentChatBar({ conversation, text, onFill, windowOpen,
     return (
       <>
         {iconPopover("Material de venta", <ImageIcon />, materialSection, open === "material", (v) => setOpen(v ? "material" : false))}
-        {iconPopover("Respuestas a objeciones", <TriangleAlert />, objectionsSection, open === "objections", (v) => setOpen(v ? "objections" : false))}
+        {onOpenObjections ? (
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label="Respuestas a objeciones"
+            title="Respuestas a objeciones"
+            disabled={!windowOpen}
+            onClick={onOpenObjections}
+          >
+            <TriangleAlert />
+          </Button>
+        ) : (
+          iconPopover("Respuestas a objeciones", <TriangleAlert />, objectionsSection, open === "objections", (v) => setOpen(v ? "objections" : false))
+        )}
       </>
     );
   }

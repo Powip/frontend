@@ -129,12 +129,21 @@ export async function listMessages(
 }
 
 /** Chat de Ventas por chat del que salió un pedido del Core (null = la venta no vino de un chat). */
-export async function getOrderConversation(orderId: string): Promise<Conversation | null> {
-  return (
-    await axiosAuth.get<{ conversation: Conversation | null }>(
-      `${BASE}/orders/${encodeURIComponent(orderId)}/conversation`,
-    )
-  ).data.conversation;
+/** Cómo se unió el pedido al chat (CRM v19, U.2 / cap. 46). «byPhone» = unido solo por el teléfono. */
+export interface OrderChatLink {
+  source: string;
+  byPhone: boolean;
+  phone: string | null;
+  sellerName: string | null;
+}
+
+export type OrderConversation = Conversation & { orderLink?: OrderChatLink | null };
+
+export async function getOrderConversation(orderId: string): Promise<OrderConversation | null> {
+  const { data } = await axiosAuth.get<{ conversation: Conversation | null; link?: OrderChatLink }>(
+    `${BASE}/orders/${encodeURIComponent(orderId)}/conversation`,
+  );
+  return data.conversation ? { ...data.conversation, orderLink: data.link ?? null } : null;
 }
 
 /**

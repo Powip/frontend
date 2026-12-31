@@ -24,7 +24,7 @@ jest.mock("@/hooks/useCrmChat", () => ({
 }));
 jest.mock("@/hooks/useCallSessions", () => ({ useCallPermission: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useChatSuggestion", () => ({ useChatSuggestion: () => null }));
-jest.mock("../VistaContext", () => ({ useVista: () => ({ focused: false }) }));
+jest.mock("../VistaContext", () => ({ useVista: () => ({ focused: false }), useCrmNarrowWindow: () => false }));
 jest.mock("../ConversationList", () => ({ CRM_UNREACHABLE: "sin conexión" }));
 jest.mock("../ChatHeader", () => ({ __esModule: true, default: () => null }));
 jest.mock("../CallBubble", () => ({ CallBubble: () => null, isCallNote: () => false }));
@@ -43,7 +43,15 @@ jest.mock("../SuggestionCard", () => ({ __esModule: true, default: () => null })
 jest.mock("../PauChatBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../QueueReasonBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../ChatContextBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../PauPauseButton", () => ({ __esModule: true, default: () => null }));
+jest.mock("../ChatAdSignalSection", () => ({ __esModule: true, default: () => null, AdArrivalNote: () => null }));
+jest.mock("@/hooks/useCrmContext", () => ({ useConversationContext: () => ({ data: undefined }) }));
+jest.mock("@/hooks/useCrmStoreProducts", () => ({ useStoreProducts: () => ({ data: undefined }) }));
 jest.mock("../QuickRepliesBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/hooks/useCrmSaleProduct", () => ({ useMarkQuickUsed: () => ({ mutate: jest.fn(), isPending: false }) }));
+jest.mock("@/hooks/useCrmQuickReplies", () => ({ useQuickReplies: () => ({ data: undefined }) }));
+jest.mock("../QuickPanelSide", () => ({ __esModule: true, default: () => null }));
+jest.mock("../QuickRepliesDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/hooks/useCrmContent", () => ({ useSendMaterialToChat: () => ({ mutate: jest.fn(), isPending: false }) }));
 jest.mock("../TemplateDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("../SocialParts", () => ({

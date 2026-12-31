@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 /** Secciones de Ajustes en el orden del mockup 152. El `id` es el ancla de cada bloque. */
@@ -52,6 +53,104 @@ export function AjustesMapa() {
         ))}
       </ul>
     </section>
+  );
+}
+
+interface IrA {
+  id: string;
+  label: string;
+}
+
+/** Contador de anclas: nunca repite un id, aunque las tarjetas aparezcan en otro orden al cargar. */
+let anchorSeq = 0;
+
+/**
+ * Títulos de las tarjetas de Ajustes, en el orden en que se ven. Cada tarjeta recibe un ancla si no tiene.
+ * Un botón por tarjeta (su primer título) y por nombre: si una tarjeta tiene dos títulos no se repite
+ * (Validación final: dos `h2` en la misma tarjeta daban la misma clave y React avisaba).
+ */
+export function ajustesIndice(root: HTMLElement): IrA[] {
+  const labels = new Set<string>();
+  const cards = new Set<HTMLElement>();
+  const ids = new Set<string>();
+  return [...root.querySelectorAll<HTMLElement>("section h2")].flatMap((h) => {
+    const card = h.closest("section");
+    const label = h.textContent?.trim() ?? "";
+    if (!card || !label || card.dataset.testid === "ajustes-ir-a" || cards.has(card) || labels.has(label)) return [];
+    cards.add(card);
+    labels.add(label);
+    // Sin ancla, o con una que ya usa otra tarjeta: se le da una nueva que no exista en la página.
+    if (!card.id || ids.has(card.id)) {
+      let id = "";
+      do id = `aj-card-${++anchorSeq}`;
+      while (root.ownerDocument.getElementById(id));
+      card.id = id;
+    }
+    ids.add(card.id);
+    // Que el «Ir a:» fijo no tape el título al llegar.
+    card.style.scrollMarginTop = "3.5rem";
+    return [{ id: card.id, label }];
+  });
+}
+
+/**
+ * «Ir a:» fijo arriba de Ajustes (CRM v19, cap. 48): un botón por tarjeta. No oculta ni mueve ninguna sección.
+ * Se rehace cuando cambian las tarjetas (las de datos aparecen al cargar los ajustes).
+ */
+export function AjustesIrA({ rootRef }: { rootRef: RefObject<HTMLElement | null> }) {
+  const [items, setItems] = useState<IrA[]>([]);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const refresh = () =>
+      setItems((prev) => {
+        const next = ajustesIndice(root);
+        return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+      });
+    refresh();
+    const observer = new MutationObserver(refresh);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [rootRef]);
+  if (items.length === 0) return null;
+  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  return (
+    <nav
+      aria-label="Ir a una sección de Ajustes"
+      className="sticky top-0 z-10 -mx-1 flex gap-1.5 overflow-x-auto border-b bg-background/95 px-1 py-2 backdrop-blur"
+      data-testid="ajustes-ir-a"
+    >
+      <span className="shrink-0 self-center text-xs text-muted-foreground">Ir a:</span>
+      {items.map((it) => (
+        <button
+          key={it.id}
+          type="button"
+          onClick={() => go(it.id)}
+          className="shrink-0 rounded-full border bg-card px-2.5 py-1 text-xs hover:border-[#4C2FB5] hover:text-[#4C2FB5]"
+        >
+          {it.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** Aviso arriba de las tiendas y cuentas (CRM v19, U.5 y cap. 48): los números se conectan solo en Core. */
+export function NumerosEnCoreAviso() {
+  return (
+    <div
+      role="note"
+      className="flex flex-wrap items-center gap-2 rounded-md border border-[#4C2FB5]/30 bg-[#4C2FB5]/5 p-3 text-xs"
+      data-testid="numeros-en-core"
+    >
+      <p className="min-w-0 flex-1">
+        <b>Los números y cuentas se conectan una sola vez en Configuración › WhatsApp y canales.</b> Aquí se ven las
+        mismas conexiones; si una no aparece allá, no funciona aquí.
+      </p>
+      <Button asChild size="sm" variant="outline">
+        <Link href="/configuracion/whatsapp">Ir a WhatsApp y canales</Link>
+      </Button>
+    </div>
   );
 }
 

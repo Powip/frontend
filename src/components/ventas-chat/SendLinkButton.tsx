@@ -25,7 +25,8 @@ export default function SendLinkButton({ conversation, onInsert, disabled }: Pro
   return (
     <Button
       variant={url ? "default" : "secondary"}
-      className={cn("mt-2 h-auto min-h-9 w-full whitespace-normal", url && CALL_BUTTON_CLASS)}
+      // En laptop una línea más baja: el alto se lo queda el hilo de mensajes.
+      className={cn("mt-2 h-auto min-h-9 w-full whitespace-normal md:mt-1.5 md:min-h-7 md:py-1 md:text-xs", url && CALL_BUTTON_CLASS)}
       disabled={disabled || !url}
       onClick={() => url && onInsert(quoteMessage(url))}
       data-testid="send-link"

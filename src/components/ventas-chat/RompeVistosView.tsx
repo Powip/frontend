@@ -1,4 +1,5 @@
 "use client";
+import { SeguimientosSelector } from "./SeguimientosSelector";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Loader2, MessageCircle, Pause, Play, Send, Trash2 } from "lucide-react";
@@ -106,6 +107,7 @@ export default function RompeVistosView() {
 
   return (
     <div className="min-w-0 space-y-4">
+      <SeguimientosSelector current="hoy" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Rompe vistos</h2>

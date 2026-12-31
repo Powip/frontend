@@ -1,6 +1,9 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { toast } from "sonner";
+import { usePersonLabel } from "./useCrmPeople";
+import { useCrmMe } from "./useCrmMe";
 import { crmError } from "@/services/crmService";
 import {
   getAudit,
@@ -64,13 +67,24 @@ export function useTeamDay(userId?: string) {
   });
 }
 
+/**
+ * Personas del equipo. El servidor solo las da a supervisora o administradora
+ * (`GET /crm/team/members`); a la Asesora no se le pide para no dejar un 403 en
+ * la consola. Mientras no responde el servidor, solo pide quien tiene rol de administradora.
+ */
 export function useTeamMembers() {
-  return useQuery({
+  const { isSupervisor } = useCrmMe();
+  const q = useQuery({
     queryKey: teamKeys.members,
     queryFn: listTeamMembers,
     retry: false,
     staleTime: 60_000,
+    enabled: isSupervisor,
   });
+  // CRM v19 (U.10): nombre de Usuarios y roles en vez del correo.
+  const label = usePersonLabel();
+  const data = useMemo(() => q.data?.map((p) => ({ ...p, userName: label(p.userId, p.userName) })), [q.data, label]);
+  return { ...q, data };
 }
 
 export function useReassignConversation() {
@@ -109,6 +123,8 @@ export function useUpdateCrmSettings() {
     onSuccess: (settings: CrmSettings) => {
       qc.setQueryData(teamKeys.settings, settings);
       qc.invalidateQueries({ queryKey: teamKeys.allStats });
+      // v19 (cap. 45): el aviso «N cosas impiden vender bien» se recalcula.
+      qc.invalidateQueries({ queryKey: ["crm", "health"] });
       toast.success("Ajuste guardado");
     },
     onError,

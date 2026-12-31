@@ -481,6 +481,8 @@ export type RunResult =
   | "skipped_limit"
   | "skipped_opt_out"
   | "skipped_unassigned"
+  /** Revisión F2: el mensaje usa variables de producto y el chat no tiene producto. */
+  | "skipped_no_product"
   | "failed";
 
 export interface FollowupRun {
@@ -503,6 +505,8 @@ export interface FollowupStats {
   tasks: number;
   skipped: number;
   failed: number;
+  /** Revisión F2: no salieron porque el chat no tenía producto (servidor anterior: no viene). */
+  noProduct?: number;
   limits: Record<RuleObjective, number>;
   /** Mes calendario en curso (hora de Lima). */
   month?: FollowupMonthStats;
@@ -521,12 +525,14 @@ export interface FollowupMonthStats {
 
 // --- Difusiones ---
 
-export type AudienceType = "all" | "stage" | "inactive";
+export type AudienceType = "all" | "stage" | "inactive" | "product_asked" | "product_bought" | "product_link_unpaid";
 
 export interface Audience {
   type: AudienceType;
   stageId?: string;
   inactiveDays?: number;
+  /** CRM v19 (43): producto del público («Preguntaron por X y no compraron»…). */
+  productId?: string;
 }
 
 export type BroadcastStatus =
@@ -555,6 +561,15 @@ export interface Broadcast {
   readCount: number;
   createdByName: string | null;
   createdAt: string;
+  /** CRM v19 (43): producto de la difusión; null = «Toda la tienda». */
+  productId?: string | null;
+  productName?: string | null;
+  /** Pagos aprobados dentro de los 7 días siguientes al envío. */
+  sales?: number;
+  salesAmount?: number;
+  replies?: number;
+  /** Revisión F2: destinatarios que no recibieron porque su chat no tenía producto. */
+  noProduct?: number;
 }
 
 export interface BroadcastInput {
@@ -563,6 +578,8 @@ export interface BroadcastInput {
   templateLanguage: string;
   templateVariables?: string[];
   audience: Audience;
+  productId?: string | null;
+  productName?: string | null;
 }
 
 // --- Pau (agente de ventas con IA) ---
@@ -659,6 +676,8 @@ export interface PauConfig {
     /** Soles por millón de tokens de cada proveedor (id): estima el gasto y aplica el tope. */
     pricePerMTokens?: Record<string, number>;
   };
+  /** Revisión F1: Pau pregunta el producto en chats nuevos. Un servidor anterior no lo envía (= apagado). */
+  askProduct?: boolean;
 }
 
 /** Cambio parcial: el servidor mezcla con lo guardado. */

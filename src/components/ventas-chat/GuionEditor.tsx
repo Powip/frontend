@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,12 +10,18 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import { useSaveScript, useSaveScriptOverride, useScript, useSheets } from "@/hooks/useCrmContent";
 import type { Script, ScriptStep, ScriptStepOverride, Sheet } from "@/types/crmContent";
 import ConfirmDialog from "./ConfirmDialog";
+import Link from "next/link";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
+import { productEditHref, withoutSheet } from "./ProductosSinFicha";
+import VariablesHint from "./VariablesHint";
 import {
   SCRIPT_MAX_STEPS,
   SCRIPT_MESSAGE_MAX,
   SCRIPT_NAME_MAX,
   SCRIPT_NOTE_MAX,
   SCRIPT_QUESTION_MAX,
+  SCRIPT_SELLER_NOTE_MAX,
+  GUION_HELP,
   emptyStep,
   moveItem,
 } from "./ContentLib";
@@ -43,7 +50,12 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
   const doSave = () => {
     setConfirm(false);
     save.mutate({
-      steps: steps.map((s) => ({ name: s.name.trim(), message: s.message.trim(), question: s.question.trim() })),
+      steps: steps.map((s) => ({
+        name: s.name.trim(),
+        message: s.message.trim(),
+        question: s.question.trim(),
+        ...(s.sellerNote?.trim() ? { sellerNote: s.sellerNote.trim() } : {}),
+      })),
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(storeId ? { storeId } : {}),
     });
@@ -51,6 +63,9 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
 
   return (
     <div className="space-y-3">
+      <p className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" data-testid="guion-help">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {GUION_HELP}
+      </p>
       <ol className="space-y-3">
         {steps.map((s, i) => (
           <li key={i} className="space-y-2 rounded-md border p-3" data-testid="guion-step">
@@ -74,7 +89,7 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor={`gs-msg-${i}`}>Mensaje</Label>
+                <Label htmlFor={`gs-msg-${i}`}>Qué dice la vendedora</Label>
                 <Button type="button" size="sm" variant="outline" onClick={() => insertName(i)} aria-label={`Insertar nombre en el paso ${i + 1}`}>
                   Insertar {"{nombre}"}
                 </Button>
@@ -92,10 +107,21 @@ function GeneralSteps({ script, storeId }: { script: Script; storeId: string }) 
               <p className="text-right text-[11px] text-muted-foreground">
                 {s.message.length}/{SCRIPT_MESSAGE_MAX}
               </p>
+              <VariablesHint text={`${s.message} ${s.question}`} showHelp={i === 0} testId={`gs-variables-${i}`} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`gs-q-${i}`}>Pregunta (opcional)</Label>
               <Input id={`gs-q-${i}`} maxLength={SCRIPT_QUESTION_MAX} value={s.question} onChange={(e) => patch(i, { question: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`gs-note-${i}`}>Nota para la vendedora (no se envía al cliente)</Label>
+              <Input
+                id={`gs-note-${i}`}
+                maxLength={SCRIPT_SELLER_NOTE_MAX}
+                value={s.sellerNote ?? ""}
+                onChange={(e) => patch(i, { sellerNote: e.target.value })}
+                placeholder="Ej.: Valida lo que te contó con sus palabras y envía 1 foto real"
+              />
             </div>
           </li>
         ))}
@@ -286,10 +312,20 @@ export default function GuionEditor() {
     () => [...new Set(mine.map((x) => x.category?.trim()).filter((x): x is string => !!x))].sort(),
     [mine],
   );
-  const options = level === "cat" ? categories.map((c) => [c, c] as const) : mine.map((x) => [x.id, x.name] as const);
+  // CRM v19 (cap. 51, criterio 3): los productos activos en Productos en venta sin ficha también se listan.
+  const storeProducts = useStoreProducts(level === "prod" && storeId ? storeId : null);
+  const noSheet = level === "prod" ? withoutSheet(storeProducts.data, sheets.data) : [];
+  const options: ReadonlyArray<readonly [string, string]> =
+    level === "cat"
+      ? categories.map((c) => [c, c] as const)
+      : [
+          ...mine.map((x) => [x.id, x.name] as const),
+          ...noSheet.map((p) => [`sp:${p.productId}`, `${p.name ?? "Producto"} (sin ficha)`] as const),
+        ];
   const value = options.some(([v]) => v === target) ? target : (options[0]?.[0] ?? "");
+  const pending = level === "prod" && value.startsWith("sp:") ? noSheet.find((p) => `sp:${p.productId}` === value) : undefined;
   const sheet = level === "prod" ? mine.find((x) => x.id === value) : undefined;
-  const overrideKey = !value ? "" : level === "cat" ? `cat:${storeId}:${value}` : `prod:${value}`;
+  const overrideKey = !value || pending ? "" : level === "cat" ? `cat:${storeId}:${value}` : `prod:${value}`;
   const storeName = stores.find((x) => x.id === storeId)?.name ?? "la empresa";
   const s = script.data;
 
@@ -358,9 +394,9 @@ export default function GuionEditor() {
             {" · "}
             {s.version === 0
               ? "aún sin versión guardada"
-              : `Versión ${s.version}${s.updatedByName ? ` · ${s.updatedByName}` : ""}${
+              : <>Versión {s.version}{s.updatedByName ? <> · <PersonName name={s.updatedByName} /></> : null}{`${
                   s.updatedAt ? ` · ${formatDateTime(s.updatedAt)}` : ""
-                }${s.note ? ` · ${s.note}` : ""}`}
+                }${s.note ? ` · ${s.note}` : ""}`}</>}
             {s.isMethodology && " · Pasos de la metodología POWIP: edítalos y guarda para hacerlos tuyos."}
             {!s.isMethodology && s.inheritsGeneral && " · Esta tienda usa el guion general de la empresa."}
           </span>
@@ -369,7 +405,16 @@ export default function GuionEditor() {
 
       {s && level === "gen" && <GeneralSteps key={`${storeId}:${s.version}`} script={s} storeId={storeId} />}
       {s && level !== "gen" && sheets.isLoading && <ContentLoading />}
-      {s && level !== "gen" && !sheets.isLoading && !overrideKey && (
+      {s && pending && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="guion-sin-ficha">
+          Para cambiar un paso solo para {pending.name ?? "este producto"}, primero completa su Ficha (pestaña «Ficha»). Mientras
+          tanto hereda el guion de la tienda.{" "}
+          <Link href={productEditHref(storeId, pending.productId)} className="font-medium text-primary underline">
+            Completar su ficha
+          </Link>
+        </p>
+      )}
+      {s && level !== "gen" && !sheets.isLoading && !overrideKey && !pending && (
         <p role="status" className="text-sm text-muted-foreground">
           {level === "cat"
             ? "Aún no hay categorías: asígnalas en las fichas de producto."

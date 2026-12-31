@@ -5,6 +5,8 @@ export interface ScriptStep {
   /** Admite `{nombre}`: primer nombre del contacto. */
   message: string;
   question: string;
+  /** CRM v19 (cap. 40): indicación para la vendedora. Nunca va en el mensaje ni la envía Pau. */
+  sellerNote?: string;
 }
 
 export type TemperatureKey = "caliente" | "tibio" | "frio";
@@ -96,11 +98,19 @@ export interface Objection {
   createdAt: string;
   /** Quien la propuso desde un chat (no nulo = propuesta; inactiva hasta que un administrador la apruebe). */
   proposedByName: string | null;
+  /** CRM v19 (U.9): producto del Core. Null = «General de la tienda». */
+  productId?: string | null;
+  /** CRM v19 (cap. 38/39): carpeta del panel de respuestas. */
+  topic?: string | null;
 }
 
 export interface ObjectionInput {
   name: string;
   response: string;
+  /** Vacío = «General de la tienda». */
+  productId?: string;
+  /** Vacío = sin tema. */
+  topic?: string;
 }
 
 export interface ObjectionUpdate {
@@ -108,6 +118,9 @@ export interface ObjectionUpdate {
   response?: string;
   active?: boolean;
   position?: number;
+  /** Vacío = «General de la tienda». */
+  productId?: string;
+  topic?: string;
 }
 
 export interface ObjectionStat {

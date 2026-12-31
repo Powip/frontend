@@ -43,14 +43,14 @@ export default function PauPauseButton({ conversation }: { conversation: Convers
         )
       }
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors disabled:opacity-60",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-60",
         active
           ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15"
           : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200",
       )}
     >
       {active ? <Sparkles className="h-3.5 w-3.5" aria-hidden /> : <Pause className="h-3.5 w-3.5" aria-hidden />}
-      <span className="hidden lg:inline">{label}</span>
+      <span>{label}</span>
     </button>
   );
 }

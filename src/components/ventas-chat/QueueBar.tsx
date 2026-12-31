@@ -47,7 +47,8 @@ export default function QueueBar({ queues, queue, onQueueChange, stores, storeCo
   return (
     <div className="mb-2 space-y-2" data-testid="queue-bar">
       {stores.length > 1 && onStoreChange && (
-        <div role="group" aria-label="Tiendas" className="-mx-2 flex gap-1 overflow-x-auto px-2 [scrollbar-width:thin]">
+        // Revisión F6: las tiendas bajan de línea; en 390 px ya no quedan cortadas sin pista.
+        <div role="group" aria-label="Tiendas" className="flex flex-wrap gap-1 max-md:-mx-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-1 max-md:pb-1 max-md:[scrollbar-width:none]" data-testid="store-tabs">
           {[{ id: "", name: "Todas" }, ...stores].map((st) => {
             const on = (storeId ?? "") === st.id;
             return (

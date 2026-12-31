@@ -2,10 +2,11 @@
  * Ventas por chat (CRM) en el menú lateral (v16, capítulo 5): es un módulo más del menú de Powip,
  * con sus pantallas en desplegable por grupo (Hoy, Qué vendemos, Automático, Resultados, Ajustes).
  * Solo aparece con acceso confirmado por ms-crm; las pantallas de administración solo para el admin
- * del CRM y Pau solo con Pau pagado.
+ * del CRM y Pau solo con Pau pagado. Dentro del CRM (v19) el menú propio lista las pantallas y
+ * aquí queda un solo enlace «Ventas por chat».
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { Sidebar, isChildActive } from "../Sidebar";
 
@@ -47,7 +48,7 @@ jest.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 
-let mockPath = "/comercial/ventas-chat/bandeja"; // abre el módulo si se muestra
+let mockPath = "/comercial/leads"; // fuera del CRM: el módulo es un desplegable
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPath,
   useRouter: () => ({ push: jest.fn() }),
@@ -68,7 +69,7 @@ const enlacesCrm = (container: HTMLElement) =>
 describe("Sidebar · módulo Ventas por chat", () => {
   beforeEach(() => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1366 });
-    mockPath = "/comercial/ventas-chat/bandeja";
+    mockPath = "/comercial/leads";
     mockCrmAdmin = true;
     mockUseCrmMe.mockClear();
   });
@@ -92,15 +93,16 @@ describe("Sidebar · módulo Ventas por chat", () => {
     const modulo = screen.getByRole("button", { name: /Ventas por chat/ });
     expect(modulo).toHaveTextContent("Add-on");
     expect(mockUseCrmMe).toHaveBeenCalledWith(true);
+    fireEvent.click(modulo);
     expect(enlacesCrm(container)).toEqual([
       "/comercial/ventas-chat/bandeja",
       "/comercial/ventas-chat/llamadas",
       "/comercial/ventas-chat/agenda",
       "/comercial/ventas-chat/embudo",
       "/comercial/ventas-chat/rompe-vistos",
+      "/comercial/ventas-chat/productos",
       "/comercial/ventas-chat/guion",
       "/comercial/ventas-chat/objeciones",
-      "/comercial/ventas-chat/productos",
       "/comercial/ventas-chat/ficha",
       "/comercial/ventas-chat/seguimientos",
       "/comercial/ventas-chat/difusiones",
@@ -115,8 +117,6 @@ describe("Sidebar · módulo Ventas por chat", () => {
     }
     // «Ajustes» es grupo y pantalla a la vez.
     expect(screen.getAllByText("Ajustes")).toHaveLength(2);
-    // La pantalla abierta queda marcada.
-    expect(container.querySelector('a[href="/comercial/ventas-chat/bandeja"]')).toHaveAttribute("aria-current", "page");
     // Comercial ya no tiene el enlace suelto a la raíz del CRM.
     expect(container.querySelector('a[href="/comercial/ventas-chat"]')).toBeNull();
   });
@@ -125,19 +125,32 @@ describe("Sidebar · módulo Ventas por chat", () => {
     mockCrmAccess = { isSuccess: true, data: { allowed: true, pau: false } };
     mockCrmAdmin = false;
     const { container } = render(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: /Ventas por chat/ }));
     expect(enlacesCrm(container)).toEqual([
       "/comercial/ventas-chat/bandeja",
       "/comercial/ventas-chat/llamadas",
       "/comercial/ventas-chat/agenda",
       "/comercial/ventas-chat/embudo",
       "/comercial/ventas-chat/rompe-vistos",
-      "/comercial/ventas-chat/guion",
       "/comercial/ventas-chat/productos",
+      "/comercial/ventas-chat/guion",
       "/comercial/ventas-chat/ficha",
       "/comercial/ventas-chat/seguimientos",
       "/comercial/ventas-chat/difusiones",
     ]);
     expect(screen.queryByText("Resultados")).not.toBeInTheDocument();
+  });
+
+  it("dentro del CRM queda una sola entrada «Ventas por chat», activa y con Add-on (v19)", () => {
+    mockCrmAccess = { isSuccess: true, data: { allowed: true, pau: true } };
+    mockPath = "/comercial/ventas-chat/agenda";
+    const { container } = render(<Sidebar />);
+    expect(enlacesCrm(container)).toEqual(["/comercial/ventas-chat/bandeja"]);
+    const enlace = container.querySelector('a[href="/comercial/ventas-chat/bandeja"]');
+    expect(enlace).toHaveAttribute("aria-current", "page");
+    expect(enlace).toHaveTextContent("Ventas por chat");
+    expect(enlace).toHaveTextContent("Add-on");
+    expect(screen.queryByText("Qué vendemos")).not.toBeInTheDocument();
   });
 
   it("una pantalla del CRM sigue activa en sus subrutas", () => {

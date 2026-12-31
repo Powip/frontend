@@ -76,8 +76,10 @@ import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
+import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
-import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CRM_VIEW_EVENT, CRM_WIDE_MIN_WIDTH, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CrmNavCount } from "@/components/ventas-chat/CrmNavCounts";
 import { useRouter, usePathname } from "next/navigation";
 import {
   SIDEBAR_ITEMS_PERMISSIONS,
@@ -127,6 +129,8 @@ interface NavigationItem {
   icon: React.ElementType;
   /** Módulo que se contrata aparte: lleva la etiqueta «Add-on» junto al nombre. */
   addon?: boolean;
+  /** Enlace directo que sigue activo en todas las rutas bajo este prefijo. */
+  activePrefix?: string;
   children?: {
     name: string;
     href: string;
@@ -230,17 +234,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
   const crmMe = useCrmMe(canAccessCrm);
   const crmPauPaid = crmAccess.data?.pau === true;
+  const crmExport = useSaleAccess(canAccessCrm && !crmMe.isAdmin).can("crm.data.export") === true;
   const crmChildren = useMemo(
     () =>
       canAccessCrm
-        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid }).map((t) => ({
+        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid, canExport: crmExport }).map((t) => ({
             name: t.label,
             href: t.href,
             icon: t.icon,
             group: t.group,
+            badge: t.badge,
+            badgeUntil: t.badgeUntil,
           }))
         : [],
-    [canAccessCrm, crmMe.isAdmin, crmPauPaid],
+    [canAccessCrm, crmMe.isAdmin, crmPauPaid, crmExport],
   );
   const commercialAccess = useQuery({
     queryKey: ["commercial-leads-capabilities", auth?.user.id, auth?.company?.id, auth?.user.role, auth?.user.permissions],
@@ -274,6 +281,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       logout();
       router.push("/login");
     });
+
+  // Dentro del CRM su menú propio ya lista las pantallas: aquí queda una sola entrada.
+  const insideCrm = !!pathname?.startsWith(VENTAS_CHAT_ROOT);
 
   const navigation: NavigationItem[] = useMemo(
     () => [
@@ -341,9 +351,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         ],
       },
       // CRM: un módulo más del menú, con sus pantallas en desplegable por grupo (v16, capítulo 5).
-      // Solo con acceso confirmado por ms-crm (correo permitido y pago).
+      // Solo con acceso confirmado por ms-crm (correo permitido y pago). Dentro del CRM el menú
+      // propio muestra las pantallas, así que aquí queda un solo enlace a la bandeja (v19).
       ...(crmChildren.length > 0
-        ? [{ name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren }]
+        ? [
+            insideCrm
+              ? {
+                  name: CRM_MODULE_NAME,
+                  icon: MessageCircle,
+                  addon: true,
+                  href: crmChildren[0]?.href ?? `${VENTAS_CHAT_ROOT}/bandeja`,
+                  activePrefix: VENTAS_CHAT_ROOT,
+                }
+              : { name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren },
+          ]
         : []),
       {
         name: "Operaciones",
@@ -513,16 +534,21 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         href: "/superadmin",
       },
     ],
-    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren],
+    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren, insideCrm],
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
+  // CRM v19: dentro de Ventas por chat, bajo 1440 px, también en vista completa (el chat no queda angosto).
   useEffect(() => {
-    let crmFocused = window.location.pathname.startsWith("/comercial/ventas-chat") && readCrmFocused();
-    const apply = () => setIsCollapsed(window.innerWidth < 1024 || crmFocused);
+    let inCrm = window.location.pathname.startsWith(VENTAS_CHAT_ROOT);
+    let crmFocused = inCrm && readCrmFocused();
+    const apply = () =>
+      setIsCollapsed(window.innerWidth < 1024 || crmFocused || (inCrm && window.innerWidth < CRM_WIDE_MIN_WIDTH));
     const handleResize = () => apply();
     const handleView = (e: Event) => {
-      crmFocused = Boolean((e as CustomEvent<{ focused: boolean }>).detail?.focused);
+      const d = (e as CustomEvent<{ focused: boolean; inCrm?: boolean }>).detail;
+      crmFocused = Boolean(d?.focused);
+      if (typeof d?.inCrm === "boolean") inCrm = d.inCrm;
       apply();
     };
 
@@ -755,7 +781,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             const hasChildren = item.children && item.children.length > 0;
             const isOpen = openSubmenus[item.name] || false;
             const isActive = item.href
-              ? pathname === item.href
+              ? pathname === item.href ||
+                (!!item.activePrefix && !!pathname?.startsWith(item.activePrefix))
               : item.children?.some(
                   (c: { href: string }) => isChildActive(pathname, c.href),
                 );
@@ -853,7 +880,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                           </Link>
                         </DropdownMenuItem>,
                       ])}
@@ -951,7 +978,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                               </Button>
                             </Link>
                           </div>
@@ -962,6 +989,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 ) : (
                   <Link
                     href={item.href || "#"}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(isCollapsed ? "w-auto" : "w-full")}
                   >
                     <Button
@@ -987,6 +1015,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                           {item.name}
                         </span>
                       )}
+                      {!isCollapsed && item.addon && <AddonBadge compact />}
                     </Button>
                   </Link>
                 )}

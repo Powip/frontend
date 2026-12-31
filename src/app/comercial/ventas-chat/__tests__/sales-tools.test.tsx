@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as tools from "@/services/crmSalesToolsService";
 import CommissionsSection from "@/components/ventas-chat/CommissionsSection";
 import CoreProductPicker from "@/components/ventas-chat/CoreProductPicker";
-import { FichaAlbum, FichaCoreStock } from "@/components/ventas-chat/FichaCoreSection";
+import { FichaAlbum, FichaCoreStock, FichaStockChips } from "@/components/ventas-chat/FichaCoreSection";
 import ObjectionTester from "@/components/ventas-chat/ObjectionTester";
 import type { CatalogItem, CommissionsReport, SalesBoardRow } from "@/types/crmSalesTools";
 
@@ -69,6 +69,23 @@ beforeEach(() => {
 });
 
 describe("Ficha con el Core (filas 48 y 49)", () => {
+  it("CRM v19: chips de stock por variante en la cabecera (verde, últimas N, agotado)", async () => {
+    t.getSheetCore.mockResolvedValue({
+      linked: true,
+      source: "core",
+      items: [
+        item(),
+        item({ productVariantId: "v2", variant: "Negro / L", stockAvailable: 2 }),
+        item({ productVariantId: "v3", variant: "Gris / S", stockAvailable: 0 }),
+      ],
+    });
+    wrap(<FichaStockChips sheetId="s1" linked />);
+    const chips = await screen.findByTestId("ficha-stock-chips");
+    expect(chips).toHaveTextContent("Negro / M · 12 en stock");
+    expect(chips).toHaveTextContent("Negro / L · últimas 2");
+    expect(chips).toHaveTextContent("Gris / S · agotado");
+  });
+
   it("muestra variantes con precio, stock y agotado; marca la demostración", async () => {
     t.getSheetCore.mockResolvedValue({
       linked: true,

@@ -63,3 +63,20 @@ export default function ChatAdSignalSection({ conversation }: { conversation: Co
     </section>
   );
 }
+
+/**
+ * Aviso de sistema al inicio del hilo (doc v19, cap. 35): «Llegó desde el anuncio «{headline}»».
+ * Solo se muestra cuando el inicio de la conversación está a la vista.
+ */
+export function AdArrivalNote({ conversationId }: { conversationId: string }) {
+  const { data } = useConversationAdSignal(conversationId);
+  if (!data?.fromAd) return null;
+  const name = data.ad?.headline || data.ad?.sourceId;
+  return (
+    <p className="text-center text-xs text-muted-foreground" data-testid="ad-arrival-note">
+      <span className="inline-block max-w-full rounded-full bg-primary/10 px-2.5 py-0.5 text-primary">
+        {name ? `Llegó desde el anuncio «${name}»` : "Llegó desde un anuncio"}
+      </span>
+    </p>
+  );
+}

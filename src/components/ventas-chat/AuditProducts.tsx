@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import PersonName from "./PersonName";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { CrmStore } from "@/types/crm";
@@ -163,7 +164,7 @@ export function ReadsByStore({ audit, stores }: { audit: AuditD; stores: CrmStor
           <tbody>
             {people.map((p) => (
               <tr key={p.userId} className="border-t">
-                <th scope="row" className="px-3 py-2 text-left font-medium">{p.userName}</th>
+                <th scope="row" className="px-3 py-2 text-left font-medium"><PersonName userId={p.userId} name={p.userName} /></th>
                 {audit.readsByStore[p.userId].map((c) => (
                   <td key={c.storeId} className="px-3 py-2 text-center">
                     <Badge variant="secondary" className={READ[c.state].className}>

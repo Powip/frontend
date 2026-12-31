@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import Link from "next/link";
 import { Gift, Images, Loader2, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -193,7 +194,7 @@ export default function PacksTab({ storeId, storeName, canEdit, sheets, onMateri
           <h3 className="text-sm font-semibold">Cómo se venden los packs en el chat</h3>
           <p className="text-xs text-muted-foreground">
             Vale para todas las tiendas del negocio.
-            {settings?.updatedByName ? ` Último cambio: ${settings.updatedByName}.` : ""}
+            {settings?.updatedByName ? <> Último cambio: <PersonName name={settings.updatedByName} />.</> : ""}
           </p>
         </div>
         {!settings ? (

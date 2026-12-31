@@ -15,12 +15,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import VariablesHint from "./VariablesHint";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { useAttachableMaterials, useQuickReplies, useQuickReplyActions } from "@/hooks/useCrmQuickReplies";
 import ConfirmDialog from "./ConfirmDialog";
 import { NATIVE_SELECT_CLASS } from "./format";
+import { READ_ONLY_NOTICE, useSaleAccess } from "./salePermissions";
 import {
   QUICK_REPLIES_HINT,
   QUICK_REPLY_BODY_MAX,
@@ -53,7 +55,10 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
 
   const items = replies.data ?? [];
   const current = draft.id ? items.find((r) => r.id === draft.id) ?? null : null;
-  const readOnly = !!current && !current.editable;
+  // Revisión F4: sin «Crear respuestas rápidas propias» el formulario no deja llenar (antes daba 403).
+  const access = useSaleAccess(open);
+  const noOwn = access.can("crm.qr.own") === false;
+  const readOnly = noOwn || (!!current && !current.editable);
   const saving = create.isPending || update.isPending;
   const set = (patch: Partial<QuickReplyDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? "Otra tienda" : "Todas las tiendas");
@@ -95,6 +100,14 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
           {replies.isLoading ? (
             <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
+            </p>
+          ) : replies.isError ? (
+            // Revisión 4: si la lista no carga, no decir «Aún no hay» (los atajos pueden existir).
+            <p className="flex items-center justify-between gap-2 p-3 text-sm text-destructive" role="alert">
+              No se pudieron cargar las respuestas rápidas.
+              <Button variant="outline" size="sm" onClick={() => replies.refetch()}>
+                Reintentar
+              </Button>
             </p>
           ) : !items.length ? (
             <p className="p-3 text-sm text-muted-foreground">Aún no hay respuestas rápidas. Crea la primera abajo.</p>
@@ -180,9 +193,10 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
               value={draft.body}
               maxLength={QUICK_REPLY_BODY_MAX}
               onChange={(e) => set({ body: e.target.value })}
-              placeholder="Hola, el polo cuesta S/ 79 y el envío a Lima es gratis."
+              placeholder="Hola, el polo cuesta {precio} y el envío a Lima es gratis."
             />
             <p className="text-right text-xs text-muted-foreground">{draft.body.length}/{QUICK_REPLY_BODY_MAX}</p>
+            <VariablesHint text={draft.body} testId="qr-variables" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="qr-material" className="flex items-center gap-1">
@@ -233,8 +247,12 @@ export default function QuickRepliesDialog({ open, onClose, storeId }: Props) {
             {!isAdmin && <p className="text-xs text-muted-foreground">Las del negocio las crea el administrador.</p>}
           </div>
         </fieldset>
-        {readOnly && (
-          <p className="text-xs text-muted-foreground">Esta respuesta es del negocio: solo el administrador la cambia.</p>
+        {noOwn ? (
+          <p role="status" className="text-xs text-muted-foreground" data-testid="qr-readonly">
+            {READ_ONLY_NOTICE}
+          </p>
+        ) : (
+          readOnly && <p className="text-xs text-muted-foreground">Esta respuesta es del negocio: solo el administrador la cambia.</p>
         )}
 
         <DialogFooter className="gap-2 sm:justify-between">

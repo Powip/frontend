@@ -26,6 +26,17 @@ export function isBsuid(value: string | null | undefined): boolean {
   return typeof value === "string" && /^[A-Za-z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(value.trim());
 }
 
+/**
+ * Validación final: ¿el chat tiene un número real del cliente? En Messenger, Instagram y TikTok
+ * solo si el equipo lo guardó; en WhatsApp, si no es un nombre de usuario (BSUID).
+ */
+export function hasCustomerPhone(
+  c: Partial<Pick<Conversation, "channel" | "contactPhone" | "customerPhone">>,
+): boolean {
+  if (isMetaChannel(c)) return !!c.customerPhone?.trim();
+  return !!c.contactPhone?.trim() && !isBsuid(c.contactPhone);
+}
+
 /** Conversación de Messenger o Instagram (su `contactPhone` no es un teléfono). */
 export function isMetaChannel(c: Partial<Pick<Conversation, "channel">>) {
   return !!c.channel && c.channel !== "whatsapp";

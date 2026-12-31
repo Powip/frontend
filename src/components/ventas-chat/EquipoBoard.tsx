@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { toast } from "sonner";
+import PersonName from "./PersonName";
 import { AlertTriangle, CheckCircle2, Loader2, Phone, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,11 +84,23 @@ export function BoardWaiting({ board, onDone }: { board: TeamBoard; onDone: () =
   const plan = board.waiting.map((w) => ({ chat: w, to: leastLoaded(board.members, w) }));
   const doable = plan.filter((p) => p.to);
   const reassignAll = async () => {
-    for (const p of doable) {
-      // Secuencial: cada reasignación cambia la carga de la siguiente.
-      await reassign.mutateAsync({ id: p.chat.conversationId, person: { userId: p.to!.userId, userName: p.to!.userName } });
+    let done = 0;
+    try {
+      for (const p of doable) {
+        // Secuencial: cada reasignación cambia la carga de la siguiente.
+        await reassign.mutateAsync({ id: p.chat.conversationId, person: { userId: p.to!.userId, userName: p.to!.userName } });
+        done += 1;
+      }
+    } catch {
+      // El hook ya avisa el motivo del servidor; aquí se dice cuántos quedaron sin mover.
+      toast.error(
+        done
+          ? `Se reasignaron ${done} de ${doable.length} chats. Los demás siguen en espera.`
+          : "No se pudo reasignar. Los chats siguen en espera.",
+      );
+    } finally {
+      onDone();
     }
-    onDone();
   };
   return (
     <section
@@ -106,11 +120,15 @@ export function BoardWaiting({ board, onDone }: { board: TeamBoard; onDone: () =
       </div>
       <ul className="grid gap-1 text-xs sm:grid-cols-2 xl:grid-cols-3">
         {plan.slice(0, 9).map(({ chat, to }) => (
-          <li key={chat.conversationId} className="flex items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1">
-            <Link href={bandejaUrl(chat.conversationId)} className="min-w-0 truncate font-medium hover:underline">
+          <li key={chat.conversationId} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1">
+            <Link href={bandejaUrl(chat.conversationId)} className="max-w-[45%] shrink-0 truncate font-medium hover:underline">
               {chat.contactName ?? "Cliente"}
             </Link>
-            <span className="shrink-0 text-muted-foreground">
+            {/* Nombres largos (correos) se cortan con «…» en vez de montarse sobre la columna vecina. */}
+            <span
+              className="min-w-0 truncate text-right text-muted-foreground"
+              title={`${minutes(chat.waitingMinutes)} · ${chat.assignedUserName ?? "sin asignar"} → ${to?.userName ?? "nadie en línea"}`}
+            >
               {minutes(chat.waitingMinutes)} · {chat.assignedUserName ?? "sin asignar"} → {to?.userName ?? "nadie en línea"}
             </span>
           </li>
@@ -160,7 +178,7 @@ export function SellersTable({ board, stores }: { board: TeamBoard; stores: CrmS
               {board.members.map((m) => (
                 <tr key={m.userId} className="border-t" data-testid="seller-row">
                   <th scope="row" className="px-3 py-2 text-left font-medium">
-                    {m.userName}
+                    <PersonName userId={m.userId} name={m.userName} />
                   </th>
                   <td className="px-3 py-2">
                     <span className="inline-flex items-center gap-1.5 text-xs">

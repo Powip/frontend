@@ -61,8 +61,8 @@ beforeEach(() => {
   p.getCrmAccess.mockResolvedValue(allowed());
 });
 
-// Las pantallas van en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5); dentro del
-// CRM ya no hay fila de pestañas. En celular (≤900 px, por CSS) queda el selector «Pantalla».
+// Las pantallas van en el menú lateral de Powip y, desde la v19 (cap. 5), también en el menú propio
+// del CRM a la izquierda; no hay fila de pestañas. En celular (≤900 px, por CSS) queda el selector «Pantalla».
 const opciones = async () => {
   const select = await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
   return Array.from((select as HTMLSelectElement).options).map((o) => o.textContent);
@@ -75,6 +75,50 @@ describe("Ventas por chat · pantallas por rol", () => {
     expect(screen.queryByRole("navigation", { name: "Secciones de Ventas por chat" })).not.toBeInTheDocument();
   });
 
+  it("v19 cap. 5: dibuja el menú propio «Ventas por chat» con la pantalla activa", async () => {
+    wrap(<VentasChatLayout>x</VentasChatLayout>);
+    const nav = await screen.findByRole("navigation", { name: "Ventas por chat" });
+    expect(nav.querySelector('[aria-current="page"]')).toHaveAttribute("href", "/comercial/ventas-chat/bandeja");
+  });
+
+  describe("Revisión 3: menú en íconos bajo 1440 px", () => {
+    const original = window.matchMedia;
+    const setWidth = (narrow: boolean) => {
+      window.matchMedia = ((q: string) => ({
+        matches: narrow && q.includes("max-width: 1439px"),
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+    };
+    // Vista completa elegida: sin esto, sobre 900 px se abre la enfocada.
+    beforeEach(() => localStorage.setItem("crm_mode", "full"));
+    afterEach(() => {
+      window.matchMedia = original;
+      localStorage.removeItem("crm_mode");
+    });
+
+    it("en la bandeja, con ventana angosta, el menú va en íconos aunque la vista sea completa", async () => {
+      setWidth(true);
+      wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "focus");
+    });
+
+    it("en la bandeja con ventana ancha, o fuera de la bandeja, el menú sigue con texto", async () => {
+      setWidth(false);
+      const { unmount } = wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "full");
+      unmount();
+      setWidth(true);
+      mockPath = "/comercial/ventas-chat/agenda";
+      wrap(<VentasChatLayout>x</VentasChatLayout>);
+      await screen.findByRole("navigation", { name: "Ventas por chat" });
+      expect(screen.getByTestId("crm-side-menu")).toHaveAttribute("data-mode", "full");
+    });
+  });
+
   it("el administrador ve todas las pantallas en el selector, como «Grupo · Pantalla»", async () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
     expect(await opciones()).toEqual([
@@ -83,9 +127,9 @@ describe("Ventas por chat · pantallas por rol", () => {
       "Hoy · Agenda",
       "Hoy · Embudo",
       "Hoy · Rompe vistos",
+      "Qué vendemos · Productos en venta",
       "Qué vendemos · Guion y material",
       "Qué vendemos · Objeciones y respuestas",
-      "Qué vendemos · Productos en venta",
       "Qué vendemos · Ficha de venta",
       "Automático · Seguimientos",
       "Automático · Difusiones",

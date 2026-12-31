@@ -1,6 +1,6 @@
 /** Subir imagen usa axiosAuth. */
 import axiosAuth from "@/lib/axiosAuth";
-import { uploadImage } from "@/services/uploadService";
+import { uploadErrorText, uploadImage } from "@/services/uploadService";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { post: jest.fn() } }));
 const client = axiosAuth as unknown as { post: jest.Mock };
@@ -30,5 +30,29 @@ describe("uploadImage", () => {
   it("sin respuesta del servidor relanza el error original", async () => {
     client.post.mockRejectedValue(new Error("Network Error"));
     await expect(uploadImage(file)).rejects.toThrow("Network Error");
+  });
+});
+
+describe("uploadErrorText", () => {
+  const file = new File(["x"], "foto.png", { type: "image/png" });
+  beforeEach(() => client.post.mockReset());
+
+  it.each([
+    [413, "La foto pesa demasiado"],
+    [400, "No se pudo leer el archivo como foto"],
+    [403, "Tu sesión no tiene permiso para subir fotos"],
+    [500, "No pudimos guardar la foto ahora"],
+  ])("con estado %s da un texto simple y nunca el del servidor", async (status, text) => {
+    client.post.mockRejectedValue({ isAxiosError: true, response: { status, data: '{"message":"Error uploading to storage: fetch failed"}' } });
+    const error = await uploadImage(file).catch((e) => e);
+    const out = uploadErrorText(error);
+    expect(out).toContain(text);
+    expect(out).not.toMatch(/storage|fetch failed|Error/);
+  });
+
+  it("sin respuesta del servidor avisa de la conexión (no muestra «Network Error»)", async () => {
+    client.post.mockRejectedValue(new Error("Network Error"));
+    const error = await uploadImage(file).catch((e) => e);
+    expect(uploadErrorText(error)).toBe("No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.");
   });
 });
