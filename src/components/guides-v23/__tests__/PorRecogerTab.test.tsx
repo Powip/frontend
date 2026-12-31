@@ -31,6 +31,8 @@ jest.mock("@/services/retornosService", () => ({
   perderEnAgencia: (...a: unknown[]) => perderEnAgencia(...a),
   getRetornosPedido: () => Promise.resolve({ retornos: [], pedido: { pagado: 0, porValidar: 0, gastado: 0 }, permisos: {}, config: { creditoDias: 90, destinoDinero: "NEGOCIO" } }),
 }));
+const documentos = jest.fn();
+jest.mock("@/features/sunat/sunat-document/utils/fetch-all-sunat-documents", () => ({ fetchAllSunatDocuments: () => documentos() }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
 
@@ -52,7 +54,7 @@ const responder = (items: unknown[] = [], permisos = PERMISOS) => getRetornos.mo
   items, total: items.length, pagina: 1, porPagina: 50, couriers: ["Shalom"], permisos,
   resumen: { enCamino: 2, demorados: 1, porResolver: 3, sinResolver: 1, cerrados: 4 }, config: { diasSinResolver: 3, creditoDias: 90, destinoDinero: "NEGOCIO" },
 });
-beforeEach(() => { jest.clearAllMocks(); duenoId = "otro"; responder(); });
+beforeEach(() => { jest.clearAllMocks(); duenoId = "otro"; documentos.mockResolvedValue([]); responder(); });
 
 it("dice qué toca y por qué sigue ahí", () => {
   expect(queToca(pedido(1, { aviso: "paso_limite" })).texto).toBe("Pasó el límite");
@@ -214,4 +216,32 @@ it("si no cargan los retornos, lo dice y deja reintentar", async () => {
   getRetornos.mockRejectedValue(new Error("caído"));
   mostrar([pedido(1)]);
   expect(await screen.findByText("No se pudieron cargar los retornos.", {}, { timeout: 5000 })).toBeInTheDocument();
+});
+
+const boleta = { id: "b1", orderId: "o9", taxDocumentType: "03", cdrStatus: "ACCEPTED", voidStatus: null, series: "B001", correlative: "5", referenceDocumentId: null, taxDocumentPayload: { totals: { grandTotal: 50 } } };
+const anulado = (reversas: object[]) => retorno({ estado: "anulado", resultado: "anulado", decision: "anulado", nuevo: null, dinero: { total: 50, pagado: 50, porValidar: 0, debe: 0, reversas } });
+const verCerrados = async () => { mostrar([pedido(1)]); await userEvent.click(await screen.findByRole("tab", { name: /Cerrados/ })); return screen.findByTestId("retorno-ORD-9"); };
+
+it("un anulado con crédito y boleta avisa que falta la nota y lleva a emitirla con el monto", async () => {
+  documentos.mockResolvedValue([boleta]);
+  responder([anulado([{ destino: "CREDITO", monto: 34, medio: null, operacion: null, notaCredito: true }])]);
+  const fila = await verCerrados();
+  expect(await within(fila).findByText("Falta la nota de crédito de B001-5")).toBeInTheDocument();
+  expect(within(fila).getByRole("link", { name: "Emitir nota de crédito" })).toHaveAttribute("href", "/facturacion?nota=o9&queda=16.00");
+});
+
+it("con la nota ya emitida lo dice y no la vuelve a pedir", async () => {
+  documentos.mockResolvedValue([boleta, { ...boleta, id: "n1", taxDocumentType: "07", series: "BC01", correlative: "3", referenceDocumentId: "b1" }]);
+  responder([anulado([{ destino: "DEVOLVER", monto: 50, medio: "YAPE", operacion: null, notaCredito: true }])]);
+  const fila = await verCerrados();
+  expect(await within(fila).findByText(/Nota de crédito BC01-3/)).toBeInTheDocument();
+  expect(within(fila).queryByRole("link", { name: "Emitir nota de crédito" })).toBeNull();
+});
+
+it("si el dinero quedó en el negocio no pide ninguna nota", async () => {
+  documentos.mockResolvedValue([boleta]);
+  responder([anulado([{ destino: "NEGOCIO", monto: 50, medio: null, operacion: null, notaCredito: false }])]);
+  const fila = await verCerrados();
+  expect(within(fila).queryByRole("link", { name: "Emitir nota de crédito" })).toBeNull();
+  expect(documentos).not.toHaveBeenCalled();
 });

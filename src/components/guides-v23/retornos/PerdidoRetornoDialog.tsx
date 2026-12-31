@@ -30,6 +30,7 @@ export function PerdidoRetornoDialog({ pedido, retorno, onClose, onListo }: Prop
       </Ventana>
     );
   const datos: DatosDinero = {
+    orderId: pedido.orderId,
     pagado: r?.dinero.pagado ?? data.pedido?.pagado ?? 0, porValidar: r?.dinero.porValidar ?? data.pedido?.porValidar ?? 0,
     // El paquete no volvió: solo se gastó la ida.
     gastado: r && r.estado !== "por_pedir" ? r.costos.gastado : data.pedido?.gastado ?? 0, config: data.config,

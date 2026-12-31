@@ -13,6 +13,8 @@ import { addDays, limaToday } from "@/components/liquidaciones-courier/liquidati
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "@/components/liquidaciones-courier/WhatsAppMessageModal";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAccionRetorno, useRetornos } from "@/hooks/useRetornos";
+import { useOrderCreditStatus } from "@/features/sunat/sunat-document/hooks/use-order-credit-status";
+import { fullNumber, type OrderCreditStatus } from "@/features/sunat/sunat-document/utils/order-credit-status";
 import { cn } from "@/lib/utils";
 import {
   avanzarRetorno, cancelarRetorno, enviarAOperaciones, type PermisosRetorno, type PestanaRetornos, type Retorno, separarReemplazo,
@@ -24,7 +26,7 @@ import { PagoRetornoDialog } from "./PagoRetornoDialog";
 import { PerdidoRetornoDialog } from "./PerdidoRetornoDialog";
 import { RecibirRetornoDialog } from "./RecibirRetornoDialog";
 import {
-  acuerdoCerrado, dineroCerrado, dineroCliente, fechaCorta, haceDias, mensajeCobrarle, mensajeEscribirle, PASOS, pasoActual, queSeHara, requisitos, RESULTADOS,
+  acuerdoCerrado, dineroCerrado, dineroCliente, enlaceNota, fechaCorta, haceDias, mensajeCobrarle, mensajeEscribirle, PASOS, pasoActual, pideNota, queSeHara, requisitos, RESULTADOS,
 } from "./textos";
 import { campoSelect } from "./Ventana";
 
@@ -94,6 +96,7 @@ export function RetornosLista({ tab, courier, buscar, resaltado, onVer, onCambio
     tab, page: pagina, ...(q ? { q } : {}), ...(courier ? { courier } : {}),
     ...(cerrados ? { ...(desde ? { desde } : {}), ...(hasta ? { hasta } : {}), ...(resultado ? { resultado } : {}) } : {}),
   });
+  const comprobantes = useOrderCreditStatus(cerrados && !!data?.items.some(pideNota));
   if (isError && !data)
     return (
       <div role="alert" className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
@@ -145,7 +148,7 @@ export function RetornosLista({ tab, courier, buscar, resaltado, onVer, onCambio
                   : tab === "res" ? <PorResolver r={r} {...props}
                     onReemplazo={() => void hacer(() => separarReemplazo(r.id), (x) => x.aviso ? null : "Se separó otro producto del stock")}
                     onEnviar={() => void hacer(() => enviarAOperaciones(r.id), `${r.orderNumber} volvió a Operaciones, en Preparados`).then((x) => { if (x) onCambio(x); })} />
-                  : <Cerrado r={r} onVer={onVer} />}
+                  : <Cerrado r={r} onVer={onVer} credito={pideNota(r) ? comprobantes(r.orderId) : undefined} />}
               </TableRow>
             ))}
             {!data.items.length && (
@@ -279,13 +282,25 @@ function PorResolver({ r, permisos, ocupado, abrir, escribir, onReemplazo, onEnv
   );
 }
 
-function Cerrado({ r, onVer }: { r: Retorno; onVer: (orderId: string) => void }) {
+/** La nota de crédito del pedido anulado: ya está, falta, o no se pudo saber. */
+function NotaDeCredito({ r, credito }: { r: Retorno; credito: OrderCreditStatus | null }) {
+  if (credito?.nota) return <p className="mt-1 text-xs text-[#17663a] dark:text-emerald-300">✓ Nota de crédito {fullNumber(credito.nota)}</p>;
+  if (credito ? !credito.comprobante : !r.dinero.reversas.some((x) => x.notaCredito)) return null;
+  return (
+    <div className="mt-1">
+      <p className="text-xs text-[#8a3f05] dark:text-amber-300">{credito?.comprobante ? `Falta la nota de crédito de ${fullNumber(credito.comprobante)}` : "Revisa si falta su nota de crédito"}</p>
+      <Button asChild size="sm" variant="link" className={enlace}><Link href={enlaceNota(r)}>Emitir nota de crédito</Link></Button>
+    </div>
+  );
+}
+
+function Cerrado({ r, onVer, credito }: { r: Retorno; onVer: (orderId: string) => void; credito?: OrderCreditStatus | null }) {
   const resultado = r.resultado ? RESULTADOS[r.resultado] : null;
   const enPreparados = r.resultado === "reenviado" && !r.guiaActual;
   return (
     <>
       <TableCell>{resultado && <Pildora tono={resultado.tono}>{resultado.texto}</Pildora>}{r.motivo && <p className="mt-1 text-xs text-muted-foreground">{r.motivo}</p>}</TableCell>
-      <TableCell>{dineroCerrado(r)}</TableCell>
+      <TableCell>{dineroCerrado(r)}{credito !== undefined && <NotaDeCredito r={r} credito={credito} />}</TableCell>
       <TableCell>
         {enPreparados ? "En Preparados, listo para una guía"
           : r.resultado === "reenviado" ? `${r.guiaActual} · nuevo tracking ${r.trackingActual ?? "por registrar"}`

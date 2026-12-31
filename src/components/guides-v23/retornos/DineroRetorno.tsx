@@ -5,20 +5,26 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { soles } from "@/components/liquidaciones-courier/liquidationFormat";
+import { useOrderCreditStatus } from "@/features/sunat/sunat-document/hooks/use-order-credit-status";
+import { fullNumber } from "@/features/sunat/sunat-document/utils/order-credit-status";
 import type { ConfigRetornos, DestinoDinero, DineroInput } from "@/services/retornosService";
 import { Opcion } from "../piezas";
 import { DESTINOS, resumenDinero } from "./textos";
 import { campoSelect, leerMonto } from "./Ventana";
 
-export interface DatosDinero { pagado: number; porValidar: number; gastado: number; config: ConfigRetornos }
+export interface DatosDinero { orderId: string; pagado: number; porValidar: number; gastado: number; config: ConfigRetornos }
 
 /** §8 — qué pasa con lo que pagó el cliente cuando el pedido se anula. */
-export function useDineroRetorno({ pagado, porValidar, config }: DatosDinero) {
+export function useDineroRetorno({ orderId, pagado, porValidar, config }: DatosDinero) {
   const [destino, setDestino] = useState<DestinoDinero>(config.destinoDinero);
   const [monto, setMonto] = useState(pagado.toFixed(2));
   const [medio, setMedio] = useState("");
   const [operacion, setOperacion] = useState("");
-  const [nota, setNota] = useState(false);
+  const [marcada, setNota] = useState(false);
+  // Si Powip sabe qué comprobante tiene, no se pregunta. `null` = no se pudo saber: lo marca la persona.
+  const comprobantes = useOrderCreditStatus(pagado > 0)(orderId);
+  const comprobante = comprobantes?.comprobante ? fullNumber(comprobantes.comprobante) : null;
+  const nota = comprobantes ? !!comprobante : marcada;
   const valor = leerMonto(monto);
   const conMonto = destino !== "NEGOCIO";
   const falta = porValidar > 0 ? `Primero Finanzas debe validar o rechazar el pago de ${soles(porValidar)}.`
@@ -28,7 +34,7 @@ export function useDineroRetorno({ pagado, porValidar, config }: DatosDinero) {
     ...(conMonto ? { monto: valor ?? undefined, nota_credito: nota } : {}),
     ...(destino === "DEVOLVER" ? { ...(medio ? { medio } : {}), ...(operacion.trim() ? { operacion: operacion.trim() } : {}) } : {}),
   };
-  return { destino, setDestino, monto, setMonto, medio, setMedio, operacion, setOperacion, nota, setNota, valor, conMonto, falta, cuerpo };
+  return { destino, setDestino, monto, setMonto, medio, setMedio, operacion, setOperacion, nota, setNota, sabe: !!comprobantes, comprobante, valor, conMonto, falta, cuerpo };
 }
 
 export function DineroRetorno({ datos: { pagado, gastado, config }, estado: d }: { datos: DatosDinero; estado: ReturnType<typeof useDineroRetorno> }) {
@@ -71,10 +77,17 @@ export function DineroRetorno({ datos: { pagado, gastado, config }, estado: d }:
           <div key={f.titulo} className={`flex justify-between gap-3 ${i === todas.length - 1 ? "mt-1 border-t pt-1 font-bold" : ""}`}><dt>{f.titulo}</dt><dd className="tabular-nums">{f.valor}</dd></div>
         ))}
       </dl>
-      {d.conMonto && (
+      {d.conMonto && !d.sabe && (
         <label className="flex items-center gap-2 text-sm"><Checkbox checked={d.nota} onCheckedChange={(v) => d.setNota(v === true)} /> Tiene boleta o factura: hay que emitir la nota de crédito</label>
       )}
-      <p className="text-xs text-muted-foreground">Si tiene boleta o factura: con crédito o devolución va una nota de crédito. Si queda en el negocio, consúltalo con tu contador.</p>
+      {d.comprobante ? (
+        <p className="rounded-lg border bg-muted/40 p-3 text-sm">
+          <b>Tiene el comprobante {d.comprobante}.</b>{" "}
+          {d.conMonto ? "Al anular, te llevamos a emitir su nota de crédito desde Cerrados, con el monto ya puesto." : "No se genera una nota de crédito sola: consúltalo con tu contador."}
+        </p>
+      ) : !d.sabe && (
+        <p className="text-xs text-muted-foreground">Si tiene boleta o factura: con crédito o devolución va una nota de crédito. Si queda en el negocio, consúltalo con tu contador.</p>
+      )}
     </div>
   );
 }

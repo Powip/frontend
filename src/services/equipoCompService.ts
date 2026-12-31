@@ -127,6 +127,8 @@ export interface Ajuste {
   en?: string | null;
   destino?: "comision" | "basico";
   dias?: number | null;
+  /** Pedido que volvió después de pagarse. Con `v` 0: se decidió no descontarlo. */
+  retorno?: { orderId: string; orden: string; mesPagado: string };
 }
 
 export interface Reales {
@@ -799,6 +801,36 @@ export async function guardarAsistencia(
   asistencia: Asistencia,
 ): Promise<void> {
   await axiosAuth.put(`${fila(periodo, userId)}/asistencia`, asistencia);
+}
+
+/** Pedido que volvió después de pagarse su comisión. `monto` < 0 descuenta; > 0 devuelve un descuento. */
+export interface RetornoPagado {
+  userId: string;
+  userName: string;
+  orderId: string;
+  orden: string;
+  mesPagado: string;
+  dias: number;
+  monto: number;
+  moneda: string;
+  /** Por qué no se puede decidir en este mes. */
+  bloqueo: string | null;
+}
+
+export async function getRetornosPagados(periodo: string): Promise<RetornoPagado[]> {
+  const { data } = await axiosAuth.get<{ items: RetornoPagado[] }>(
+    `${base()}/liquidaciones/${periodo}/retornos`,
+  );
+  return data.items;
+}
+
+export async function decidirRetornoPagado(
+  periodo: string,
+  r: Pick<RetornoPagado, "userId" | "orderId" | "mesPagado" | "monto">,
+  accion: "ajustar" | "no_descontar",
+): Promise<void> {
+  const { orderId, mesPagado, monto } = r;
+  await axiosAuth.post(`${fila(periodo, r.userId)}/retornos`, { orderId, mesPagado, monto, accion });
 }
 
 export async function agregarAjuste(
