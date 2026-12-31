@@ -7,6 +7,7 @@ import type {
   InventoryAlert,
   InventoryAlerts,
   LowStockAlertItem,
+  OldInRouteAlertItem,
   OldReservationAlertItem,
   OutOfStockAlertItem,
   PendingReturnAlertItem,
@@ -57,6 +58,7 @@ export function couriersHref(params: { inventoryId?: string | null; claimId?: st
 export const ALERT_META: Record<string, AlertMeta> = {
   // FEAT-46 T2.
   pedidos_trabados: { title: "Pedido trabado", tone: "red", href: "/ventas", action: "Ver pedido", moreAction: "Ver ventas", hint: "Su último movimiento no llegó al inventario, así que el stock no está al día. Reintenta; si vuelve a aparecer, revisa los productos del pedido." },
+  en_camino_viejos: { title: "En camino sin cerrar", tone: "amber", href: "/operaciones/pedidos", action: "Ver pedido", moreAction: "Ver pedidos", hint: "Llevan más de 15 días en camino. Márcalos como entregados o devueltos para que las ventas y el stock queden al día." },
   stock_negativo: { title: "Stock negativo", tone: "red", href: "/inventario/stock", action: "Ver movimientos", moreAction: "Ver stock", hint: "Salió más de lo que había registrado. Revisa los movimientos y corrige con un conteo o un ajuste." },
   vendido_sin_stock: { title: "Vendido sin stock", tone: "red", href: "/inventario/stock", action: "Ver movimientos", moreAction: "Ver stock", hint: "Hay más unidades reservadas en pedidos que en el almacén. Compra, traslada o ajusta el stock." },
   archivados_con_stock: { title: "Archivado con stock", tone: "amber", href: "/productos", action: "Abrir producto", moreAction: "Ver productos", hint: "Ya no se venden, pero todavía tienen unidades o reservas. Reactívalos o da de baja el stock." },
@@ -133,6 +135,15 @@ function rowsOf(alert: InventoryAlert, ctx: RowsContext): AlertRow[] {
           href: item.orderNumber ? `/ventas?search=${encodeURIComponent(item.orderNumber)}` : href,
           retryOrderId: item.orderId,
         });
+      });
+    case "en_camino_viejos":
+      return (alert.items as OldInRouteAlertItem[]).map((item) => {
+        const age = days(item.ageDays);
+        return base(
+          item.orderId,
+          `${item.orderNumber || "Pedido"}${item.inventoryId ? ` de ${ctx.warehouseName(item.inventoryId)}` : ""}: ${item.orderStatus === "DESPACHADO" ? "despachado" : "en envío"}${age ? ` hace ${age}` : ""}.${item.stockOut ? "" : " Su stock todavía figura en el almacén."}`,
+          { href: item.orderNumber ? `/ventas?search=${encodeURIComponent(item.orderNumber)}` : href },
+        );
       });
     case "stock_negativo":
     case "vendido_sin_stock":

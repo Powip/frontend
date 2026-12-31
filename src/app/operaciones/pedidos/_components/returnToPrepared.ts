@@ -56,7 +56,8 @@ export function returnToPreparedBlockReason(sale: ReturnToPreparedSale): string 
   if (sale.status === "ANULADO") return "El pedido está anulado.";
   if (!RELEASABLE_STATUSES.includes(sale.status))
     return "No está en una guía (solo se devuelven pedidos Asignados a guía o En camino).";
-  if (sale.stockState === "dispatched" || sale.stockState === "delivered")
+  // FEAT-46 T4: en camino con el stock ya salido (`dispatched`) sí vuelve: el servidor lo deja otra vez reservado.
+  if (sale.stockState === "delivered")
     return "Su stock ya salió del almacén. Registra su entrega o su devolución.";
   if (isAtShalomDestination(sale))
     return "El paquete ya está en la agencia de destino de Shalom: el cliente todavía puede recogerlo. Si lo mueves, quedaría un envío en Shalom y otro nuevo. Espera a que lo recoja o a que Shalom lo devuelva.";

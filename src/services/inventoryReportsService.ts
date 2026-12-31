@@ -399,6 +399,7 @@ export type InventoryAlertType =
   | "stock_negativo"
   | "vendido_sin_stock"
   | "pedidos_trabados"
+  | "en_camino_viejos"
   | "archivados_con_stock"
   | "sin_costo"
   | "sku_repetido";
@@ -435,6 +436,11 @@ export interface StuckOrderAlertItem {
   inventoryId: string | null;
   since: string | null;
   ageDays: number | null;
+}
+
+/** FEAT-46 T4: pedido en camino hace más de 15 días. `stockOut` = su stock ya salió del almacén. */
+export interface OldInRouteAlertItem extends StuckOrderAlertItem {
+  stockOut: boolean;
 }
 
 /** FEAT-24 H8: conciliación de courier abierta con alguna línea sin explicar (la más vieja primero). */

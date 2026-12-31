@@ -299,6 +299,8 @@ export interface CountLine {
   systemInitial?: number | null;
   movementsDuring?: number | null;
   expected?: number | null;
+  /** FEAT-46 T4: unidades en pedidos en camino que el sistema todavía cuenta en el almacén. */
+  outWithoutDispatch?: number;
   counted: number | null;
   firstCounted?: number | null;
   difference?: number | null;

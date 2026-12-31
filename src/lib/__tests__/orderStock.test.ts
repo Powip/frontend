@@ -21,7 +21,7 @@ describe("estado de stock del pedido (FEAT-24 H2-F)", () => {
     expect(stockStateInfo("sin_stock")).toMatchObject({ label: "Sin stock", tone: "danger" });
     expect(stockStateInfo("sin_reserva")?.label).toBe("Sin reserva");
     expect(stockStateInfo("por_vincular")?.label).toBe("Por vincular");
-    expect(stockStateInfo("dispatched")?.label).toBe("Despachado");
+    expect(stockStateInfo("dispatched")?.label).toBe("Salió del almacén");
     expect(stockStateInfo("delivered")?.label).toBe("Entregado");
     expect(stockStateInfo("released")?.label).toBe("Liberado");
     expect(stockStateInfo("returned")?.label).toBe("Devuelto");

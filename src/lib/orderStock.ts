@@ -42,7 +42,7 @@ const STOCK_STATE_INFO: Record<OrderStockState, StockStateInfo> = {
     tone: "warning",
     hint: "Tiene productos sin vincular al catálogo: no se puede reservar hasta vincularlos.",
   },
-  dispatched: { label: "Despachado", tone: "info", hint: "El stock salió del almacén con el pedido." },
+  dispatched: { label: "Salió del almacén", tone: "info", hint: "El stock salió del almacén con el pedido." },
   delivered: { label: "Entregado", tone: "neutral", hint: "El pedido se entregó." },
   released: { label: "Liberado", tone: "neutral", hint: "La reserva se liberó y el stock volvió a estar disponible." },
   returned: {

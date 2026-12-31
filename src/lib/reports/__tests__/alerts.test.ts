@@ -91,6 +91,24 @@ describe("alertas de FEAT-46 T2", () => {
   });
 });
 
+describe("en camino sin cerrar (FEAT-46 T4)", () => {
+  it("dice hace cuánto salió y si su stock todavía figura en el almacén", () => {
+    const item = { orderId: "o1", orderNumber: "ORD-1", orderStatus: "EN_ENVIO", inventoryId: "w1", since: null, ageDays: 20, stockOut: false };
+    const [group] = alertGroups(
+      {
+        generatedAt: "2026-12-31T12:00:00Z",
+        total: 2,
+        alerts: [{ type: "en_camino_viejos", enabled: true, count: 2, items: [item, { ...item, orderId: "o2", orderNumber: "ORD-2", orderStatus: "DESPACHADO", stockOut: true }] }],
+      },
+      { warehouseName: (id) => names[id] },
+    );
+    expect(group.rows.map((row) => [row.description, row.href])).toEqual([
+      ["ORD-1 de Central: en envío hace 20 días. Su stock todavía figura en el almacén.", "/ventas?search=ORD-1"],
+      ["ORD-2 de Central: despachado hace 20 días.", "/ventas?search=ORD-2"],
+    ]);
+  });
+});
+
 describe("atajo de la alerta «Bajo mínimo» al pedido sugerido (FEAT-24 H13)", () => {
   it("con la acción `suggested_purchase` todas sus filas (y «Y N más») abren el pedido sugerido con sus parámetros", () => {
     const withAction: InventoryAlerts = {
