@@ -73,8 +73,9 @@ import InventoryRulesSection from "@/components/stock-rules/InventoryRulesSectio
 import CourierCardsTable from "@/features/shipping/couriers/CourierCardsTable";
 import Link from "next/link";
 import StoreSalesChannels from "@/components/stores/StoreSalesChannels";
+import MediosDePagoTab from "@/components/finanzas/validar-pagos/MediosDePagoTab";
 
-const CONFIG_TABS = ["tiendas", "envios", "zonas", "almacenes", "marcas", "canales", "couriers"];
+const CONFIG_TABS = ["tiendas", "envios", "zonas", "almacenes", "marcas", "canales", "couriers", "medios-pago"];
 
 export default function TiendasPage() {
   const [stores, setStores] = useState<Store[]>([]);
@@ -376,6 +377,7 @@ export default function TiendasPage() {
             <TabsTrigger value="marcas">Marcas</TabsTrigger>
             <TabsTrigger value="canales">Canales de Venta</TabsTrigger>
             <TabsTrigger value="couriers">Couriers</TabsTrigger>
+            <TabsTrigger value="medios-pago">Medios de pago</TabsTrigger>
           </TabsList>
 
           <TabsContent value="tiendas" className="space-y-6">
@@ -961,6 +963,9 @@ export default function TiendasPage() {
                 canEditLabels={hasAdminAccess(auth?.user?.role)}
               />
             )}
+          </TabsContent>
+          <TabsContent value="medios-pago" className="space-y-4">
+            <MediosDePagoTab />
           </TabsContent>
         </Tabs>
       </div>
