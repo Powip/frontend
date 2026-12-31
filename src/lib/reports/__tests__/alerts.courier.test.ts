@@ -1,6 +1,6 @@
 import { formatMoney } from "@/lib/purchaseOrders";
 import type { InventoryAlerts } from "@/services/inventoryReportsService";
-import { alertCounts, alertHref, alertRows, couriersHref, upcomingAlerts } from "../alerts";
+import { alertGroups, alertHref, alertRows, couriersHref, upcomingAlerts } from "../alerts";
 
 // FEAT-24 H8 — alertas del courier compartido: `conciliacion_courier_pendiente` (reemplaza a la apagada
 // `conciliacion_con_diferencia`) y `reclamos_abiertos_viejos`. Cada fila lleva a Inventario › Couriers con
@@ -53,7 +53,7 @@ describe("alertas del courier (FEAT-24 H8)", () => {
   });
 
   it("los chips y el destino por tipo usan los nombres nuevos; la vieja ya no existe", () => {
-    expect(alertCounts(DATA).map((item) => `${item.title}: ${item.count}`)).toEqual(["Courier no cuadra: 2", "Reclamo al courier sin cobrar: 1"]);
+    expect(alertGroups(DATA).map((item) => `${item.title}: ${item.count}`)).toEqual(["Courier no cuadra: 2", "Reclamo al courier sin cobrar: 1"]);
     expect(upcomingAlerts(DATA)).toEqual(["Pack bajo margen"]);
     expect(alertHref({ type: "conciliacion_courier_pendiente" })).toBe("/inventario/couriers");
     expect(alertHref({ type: "reclamos_abiertos_viejos" })).toBe("/inventario/couriers");

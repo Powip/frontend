@@ -394,7 +394,48 @@ export type InventoryAlertType =
   // FEAT-24 H8: reemplazan a la apagada `conciliacion_con_diferencia`, que ya no sale.
   | "conciliacion_courier_pendiente"
   | "reclamos_abiertos_viejos"
-  | "packs_bajo_margen";
+  | "packs_bajo_margen"
+  // FEAT-46 T2.
+  | "stock_negativo"
+  | "vendido_sin_stock"
+  | "pedidos_trabados"
+  | "archivados_con_stock"
+  | "sin_costo"
+  | "sku_repetido";
+
+/** Datos de catálogo que la fachada pone en las alertas de variantes. */
+interface AlertVariantInfo {
+  productId?: string | null;
+  productName?: string | null;
+  sku?: string | null;
+  attributes?: Record<string, string> | null;
+}
+
+/** FEAT-46 T2: `stock_negativo`, `vendido_sin_stock` y `archivados_con_stock`. */
+export interface VariantStockAlertItem extends AlertVariantInfo {
+  inventoryId: string;
+  inventoryName: string | null;
+  variantId: string;
+  physical: number;
+  reserved: number;
+  available: number;
+}
+
+/** FEAT-46 T2: variante activa con stock y sin costo promedio. */
+export interface UncostedAlertItem extends AlertVariantInfo {
+  variantId: string;
+  quantity: number;
+}
+
+/** FEAT-46 T2: pedido con un movimiento de stock que inventario no aplicó. */
+export interface StuckOrderAlertItem {
+  orderId: string;
+  orderNumber: string | null;
+  orderStatus: string | null;
+  inventoryId: string | null;
+  since: string | null;
+  ageDays: number | null;
+}
 
 /** FEAT-24 H8: conciliación de courier abierta con alguna línea sin explicar (la más vieja primero). */
 export interface CourierReconciliationAlertItem {
@@ -468,6 +509,8 @@ export interface PendingReturnAlertItem {
 export interface InventoryAlert {
   type: InventoryAlertType | string;
   enabled: boolean;
+  /** FEAT-46 T2: aviso sin urgencia; no suma a `total`. */
+  informative?: boolean;
   count: number;
   items: unknown[];
   /** Hito del que depende una alerta apagada (H5, H9). */
