@@ -79,7 +79,6 @@ const variant = (mode: "NONE" | "IMEI" | "SERIAL" = "NONE") => ({
   sku: "SKU1",
   trackingMode: mode,
   attributes: {},
-  priceBase: 10,
   priceVta: 25,
   physicalStock: 0,
   availableStock: 0,
@@ -94,7 +93,10 @@ beforeEach(() => {
       ? [{ id: "s1", name: "Proveedor A", isActive: true }]
       : { data: [variant()], meta: { total: 1, totalPages: 1 } },
   }));
-  apiPost.mockResolvedValue({ data: { id: "purchase" } });
+  // El costo propuesto sale del promedio de Inventario.
+  apiPost.mockImplementation(async (url) => ({
+    data: String(url).endsWith("/variant-costs") ? [{ variantId: "v1", averageCost: 10 }] : { id: "purchase" },
+  }));
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     configurable: true,
     value: jest.fn().mockReturnValue("a52730b3-fbf3-4bd8-87fb-0050227f768e"),
