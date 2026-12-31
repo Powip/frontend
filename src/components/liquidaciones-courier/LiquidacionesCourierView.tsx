@@ -50,7 +50,7 @@ const PRESETS: Array<{ key: Preset; label: string }> = [
   { key: "ultimo_mes", label: "Último mes" },
   { key: "custom", label: "Personalizado" },
 ];
-type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables";
+type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables" | "flete";
 const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidation) => boolean }> = [
   { key: "todas", label: "Todas", match: () => true },
   { key: "agencia", label: "En agencia", match: (g) => g.counts.en_agencia > 0 },
@@ -58,6 +58,8 @@ const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidat
   { key: "vencidas", label: "Vencidas", match: (g) => g.status === "vencido" },
   { key: "liquidadas", label: "Liquidadas", match: (g) => g.status === "liquidado" || g.status === "sin_cod" },
   { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
+  // Caso Dealer: guías con pedidos «paga el cliente» que faltan confirmar en la página de Shalom.
+  { key: "flete", label: "Falta confirmar en Shalom", match: (g) => (g.fleteSinConfirmar ?? 0) > 0 },
 ];
 const CLOSED_STATUSES = ["liquidado", "sin_cod", "incobrable"];
 /** Máximo de guías por pago conjunto que acepta ms-courier. */
@@ -126,11 +128,21 @@ function Kpi({ label, value, sub, formula, accent, tone, active, onClick, extra 
 }
 
 /** Alertas internas de la spec (§3 y §5.1): rechazados para reasignar y pedidos por vencer en agencia, con acceso a su guía. */
-function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected") => void }) {
+function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected" | "flete") => void }) {
   const open = guides.filter((g) => !CLOSED_STATUSES.includes(g.status));
   const rejected = open.filter((g) => g.counts.fallido > 0);
   const expiring = guides.filter((g) => g.agencyExpiringSoon > 0 && g.status !== "incobrable").sort((a, b) => (b.maxAgencyDays ?? 0) - (a.maxAgencyDays ?? 0));
+  const fleteSinConfirmar = guides.filter((g) => (g.fleteSinConfirmar ?? 0) > 0);
   const rows = [
+    {
+      key: "flete" as const,
+      icon: "📦",
+      tone: "border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
+      guides: fleteSinConfirmar,
+      count: (g: GuideLiquidation) => g.fleteSinConfirmar ?? 0,
+      text: (n: number) =>
+        `${plural(n, "pedido «paga el cliente» falta confirmar en Shalom", "pedidos «paga el cliente» faltan confirmar en Shalom")}: su flete se sigue descontando`,
+    },
     {
       key: "rejected" as const,
       icon: "⚠",
@@ -631,7 +643,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
             <div className="flex flex-wrap gap-[3px]">
               {TABLE_TABS.map((t) => {
                 const count = filtered.filter(t.match).length;
-                if (t.key === "incobrables" && !count && tab !== t.key) return null;
+                if ((t.key === "incobrables" || t.key === "flete") && !count && tab !== t.key) return null;
                 return (
                   <button
                     key={t.key}

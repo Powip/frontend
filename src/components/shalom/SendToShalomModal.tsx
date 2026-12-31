@@ -61,7 +61,8 @@ import { ShalomGuideNotice } from "@/components/guides-v23/ShalomGuideNotice";
 import { guardarGuiaManual } from "@/components/guides-v23/registros";
 import { usePagadorShalom } from "@/components/guides-v23/usePagadorShalom";
 import type { FletePaga } from "@/components/guides-v23/pagador";
-import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
+import ShalomManualRegisterForm, { type ShalomManualExtra } from "@/components/shalom/ShalomManualRegisterForm";
+import { confirmarFleteShalom } from "@/services/courierLiquidationsService";
 import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
 import ShalomAlreadyRegisteredPanel from "@/components/shalom/ShalomAlreadyRegisteredPanel";
@@ -220,7 +221,7 @@ export const generateMissingSecurityCodes = (count: number, taken: string[]): st
 };
 
 /** Datos que suma el registro a mano en la versión 2.3. */
-type ManualExtra = { oficina?: string; clave?: string };
+type ManualExtra = ShalomManualExtra;
 
 /** Agencia Shalom que el pedido ya trae guardada desde Registrar venta («Shalom — <nombre>»). */
 interface SavedAgency {
@@ -1047,9 +1048,20 @@ export default function SendToShalomModal({
     // Con la guía ya guardada no se puede cambiar quién paga: va antes.
     if (conPagador && !(await pagador.guardar([orderId], "Registrado a mano en Shalom")))
       throw { response: { data: { message: "No se guardó la guía: revisa «¿Quién paga el flete?»." } } };
-    return guiasV23 && guideId
-      ? guardarGuiaManual(guideId, orderId, { numero: guideNumber, codigo: trackingCode, ...extra })
-      : axiosAuth.post(`${API.integrations}/shalom/manual-register`, { orderId, orderNumber: guideNumber, orderCode: trackingCode });
+    if (!(guiasV23 && guideId))
+      return axiosAuth.post(`${API.integrations}/shalom/manual-register`, { orderId, orderNumber: guideNumber, orderCode: trackingCode });
+    const { fleteConfirmado, ...datos } = extra ?? {};
+    const res = await guardarGuiaManual(guideId, orderId, { numero: guideNumber, codigo: trackingCode, ...datos });
+    // Caso Dealer: el negocio marcó que en la página de Shalom ya quedó como pago en destino. La guía ya está guardada;
+    // si confirmar falla, solo se avisa: se puede confirmar después en Liquidaciones.
+    if (fleteConfirmado && companyId) {
+      const aviso = "Guía guardada. No se confirmó el pago en destino: confírmalo en Liquidaciones.";
+      await confirmarFleteShalom(companyId, guideId, [orderId]).then(
+        (r) => r.fleteCliente?.omitidos?.length && toast.warning(`${aviso} ${r.fleteCliente.omitidos[0].motivo}.`),
+        () => toast.warning(aviso),
+      );
+    }
+    return res;
   };
   const manualExtended = (orderId: string) => {
     const order = orders.find((o) => o.id === orderId) ?? allOrders.find((o) => o.id === orderId);
@@ -2314,9 +2326,7 @@ export default function SendToShalomModal({
                     </div>
                     {allDestinationsSet && pagadorBloqueado && (
                       <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-                        {pagador.conCliente(orders.map((order) => order.id)).length > 0
-                          ? "Con «Cliente» no se puede enviar por aquí: elige Negocio o usa «Ya lo registré en Shalom»."
-                          : "Completa «¿Quién paga el flete?» para continuar."}
+                        Completa «¿Quién paga el flete?» para continuar.
                       </p>
                     )}
                     {guiasV23 && !allDestinationsSet && (

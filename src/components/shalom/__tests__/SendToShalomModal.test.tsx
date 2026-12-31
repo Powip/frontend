@@ -2482,21 +2482,23 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     expect(registros()).toHaveLength(0);
   });
 
-  // FEAT-43 C1: Shalom no recibe por la API que el flete lo paga el cliente.
-  it('por la API no se puede elegir «Cliente» y dice por qué', async () => {
-    await abrir();
-    expect(elegir('Cliente')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cliente (1)' })).toBeDisabled();
-    expect(screen.getByText(/Shalom no recibe por aquí que el flete lo paga el cliente/)).toBeInTheDocument();
-    expect(enviar()).toBeEnabled();
+  it('se puede elegir «Cliente»: se guarda y registra', async () => {
+    responder({ cambiados: [{ ...NEGOCIO, fletePaga: 'cliente' }], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(elegir('Cliente'));
+    expect(screen.getByText(/Shalom no recibe este dato: cámbialo en la página de Shalom como pago en destino/)).toBeInTheDocument();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'cliente' }] });
   });
 
-  it('un pedido que llega con «Cliente» no se registra hasta cambiarlo a Negocio', async () => {
+  it('un pedido que llega con «Cliente» se registra tal cual, con el aviso', async () => {
+    responder({ cambiados: [], omitidos: [] });
     const { user } = await abrir(CON_CLIENTE);
-    expect(enviar()).toBeDisabled();
-    expect(screen.getByText(/ORD-001 llega con el flete a cargo del cliente/)).toBeInTheDocument();
-    await user.click(elegir('Negocio'));
-    expect(enviar()).toBeEnabled();
+    expect(screen.getByText(/Shalom no recibe este dato: cámbialo en la página de Shalom como pago en destino/)).toBeInTheDocument();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()).toHaveLength(0);
   });
 
   it('en «Ya lo registré en Shalom» sí se puede elegir «Cliente», con lo que ya se cobró', async () => {
@@ -2515,6 +2517,37 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
     expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ fletePaga: 'cliente', yaCobrado: 'restar' }], motivo: 'Registrado a mano en Shalom' });
     expect(registros()).toHaveLength(0);
+    // Sin la casilla no se confirma: queda «Falta confirmar en Shalom».
+    await waitFor(() => expect(mockAxiosPost.mock.calls.some(([url]) => String(url).includes('/registros/order-abc/manual'))).toBe(true));
+    expect(confirmaciones()).toHaveLength(0);
+  });
+
+  const confirmaciones = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('flete-cliente/confirmar'));
+
+  it('caso Dealer: en «Ya lo registré» con «Cliente» avisa y confirma en ese momento si se marca la casilla', async () => {
+    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 90 }], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    expect(screen.queryByTestId(/flete-shalom$/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('¿Quién paga el flete?'), 'cliente');
+    const aviso = screen.getByTestId(/flete-shalom$/);
+    expect(aviso).toHaveTextContent('Shalom no recibe este dato');
+    await user.click(within(aviso).getByRole('checkbox', { name: 'Ya lo dejé como pago en destino en la página de Shalom' }));
+    await user.type(screen.getByLabelText('Número de guía'), '12345678');
+    await user.type(screen.getByLabelText('Código'), 'AB12');
+    const oficina = screen.getByLabelText('Oficina de destino');
+    await user.clear(oficina);
+    await user.type(oficina, 'Trujillo');
+    await user.click(screen.getByRole('button', { name: 'Guardar guía' }));
+    await waitFor(() => expect(confirmaciones()).toHaveLength(1));
+    const [url, body] = confirmaciones()[0];
+    expect(String(url)).toContain('/company/company-1/guides/guide-1/flete-cliente/confirmar');
+    expect(body).toEqual({ orderIds: ['order-abc'] });
+    // La guía se guarda antes y sin el dato de la casilla.
+    const urls = mockAxiosPost.mock.calls.map(([u]) => String(u));
+    const guardar = mockAxiosPost.mock.calls.find(([u]) => String(u).includes('/registros/order-abc/manual'))!;
+    expect(guardar[1]).not.toHaveProperty('fleteConfirmado');
+    expect(urls.findIndex((u) => u.includes('/manual'))).toBeLessThan(urls.findIndex((u) => u.includes('flete-cliente/confirmar')));
   });
 
   it('un pedido con la guía vencida se cambia como guía nueva', async () => {
