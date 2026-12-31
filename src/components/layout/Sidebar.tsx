@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { PAGINAS_FUERA_DE_MENU, SECCIONES_ADMIN } from "@/app/administracion/_components/secciones";
 import Link from "next/link";
 import { useState, useEffect, useMemo } from "react";
@@ -9,6 +10,7 @@ import { adsGet, type AdsSettings } from "@/services/advertisingV22Service";
 import { getLiveAvailability } from "@/lib/liveAvailability";
 import { useTheme } from "next-themes";
 import {
+  Bot,
   Menu,
   Sun,
   Moon,
@@ -20,7 +22,6 @@ import {
   Users,
   Building2,
   Link2,
-  KeyRound,
   Truck,
   UserCog,
   DollarSign,
@@ -41,6 +42,7 @@ import {
   Zap,
   Megaphone,
   Landmark,
+  BadgeCheck,
   Handshake,
   LayoutList,
   Plug,
@@ -55,6 +57,7 @@ import {
   StickyNote,
   SlidersHorizontal,
   TrendingUp,
+  PiggyBank,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -69,6 +72,7 @@ import {
 } from "@/components/ui/layout/avatar";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
@@ -94,13 +98,12 @@ import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
-import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
-import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
+import { useCompRol, useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
+import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
-const CODIGOS_ENTREGA_HREF = "/operaciones/codigos-entrega";
 // Punto de Venta: pantallas que solo ve el dueño; vender, cajas, ventas y cuentas por cobrar las ve el cajero.
 const POS_SOLO_ADMIN = ["dashboard", "puntos-venta", "caja-chica", "auditoria", "mi-plan"].map(
   (p) => `/punto-de-venta/${p}`,
@@ -221,6 +224,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // consulta falla o tarda, el menú no lo muestra.
   const crmAccess = useCrmAccess(!!auth?.company?.id);
   const canAccessCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
+  // «WhatsApp y canales» va con el CRM (misma respuesta de ms-crm).
+  const routeExtras = useMemo(() => ({ crm: canAccessCrm }), [canAccessCrm]);
   // Módulo propio del menú (v16, capítulo 5): sus pantallas por grupo, con el mismo filtro que
   // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
   const crmMe = useCrmMe(canAccessCrm);
@@ -287,6 +292,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      { name: "Pau", icon: Bot, href: "/pau" },
       {
         name: "Comercial",
         icon: ShoppingCart,
@@ -304,6 +310,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             badge: "Nuevo",
             badgeUntil: "2026-11-28T23:59:59-05:00",
           },
+          // Anticipos: módulo en prueba; lo muestra ms-ventas (GET /anticipos/acceso).
+          { name: "Anticipos", href: "/anticipos", icon: PiggyBank, badge: "Nuevo", badgeUntil: "2027-01-31T23:59:59-05:00" },
           {
             name: "Registrar venta",
             href: "/registrar-venta",
@@ -373,12 +381,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             icon: Link2,
           },
           {
-            // Módulo Repartidor (item 140), parte 3: solo el dueño del negocio (el servidor también lo valida).
-            name: "Códigos de entrega",
-            href: CODIGOS_ENTREGA_HREF,
-            icon: KeyRound,
-          },
-          {
             // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Quién puede
             // usarla lo valida el servidor.
             name: "Entregas por validar",
@@ -408,7 +410,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: Headphones,
         children: [
           {
-            name: "Gestión CC",
+            name: "Gestión COD",
             href: "/atencion-cliente",
             icon: Headphones,
             badge: "Nuevo",
@@ -422,6 +424,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: DollarSign,
         children: [
           { name: "Resumen", href: "/finanzas", icon: BarChart },
+          { name: "Validar pagos", href: "/finanzas/validar-pagos", icon: BadgeCheck },
           {
             name: "Facturación",
             href: "/facturacion",
@@ -458,6 +461,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Campañas", href: "/equipo/campanas", icon: Trophy },
           { name: "Notas al equipo", href: "/equipo/notas", icon: StickyNote },
           { name: "Config. colaboradores", href: "/equipo/configuracion", icon: SlidersHorizontal },
+          { name: "Lo que llega a Administración", href: "/equipo/administracion", icon: Landmark },
           { name: "Mi rendimiento", href: "/equipo/mi-rendimiento", icon: TrendingUp },
         ],
       },
@@ -468,7 +472,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Usuarios y roles", href: "/usuarios", icon: UserCog },
           { name: "Configuración", href: "/configuracion", icon: Settings },
           {
-            name: "WhatsApp",
+            name: "WhatsApp y canales",
             href: "/configuracion/whatsapp",
             icon: WhatsAppIcon,
             badge: "Nuevo",
@@ -584,25 +588,35 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // FEAT-24 H8-D5: al rol COURIER solo le queda su portal (Modo almacén); el resto del menú se le cierra.
   const courierOnly = isCourierRole(auth?.user.role);
   // Campanita de alertas (WhatsApp, Shalom caído, clave secreta vista): todo administrador de empresa.
-  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp siguen con canSeeWhatsAppTab.
+  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp van con el acceso al CRM.
   const isCompanyAdmin = isCompanyAdminRole(auth?.user.role);
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
   const creditNoteApproval = useCreditNoteApprovalSettings(!isCompanyAdmin && !courierOnly);
+  // FEAT-43: quien pide un cambio de un pedido recibe en la campanita la respuesta del administrador.
+  const guiasV23 = useGuiasV23(!isCompanyAdmin && !courierOnly);
   const showWhatsAppBell =
-    isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
+    isCompanyAdmin || (!courierOnly && (creditNoteApproval.data?.approvalRequired === true || guiasV23));
 
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
+  // Quien aprueba comisiones (lo marca el dueño en Reglas generales) ve Cuotas y Configuración en solo lectura.
+  const compRol = useCompRol(!!equipoAcceso.data && !isTeamAdmin);
+  const isTeamAprobador = isTeamAdmin || compRol.data?.esAprobador === true;
   // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
   const posAcceso = usePosAcceso(!courierOnly);
+  // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
+  const anticiposAcceso = useAnticiposAcceso(!courierOnly);
+
+  // Pantalla de la Pau principal: solo quien ya usa Pau (lo decide ms-agente).
+  const verPau = useVerPau();
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
     .filter((item: NavigationItem) => {
       if (courierOnly)
-        return item.href ? hasRouteAccess(item.href, auth?.user) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user));
+        return item.href ? hasRouteAccess(item.href, auth?.user, routeExtras) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user, routeExtras));
       if (item.name === "Publicidad")
         return !advertisingAccess.isError && advertisingAccess.data?.capabilities.view === true;
       // Super Admin: el dato platformAdmin del token de ms-auth (FEAT-37 T3-1)
@@ -610,12 +624,13 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return isSuperadmin(auth?.user);
       }
 
+      if (item.name === "Pau") return verPau;
       if (item.name === "Equipo") return !!equipoAcceso.data;
       if (item.name === "Punto de Venta") return !!posAcceso.data;
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
-        return hasRouteAccess("/administracion", auth?.user);
+        return hasRouteAccess("/administracion", auth?.user, routeExtras);
       }
 
       if (item.name === "Partners Admin") {
@@ -627,16 +642,18 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       return hasPermission(requiredPermission);
     })
     .map((item: NavigationItem) => {
-      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user)) {
+      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user, routeExtras)) {
         return { ...item, href: "/partners/admin/solicitudes" };
       }
       if (item.children) {
         return {
           ...item,
           children: item.children.filter((child: { name: string; href?: string }) => {
-            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
+            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user, routeExtras);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
+            if (child.href === "/equipo/cuotas" || child.href === "/equipo/configuracion")
+              return isTeamAprobador;
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
               return isTeamAdmin;
             if (child.href?.startsWith("/punto-de-venta/"))
@@ -644,11 +661,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 !!posAcceso.data &&
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
-            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
+            if (child.href === "/anticipos") return anticiposAcceso.data?.acceso === true;
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.
-            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user);
+            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user, routeExtras);
             // También filtramos sub-ítems que puedan ser de superadmin si existieran
             if (
               child.name.toLowerCase().includes("superadmin") ||
@@ -836,7 +853,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                           </Link>
                         </DropdownMenuItem>,
                       ])}
@@ -934,7 +951,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                               </Button>
                             </Link>
                           </div>

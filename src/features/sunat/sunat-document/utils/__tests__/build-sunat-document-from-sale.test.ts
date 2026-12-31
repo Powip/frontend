@@ -1,4 +1,5 @@
 import type { Order } from "@/features/sales/models/order";
+import { createSunatDocumentsSchema } from "../../schemas/create-sunat-documents.schema";
 import { buildSunatDocumentFromSale } from "../build-sunat-document-from-sale";
 import { findLinesWithoutValue } from "../find-lines-without-value";
 import { isGiftCandidate } from "../gift-lines";
@@ -272,8 +273,53 @@ describe("buildSunatDocumentFromSale — receptor de una venta desde cotización
   });
 
   it("sin nombre de ficha aparte (pedidos de antes) usa el nombre del cliente", () => {
-    const doc = buildSunatDocumentFromSale(sale({ items: [{ sku: "A", quantity: 1, unitPrice: 100 }] }));
+    const doc = buildSunatDocumentFromSale(
+      sale({ items: [{ sku: "A", quantity: 1, unitPrice: 100 }] }),
+    );
 
     expect(doc.customer.name).toBe("Cliente Prueba");
+  });
+});
+
+describe("buildSunatDocumentFromSale — SKU vacío", () => {
+  // ORD-170979 (Amagreen, Shopify): una línea llegó con SKU "" y el formulario
+  // no dejaba facturar («Ítems del pedido» en rojo, sin texto).
+  const amagreen = () =>
+    sale({
+      items: [
+        { sku: "", quantity: 3, unitPrice: 27.3 },
+        { sku: "S/SKU", quantity: 3, unitPrice: 27.3 },
+      ],
+    });
+
+  it("usa S/SKU y el documento pasa la validación sin cambiar montos", () => {
+    const document = buildSunatDocumentFromSale(amagreen());
+
+    expect(document.items.map((item) => item.sku)).toEqual(["S/SKU", "S/SKU"]);
+    expect(document.totals.grandTotal).toBe(163.8);
+    expect(document.totals.taxTotal).toBe(24.99);
+
+    const parsed = createSunatDocumentsSchema.safeParse({
+      documents: [{ ...document, series: "F002", taxDocumentType: "01" }],
+    });
+    const itemIssues = parsed.success
+      ? []
+      : parsed.error.issues.filter((issue) => issue.path.includes("items"));
+
+    expect(itemIssues).toEqual([]);
+  });
+
+  it("SKU con solo espacios o null también cae en S/SKU", () => {
+    const document = buildSunatDocumentFromSale(
+      sale({
+        items: [
+          { sku: "   ", quantity: 1, unitPrice: 10 },
+          { sku: null as unknown as string, quantity: 1, unitPrice: 10 },
+          { sku: " AB-1 ", quantity: 1, unitPrice: 10 },
+        ],
+      }),
+    );
+
+    expect(document.items.map((item) => item.sku)).toEqual(["S/SKU", "S/SKU", "AB-1"]);
   });
 });

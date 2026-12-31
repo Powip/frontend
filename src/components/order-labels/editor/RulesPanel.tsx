@@ -96,7 +96,7 @@ export function RulesPanel({ template, onChange }: RulesPanelProps) {
           aria-describedby={`${locId}-d`}
           value={opts.loc}
           onChange={chooseLoc}
-          className="w-auto rounded-[9px] border bg-white px-2.5 py-2 text-[13px]"
+          className="w-auto rounded-[9px] border bg-background px-2.5 py-2 text-[13px]"
         >
           {LOC_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>

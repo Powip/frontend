@@ -90,8 +90,16 @@ it("sends the statuses filter as a comma-separated status param", async () => {
   const { result } = renderHook(() => useBusinessOrders(undefined, undefined, { statuses: ["PENDIENTE", "PAGADO"] }), { wrapper });
   await waitFor(() => expect(result.current.loading).toBe(false));
   for (const [, config] of jest.mocked(axiosAuth.get).mock.calls) {
-    expect(config?.params).toEqual({ fromDate: undefined, toDate: undefined, status: "PENDIENTE,PAGADO" });
+    expect(config?.params).toEqual({ fromDate: undefined, toDate: undefined, status: "PENDIENTE,PAGADO", liviano: true });
   }
+});
+
+it("asks for the full orders only when leads are included", async () => {
+  jest.mocked(axiosAuth.get).mockResolvedValue({ data: [] });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => useBusinessOrders(undefined, undefined, { includeCcLeads: true }), { wrapper });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  for (const [, config] of jest.mocked(axiosAuth.get).mock.calls) expect(config?.params).not.toHaveProperty("liviano");
 });
 
 it("does not send status when no statuses are given", async () => {

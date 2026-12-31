@@ -33,6 +33,8 @@ export interface CatalogVariantLike {
   skuConflict?: boolean;
   /** Precio costo de la variante (`decimal`: puede llegar como texto). */
   priceBase?: number | string | null;
+  /** Precio de venta de la variante (`decimal`: puede llegar como texto). */
+  priceVta?: number | string | null;
 }
 
 export interface CatalogProductLike {
@@ -111,7 +113,8 @@ export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
   salesChannel: "all",
   channelState: "all",
   type: "all",
-  status: "all",
+  // Los archivados no se listan salvo que se elijan en el filtro «Estado».
+  status: "activo",
   stock: "all",
 };
 

@@ -1,9 +1,11 @@
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { generateBarcode } from "./printOrderLabel";
+import { generateBarcode } from "./printCodes";
 import { GUIDE_STATUS_LABEL, ZONE_LABELS } from "@/constants/operationsDomain";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
+import { TIPO_CAMBIO } from "@/components/guides-v23/cambios";
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { guideOrderBalance } from "./guideOrderBalance";
 
 import {
@@ -18,6 +20,24 @@ function renderMapsUrl(value?: string | null): string {
   if (!url) return "";
   const safe = escapePrintHtml(url);
   return `<span class="maps">Google Maps: <a href="${safe}">${safe}</a></span>`;
+}
+
+/**
+ * Distrito · provincia · departamento del cliente (en el pedido, `city` es el departamento).
+ * Las agencias de provincia necesitan la provincia en el papel, no solo el distrito.
+ * Los rellenos de los sistemas de origen («por completar», «lima_norte»...) no se imprimen.
+ */
+export function placeLine(customer: Pick<OrderDetail["customer"], "district" | "province" | "city">): string {
+  const parts = [customer.district, customer.province, customer.city]
+    .filter((part) => !isJunkLocationValue(part))
+    .map((part) => (part as string).trim());
+  return parts.length ? parts.join(" · ") : "-";
+}
+
+/** FEAT-44: qué es el pedido vinculado, para que quien reparte no lo confunda con una venta. */
+function vinculadoImpreso(cambios: OrderDetail["cambios"]): string {
+  const c = cambios?.find((x) => x.esVinculado);
+  return c ? `<br/><b>${escapePrintHtml(TIPO_CAMBIO[c.tipo].nombre.toUpperCase())}</b> de ${escapePrintHtml(c.origen)}` : "";
 }
 
 export interface PrintGuideCompany {
@@ -102,6 +122,7 @@ export function printShippingGuide(
       <td class="idx">${index + 1}</td>
       <td class="ord">
         <b>${escapePrintHtml(r.order.orderNumber)}</b>
+        ${vinculadoImpreso(r.order.cambios)}
         ${r.barcode ? `<span class="bc"><img src="${escapePrintHtml(r.barcode)}" alt="Código de barras"></span>` : ""}
       </td>
       <td class="who">
@@ -110,7 +131,7 @@ export function printShippingGuide(
         <span>DNI ${escapePrintHtml(r.order.customer.dni || "—")}</span>
       </td>
       <td class="addr">
-        <span class="dist">${escapePrintHtml(r.order.customer.district || "-")}</span><br/>
+        <span class="dist">${escapePrintHtml(placeLine(r.order.customer))}</span><br/>
         ${escapePrintHtml(r.order.customer.address || "-")}
         ${r.order.delivery?.type === "AGENCY" && r.order.delivery.agency ? `<br/>Agencia: ${escapePrintHtml(r.order.delivery.agency)}` : ""}
         ${renderMapsUrl(r.order.customer.googleMapsUrl)}

@@ -13,6 +13,12 @@ export interface DeliveryLinkConfig {
   allowVoucher: boolean;
   allowCash: boolean;
   requireDeliveryPhoto: boolean;
+  /**
+   * Elegido al generar el link: ¿el repartidor pide el código del cliente / toma la foto de la entrega?
+   * Sin valor = vale el ajuste de la empresa (Entregas por validar > Códigos de entrega).
+   */
+  requireCode?: boolean;
+  requirePhoto?: boolean;
 }
 
 export const DEFAULT_DELIVERY_LINK_CONFIG: DeliveryLinkConfig = {
@@ -166,6 +172,53 @@ export async function listGuideDeliveryLinks(guideId: string) {
 
 export async function createDeliveryLink(input: CreateDeliveryLinkInput) {
   const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary; url: string }>(base(), input);
+  return data;
+}
+
+/** Dinero de una ruta (FEAT-43 T5): solo el efectivo se rinde; Yape y Plin van directo a la tienda. */
+export interface DeliveryRouteMoney {
+  linkId: string;
+  active: boolean;
+  collected: number;
+  direct: number;
+  cash: number;
+  deposited: number;
+  approved: number;
+  toRender: number;
+  /** Lo que no pagaron los clientes de los pedidos entregados. */
+  shortage: number;
+  deposits: Array<{
+    id: string;
+    amount: number;
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    proofUrl: string;
+  }>;
+}
+
+export interface DeliveryRouteOrder {
+  linkId: string;
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  orderStatus: string;
+  reviewStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
+  clientName: string | null;
+  district: string | null;
+  photos: number;
+  code: "ready" | "locked" | "missing" | "void" | "used";
+  /** Entrega sin código: pedida por el repartidor o ya liberada. Un ms-ventas anterior no lo manda. */
+  releaseStatus?: "NONE" | "REQUESTED" | "APPROVED" | "REJECTED";
+  toCollect: number;
+  collected: number;
+  shortRequested: boolean;
+}
+
+/** Pedidos y dinero de varios links (hasta 50) en una sola llamada. No trae la URL del link. */
+export async function listDeliveryRouteOrders(linkIds: string[]) {
+  const { data } = await axiosAuth.get<{
+    orders: DeliveryRouteOrder[];
+    routes: DeliveryRouteMoney[];
+  }>(`${base()}/orders`, { params: { linkIds: linkIds.join(",") } });
   return data;
 }
 

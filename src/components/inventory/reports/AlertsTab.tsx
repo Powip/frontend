@@ -1,31 +1,24 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { useInventoryAlerts } from "@/hooks/useInventoryAlerts";
+import { invalidateInventoryAlerts, useInventoryAlerts } from "@/hooks/useInventoryAlerts";
 import { useCompanyWarehouses } from "@/hooks/useCompanyWarehouses";
 import { resolveOrderNumbers } from "@/services/orderNumbersService";
-import { alertCounts, alertLotVariantIds, alertOrderIds, alertRows, upcomingAlerts, type AlertTone } from "@/lib/reports/alerts";
+import { alertGroups, alertLotVariantIds, alertOrderIds, upcomingAlerts } from "@/lib/reports/alerts";
 import { variantNames } from "@/lib/lots";
+import { apiErrorMessage } from "@/lib/orderStock";
+import { retryOrderStock } from "@/services/orderStockService";
 import { fetchVariantsByIds } from "@/services/variantCodesService";
 import ExpiryValueSection from "@/components/lots/ExpiryValueSection";
 import { formatPeruDateTime } from "@/components/inventory/movementLabels";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import AlertGroups from "./AlertGroups";
 
-// FEAT-24 H10-D8 — Inventario › Alertas (mockup vAlertas): una fila por alerta
-// con su color, su tipo, el detalle y el botón que lleva a la pantalla que la
-// resuelve. Las alertas de hitos que todavía no existen se listan apagadas.
-
-const BAR: Record<AlertTone, string> = { red: "bg-red-500", amber: "bg-amber-500", slate: "bg-slate-400" };
-const BADGE: Record<AlertTone, string> = {
-  red: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300",
-  amber: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300",
-  slate: "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300",
-};
+// FEAT-24 H10-D8 — Inventario › Alertas (mockup vAlertas). FEAT-46 T2: agrupadas por
+// tipo, con filtro, y los pedidos trabados se reintentan desde su fila. Las alertas de hitos que todavía no existen se listan apagadas.
 
 export default function AlertsTab() {
   const { auth } = useAuth();
@@ -49,13 +42,22 @@ export default function AlertsTab() {
     retry: false,
   });
   const lotNames = useMemo(() => variantNames(lotVariants.data ?? []), [lotVariants.data]);
-  const rows = useMemo(
+  const groups = useMemo(
     () =>
       alerts.data
-        ? alertRows(alerts.data, { orderNumbers: orderNumbers.data ?? {}, warehouseName: nameOf, variantName: (id) => lotNames.get(id)?.name })
+        ? alertGroups(alerts.data, { orderNumbers: orderNumbers.data ?? {}, warehouseName: nameOf, variantName: (id) => lotNames.get(id)?.name })
         : [],
     [alerts.data, orderNumbers.data, nameOf, lotNames],
   );
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: retryOrderStock,
+    onSuccess: ({ retried }) => {
+      toast.success(retried ? "Movimiento enviado de nuevo al inventario. Se aplica en unos segundos." : "Ya se está procesando: no hay nada más que reintentar.");
+      return invalidateInventoryAlerts(queryClient);
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, "No se pudo reintentar. Vuelve a probar en un momento.")),
+  });
 
   return (
     <div className="space-y-4">
@@ -78,34 +80,10 @@ export default function AlertsTab() {
 
       {alerts.data ? (
         <>
-          <div className="flex flex-wrap items-center gap-2" aria-label="Resumen de alertas">
-            <Badge variant="secondary">{alerts.data.total} {alerts.data.total === 1 ? "alerta" : "alertas"}</Badge>
-            {alertCounts(alerts.data).map((item) => (
-              <Badge key={item.type} variant="outline" className={BADGE[item.tone]}>{item.title}: {item.count}</Badge>
-            ))}
-            <span className="text-xs text-muted-foreground">Actualizado el {formatPeruDateTime(alerts.data.generatedAt)}</span>
-          </div>
-
-          <div className="overflow-hidden rounded-md border bg-card">
-            {rows.length === 0 ? (
-              <p className="p-6 text-center text-sm text-muted-foreground">No hay alertas. Todo en orden.</p>
-            ) : (
-              <ul>
-                {rows.map((row) => (
-                  <li key={row.key} className="flex items-stretch border-b last:border-b-0">
-                    <span aria-hidden className={cn("w-1.5 shrink-0", BAR[row.tone])} />
-                    <div className="flex flex-1 flex-wrap items-center gap-3 px-4 py-3">
-                      <Badge variant="outline" className={cn("w-[170px] justify-center", BADGE[row.tone])}>{row.title}</Badge>
-                      <span className="min-w-[200px] flex-1 text-sm">{row.description}</span>
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={row.href}>{row.action}</Link>
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <p className="text-xs text-muted-foreground">
+            {alerts.data.total} {alerts.data.total === 1 ? "alerta" : "alertas"} · Actualizado el {formatPeruDateTime(alerts.data.generatedAt)}
+          </p>
+          <AlertGroups groups={groups} onRetry={(orderId) => retry.mutate(orderId)} retryingId={retry.isPending ? retry.variables : undefined} />
 
           {upcomingAlerts(alerts.data).length ? (
             <p className="text-xs text-muted-foreground">Llegan con próximas versiones: {upcomingAlerts(alerts.data).join(", ")}.</p>

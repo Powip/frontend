@@ -219,7 +219,7 @@ export function VendedorasSubtab() {
               label="Total"
               value={formatSoles(k.total)}
               origin={origin}
-              sub="Pagado + pendiente + perdido"
+              sub="Pagado + pendiente"
             />,
             <KpiCard
               key="ventas"

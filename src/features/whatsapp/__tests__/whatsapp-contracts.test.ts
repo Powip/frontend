@@ -41,6 +41,7 @@ describe("registro de contratos", () => {
       "messages",
       "optOuts",
       "testMessage",
+      "hours",
     ]);
 
     for (const key of whatsappContracts) {
@@ -63,6 +64,7 @@ describe("registro de contratos", () => {
       "programacion",
       "conversaciones",
       "historial",
+      "horarios",
       "ajustes",
     ]);
     for (const tab of WHATSAPP_TAB_DEFINITIONS) {

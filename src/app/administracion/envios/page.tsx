@@ -49,6 +49,7 @@ const TITULO_TARJETA: Record<TarjetaEnvios, string> = {
   gratis: "Envío gratis",
   mas: "Cobraste más que el courier",
   menos: "Cobraste menos que el courier",
+  agencia: "Cliente paga en agencia",
   sin_costo: "Sin costo",
   estimados: "Costo estimado",
 };
@@ -112,6 +113,7 @@ export default function EnviosPage() {
     drillLabel: tarjeta === t ? "Quitar filtro" : "Ver pedidos",
     className: tarjeta === t ? "border-pc-primary ring-1 ring-pc-primary" : undefined,
   });
+  const enAgencia = resumen.clienteEnAgencia?.pedidos ? resumen.clienteEnAgencia : null;
   const sinPedidos = resumen.pedidos === 0 && resumen.sinCosto === 0;
   const agrupacion = AGRUPACIONES.find((a) => a.id === agrupar)!;
 
@@ -154,6 +156,12 @@ export default function EnviosPage() {
             <KpiCard label="Cobraste más que el courier" {...tarjetaProps("mas", resumen.cobrasteMas, "ese excedente es ganancia")} />
             <KpiCard label="Cobraste menos que el courier" {...tarjetaProps("menos", resumen.cobrasteMenos, "la diferencia la pones tú")} />
             <KpiCard label="Rechazados: flete perdido" {...tarjetaProps("rechazados", resumen.rechazados, "ida + retorno, sin cobro")} />
+            {enAgencia && (
+              <KpiCard
+                label="Cliente paga en agencia"
+                {...tarjetaProps("agencia", enAgencia, `el cliente pagó ${formatSolesDecimales(enAgencia.fleteCliente)} al courier, no es costo tuyo`)}
+              />
+            )}
           </div>
           <p className="text-[11px] text-pc-text-muted">Toca una tarjeta para ver esos pedidos.</p>
 
@@ -221,7 +229,7 @@ export default function EnviosPage() {
           <>
             <AdminTable
               caption="Pedidos de envíos"
-              columns={COLUMNAS_PEDIDOS}
+              columns={enAgencia ? COLUMNAS_PEDIDOS_AGENCIA : COLUMNAS_PEDIDOS}
               rows={pedidosQuery.data.pedidos}
               getRowKey={(p) => p.id}
               ordenable={false}
@@ -340,7 +348,7 @@ const COLUMNAS_PEDIDOS: ColumnaTabla<PedidoEnvios>[] = [
   {
     id: "cobrado",
     header: "Cobrado al cliente",
-    cell: (p) => (p.rechazado ? "Rechazado" : p.gratis ? "Gratis" : formatSolesDecimales(p.cobrado)),
+    cell: (p) => (p.rechazado ? "Rechazado" : p.enAgencia ? "Paga en agencia" : p.gratis ? "Gratis" : formatSolesDecimales(p.cobrado)),
   },
   {
     id: "pagado",
@@ -361,6 +369,20 @@ const COLUMNAS_PEDIDOS: ColumnaTabla<PedidoEnvios>[] = [
     cell: (p) => <span className={cn("font-semibold", tonoResultado(p.resultado))}>{conSigno(p.resultado)}</span>,
   },
 ];
+
+/** FEAT-43 T2: «Pagó el cliente» solo aparece si hubo envíos pagados en agencia; es informativo, no entra en el resultado. */
+const COLUMNAS_PEDIDOS_AGENCIA: ColumnaTabla<PedidoEnvios>[] = COLUMNAS_PEDIDOS.flatMap((columna) =>
+  columna.id === "resultado"
+    ? [
+        {
+          id: "pagoCliente",
+          header: "Pagó el cliente",
+          cell: (p: PedidoEnvios) => (p.enAgencia && p.pagoCliente != null ? formatSolesDecimales(p.pagoCliente) : SIN_DATO),
+        },
+        columna,
+      ]
+    : [columna],
+);
 
 function Paginador({ pagina, total, porPagina, onPagina }: { pagina: number; total: number; porPagina: number; onPagina: (p: number) => void }) {
   const paginas = Math.max(1, Math.ceil(total / porPagina));

@@ -7,6 +7,7 @@ import { CourierAddonReminder } from "@/components/couriers/CourierAddonNotice";
 import { BusinessScopeBar } from "@/components/header/BusinessScopeBar";
 import GreCredentialsNotice from "@/components/gre/GreCredentialsNotice";
 import { Sidebar } from "@/components/layout/Sidebar";
+import FleteShalomNotice from "@/components/liquidaciones-courier/FleteShalomNotice";
 import FlowMigrationBanner from "@/components/subscription/FlowMigrationBanner";
 import { useAuth } from "@/contexts/AuthContext";
 import { BusinessScopeProvider, useBusinessScope } from "@/contexts/BusinessScopeContext";
@@ -60,6 +61,7 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     "/subscriptions",
     "/rastreo",
     "/c/",
+    "/a/",
     "/onboarding",
     "/p/",
     "/pasate-a-flow",
@@ -91,6 +93,7 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
           {!hideSidebar && <FlowMigrationBanner />}
           {!hideSidebar && <GreCredentialsNotice />}
           {!hideSidebar && <CourierAddonReminder />}
+          {!hideSidebar && <FleteShalomNotice />}
           {!hideSidebar && isBusinessScopeRoute(pathname) && <BusinessScopeBar />}
           {/* Único scroll del contenido: la barra de empresa queda fija arriba. Las páginas que piden
               h-screen ocupan solo el alto que queda, para no sumar otro scroll. «relative» evita que los

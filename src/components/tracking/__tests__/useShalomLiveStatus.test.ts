@@ -169,6 +169,26 @@ describe('useShalomLiveStatuses', () => {
     );
   });
 
+  it.each([
+    ['En agencia', 'En destino'],
+    ['No entregado', undefined],
+    ['No fue entregado', undefined],
+    ['Registrado en agencia', 'Registrado'],
+    ['Pendiente en agencia', 'Registrado'],
+  ])('estado resumido «%s» → %s (sin inventar entregas)', async (estado, label) => {
+    const orders = eligibleOrders(1);
+    mockTrack.mockResolvedValue([{ orderNumber: '10000000', orderCode: 'C0', statuses: { estado } }]);
+
+    const { result } = renderHook(() => useShalomLiveStatuses(orders));
+
+    await waitFor(() => expect(mockTrack).toHaveBeenCalled());
+    if (label) await waitFor(() => expect(result.current.liveStatuses['ord-0']).toBe(label));
+    else {
+      await waitFor(() => expect(result.current.loadingLiveStatuses).toBe(false));
+      expect(result.current.liveStatuses['ord-0']).toBeUndefined();
+    }
+  });
+
   it('reasocia aunque el proveedor ecoe el orderCode con distinto case/espacios', async () => {
     // En prod se vio `shippingCode` con espacio final ("CHJN "); el proveedor
     // puede devolver el codigo trimmeado y/o en otro case. La clave del Map se
@@ -385,5 +405,22 @@ describe('useShalomLiveStatuses', () => {
       await result.current.refreshLiveStatuses(orders);
     });
     expect(mockTrack).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("reachedShalomStep", () => {
+  const { reachedShalomStep, shalomStepDone } = jest.requireActual("../useShalomLiveStatus") as typeof import("../useShalomLiveStatus");
+  it("cuenta un paso completo aunque Shalom lo mande sin fecha", () => {
+    const data = {
+      registrado: { fecha: "2026-12-18 19:46:17" },
+      origen: { fecha: "2026-12-18 19:46:17" },
+      transito: { fecha: "2026-12-19 19:46:17", completo: true },
+      destino: { fecha: null, completo: true },
+      reparto: null,
+      entregado: null,
+    };
+    expect(reachedShalomStep(data)).toBe(3);
+    expect(shalomStepDone(data.reparto)).toBe(false);
+    expect(reachedShalomStep({ destino: { fecha: null, completo: false } })).toBe(-1);
   });
 });

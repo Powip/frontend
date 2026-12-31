@@ -47,6 +47,8 @@ export function crearPedidoUrl(conversation: PhoneSource & Pick<Conversation, "i
   const q = new URLSearchParams({
     crmConversationId: conversation.id,
     ...(usable ? { crmPhone: phone } : {}),
+    // Teléfono oculto: registrar-venta busca y crea el cliente por el chat.
+    ...(phone && !usable ? { crmPhoneHidden: "1" } : {}),
     returnTo: bandejaUrl(conversation.id),
   });
   return `/registrar-venta?${q.toString()}`;
@@ -59,12 +61,13 @@ export function abrirPedidoUrl(orderId: string) {
 /** Saldo pendiente = total del pedido menos pagos aprobados (PAID). */
 export function orderBalance(order: {
   grandTotal: string | number;
+  saldoVinculado?: string | number | null;
   payments?: Array<{ status: string; amount: string | number }>;
 }) {
   const paid = (order.payments ?? [])
     .filter((p) => p.status === "PAID")
     .reduce((sum, p) => sum + Number(p.amount), 0);
-  return Math.max(Math.round((Number(order.grandTotal) - paid) * 100) / 100, 0);
+  return Math.max(Math.round((Number(order.grandTotal) - (Number(order.saldoVinculado) || 0) - paid) * 100) / 100, 0);
 }
 
 export function formatMoney(amount: number | string, currency?: string | null) {
@@ -132,7 +135,8 @@ export function contactLabel(
       : showPhone(c.contactPhone, masked);
 }
 
-export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt">, now = Date.now()) {
+export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt" | "windowless">, now = Date.now()) {
+  if (c.windowless) return true;
   if (!c.windowExpiresAt) return false;
   const t = new Date(c.windowExpiresAt).getTime();
   return Number.isFinite(t) && t > now;

@@ -80,6 +80,13 @@ jest.mock('@/services/crmOrderPanelService', () => ({
   updateCorePaymentReceiptAmount: jest.fn(async () => undefined),
 }));
 
+// Cuentas de la tienda (Yape Chantal, etc.): por defecto la empresa no tiene ninguna y la ventana queda como siempre.
+let mockStoreAccounts: unknown[] = [];
+jest.mock('@/services/cuentasDePagoService', () => ({
+  ...jest.requireActual('@/services/cuentasDePagoService'),
+  cuentasDePagoService: { list: jest.fn(async () => mockStoreAccounts) },
+}));
+
 jest.mock('sonner', () => ({
   toast: {
     success: jest.fn(),
@@ -198,6 +205,7 @@ const mockUsePathname = usePathname as jest.Mock;
 // Default global: casi todos los tests existentes asumen /finanzas. Los tests
 // de ruta lo sobreescriben puntualmente con mockReturnValue.
 beforeEach(() => {
+  mockStoreAccounts = [];
   mockCcPermissions = null;
   mockCanLegacyRecord = true;
   mockUsePathname.mockReturnValue('/finanzas');
@@ -390,7 +398,7 @@ describe('PaymentVerificationModal — corregir monto de un pago PENDING', () =>
     renderModal({ canApprove: false });
 
     // El resumen del pago se renderiza (esperamos a que cargue).
-    expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+    expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /corregir monto/i }),
     ).not.toBeInTheDocument();
@@ -477,8 +485,9 @@ describe('PaymentVerificationModal — comprobantes con sesión autenticada', ()
     const amountInput = await screen.findByLabelText('Monto *');
     await userEvent.type(amountInput, '25');
     await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
     const file = new File(['receipt'], 'comprobante.pdf', { type: 'application/pdf' });
-    await userEvent.upload(screen.getByLabelText('Comprobante (opcional)'), file);
+    await userEvent.upload(screen.getByLabelText('Comprobante *'), file);
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -536,11 +545,11 @@ describe('PaymentVerificationModal — comprobantes con sesión autenticada', ()
     rerender(<PaymentVerificationModal open onClose={onClose} orderId="order-2" orderNumber="ORD-002" />);
     await waitFor(() => expect(mockedAxiosAuth.get).toHaveBeenCalledTimes(2));
     await act(async () => { resolveSecond({ data: secondOrder }); });
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     await act(async () => { resolveFirst({ data: firstOrder }); });
 
     expect(screen.getByRole('heading', { name: /ORD-002/ })).toBeInTheDocument();
-    expect(screen.getByText('S/ 100.00 - PLIN')).toBeInTheDocument();
+    expect(screen.getByText('S/ 100.00 - Plin')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ver comprobante' })).not.toBeInTheDocument();
     const file = new File(['receipt'], 'comprobante.jpg', { type: 'image/jpeg' });
     await userEvent.upload(container.querySelector('input[type="file"].hidden') as HTMLInputElement, file);
@@ -620,7 +629,7 @@ describe('PaymentVerificationModal — restricción de Aprobar/Rechazar a /finan
 
       // El resto del modal (crear pago, subir comprobante) sigue disponible
       // fuera de Finanzas — el resumen del pago carga igual.
-      expect(await screen.findByText(/YAPE/)).toBeInTheDocument();
+      expect(await screen.findByText(/- Yape$/)).toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /aprobar/i }),
       ).not.toBeInTheDocument();
@@ -802,6 +811,11 @@ describe("PaymentVerificationModal — conserva anticipos vinculados al converti
     renderModal();
     await userEvent.type(await screen.findByLabelText("Monto *"), "60");
     await userEvent.selectOptions(screen.getByRole("combobox"), "PLIN");
+    await userEvent.type(screen.getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(
+      screen.getByLabelText("Comprobante *"),
+      new File(["receipt"], "plin.pdf", { type: "application/pdf" }),
+    );
     await userEvent.click(
       screen.getByRole("button", { name: /registrar pago/i }),
     );
@@ -921,7 +935,8 @@ describe("PaymentVerificationModal — adelantos Shopify COD desde Gestión CC",
 
     await userEvent.type(await screen.findByLabelText("Monto *"), "35.50");
     await userEvent.selectOptions(screen.getByRole("combobox"), "YAPE");
-    await userEvent.upload(screen.getByLabelText("Comprobante (opcional)"), file);
+    await userEvent.type(screen.getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(screen.getByLabelText("Comprobante *"), file);
     const submit = screen.getByRole("button", { name: "Registrar Pago" });
     expect(submit).toBeEnabled();
     expect(screen.queryByRole("button", { name: /aprobar|rechazar/i })).not.toBeInTheDocument();
@@ -960,6 +975,34 @@ describe("PaymentVerificationModal — adelantos Shopify COD desde Gestión CC",
 
     await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
     expect(mockedAxiosAuth.post.mock.calls[0][0]).toBe(`${GATEWAY.ventas}/leads/lead-1/payments`);
+  });
+
+  it("pedido sin confirmar (Lead COD): también ofrece «Cuenta» y manda cuentaDestinoId en el anticipo", async () => {
+    const CHRISTIAN = "22222222-2222-4222-8222-222222222222";
+    mockStoreAccounts = [
+      { id: "11111111-1111-4111-8111-111111111111", metodo: "YAPE", entidad: "YAPE", alias: "Yape Chantal", numero: "999111222", titular: null, activo: true },
+      { id: CHRISTIAN, metodo: "YAPE", entidad: "YAPE", alias: "Yape Christian", numero: "999333444", titular: null, activo: true },
+    ];
+    mockCcPermissions = ["MANAGE_CUSTOMER_SERVICE", "MANAGE_LEADS"];
+    mockedAxiosAuth.get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith("/payment-capabilities")
+          ? { enabled: true, canView: true, canCapture: true, canReview: false }
+          : codOrder({ payments: [] }),
+      }),
+    );
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: "advance-1", leadPaymentVersion: 1 } });
+    renderModal();
+    await userEvent.type(await screen.findByLabelText("Monto *"), "20");
+    await userEvent.selectOptions(screen.getAllByRole("combobox")[0], "YAPE");
+    const bloque = await screen.findByTestId("pago-cuenta-destino");
+    expect(bloque).toHaveTextContent("Yape Christian · 999333444");
+    await userEvent.selectOptions(bloque.querySelector("select")!, CHRISTIAN);
+    await userEvent.click(screen.getByRole("button", { name: "Registrar Pago" }));
+
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect(mockedAxiosAuth.post.mock.calls[0][0]).toBe(`${GATEWAY.ventas}/leads/lead-1/payments`);
+    expect(mockedAxiosAuth.post.mock.calls[0][1]).toMatchObject({ paymentMethod: "YAPE", cuentaDestinoId: CHRISTIAN });
   });
 
   it.each(["LEAD", "SALE"])("adjunta comprobante al pago existente de un pedido COD %s con permiso de CC", async (commercialStage) => {
@@ -1056,7 +1099,11 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
     const dateInput = screen.getByLabelText('Fecha de pago *');
     await userEvent.clear(dateInput);
     await userEvent.type(dateInput, '2026-11-13');
-    await userEvent.type(screen.getByLabelText('Código de operación'), ' 00123456 ');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), ' 00123456 ');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -1074,6 +1121,11 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
     const dateInput = screen.getByLabelText('Fecha de pago *');
     await userEvent.clear(dateInput);
     await userEvent.type(dateInput, '2999-01-01');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
 
@@ -1109,6 +1161,59 @@ describe('PaymentVerificationModal — fecha de pago y código de operación', (
   });
 });
 
+describe('PaymentVerificationModal — Nº de operación y comprobante obligatorios', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxiosAuth.get.mockResolvedValue({ data: makeOrderData(null) });
+    mockedAxiosAuth.post.mockResolvedValue({ data: {} });
+  });
+
+  it('Yape sin Nº ni captura: avisa, bloquea el botón y no envía', async () => {
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '89');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+
+    expect(screen.getByLabelText('Código de operación *')).toBeInTheDocument();
+    expect(screen.getByTestId('pago-falta-nro')).toBeInTheDocument();
+    expect(screen.getByTestId('pago-falta-comprobante')).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Registrar Pago' });
+    expect(submit).toBeDisabled();
+    await userEvent.click(submit);
+    expect(mockedAxiosAuth.post).not.toHaveBeenCalled();
+  });
+
+  it('Efectivo no exige Nº ni comprobante', async () => {
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '30');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'EFECTIVO');
+
+    expect(screen.queryByTestId('pago-falta-nro')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pago-falta-comprobante')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('muestra el mensaje real del servidor cuando rechaza el pago', async () => {
+    mockedAxiosAuth.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 400, data: { message: 'El número de operación es obligatorio para YAPE.' } },
+    });
+    renderModal();
+    await userEvent.type(await screen.findByLabelText('Monto *'), '89');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'YAPE');
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(
+      screen.getByLabelText('Comprobante *'),
+      new File(['receipt'], 'yape.pdf', { type: 'application/pdf' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith('El número de operación es obligatorio para YAPE.'),
+    );
+  });
+});
+
 describe('PaymentVerificationModal — aviso en pagos de Shopify', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1136,5 +1241,97 @@ describe('PaymentVerificationModal — aviso en pagos de Shopify', () => {
     await userEvent.click(await screen.findByRole('button', { name: /completar/i }));
 
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('PaymentVerificationModal — cuenta de destino del pago', () => {
+  const cuenta = (id: string, alias: string, numero: string, metodo = 'YAPE', activo = true) => ({
+    id, metodo, entidad: metodo, alias, numero, titular: null, activo,
+  });
+  const CHANTAL = '11111111-1111-4111-8111-111111111111';
+  const CHRISTIAN = '22222222-2222-4222-8222-222222222222';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxiosAuth.get.mockResolvedValue({ data: { grandTotal: '100.00', payments: [] } });
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: 'p' } });
+  });
+
+  const llenarYRegistrar = async (metodo = 'YAPE') => {
+    await userEvent.type(await screen.findByLabelText('Monto *'), '25');
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], metodo);
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(screen.getByLabelText('Comprobante *'), new File(['x'], 'c.pdf', { type: 'application/pdf' }));
+  };
+
+  it('sin cuentas registradas: no aparece «Cuenta» y no se envía cuentaDestinoId', async () => {
+    renderModal();
+    await llenarYRegistrar();
+    expect(screen.queryByTestId('pago-cuenta-destino')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).has('cuentaDestinoId')).toBe(false);
+  });
+
+  it('con dos cuentas Yape: muestra «Cuenta» con alias y número y envía la elegida', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222'), cuenta(CHRISTIAN, 'Yape Christian', '999333444')];
+    renderModal();
+    await llenarYRegistrar();
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    expect(bloque).toHaveTextContent('Yape Chantal · 999111222');
+    expect(bloque).toHaveTextContent('Yape Christian · 999333444');
+    await userEvent.selectOptions(bloque.querySelector('select')!, CHRISTIAN);
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).get('cuentaDestinoId')).toBe(CHRISTIAN);
+  });
+
+  it('con una sola cuenta del método: queda elegida sola', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222')];
+    renderModal();
+    await llenarYRegistrar();
+    await screen.findByTestId('pago-cuenta-destino');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).get('cuentaDestinoId')).toBe(CHANTAL);
+  });
+
+  it('es opcional: «Sin indicar cuenta» no envía cuentaDestinoId', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222'), cuenta(CHRISTIAN, 'Yape Christian', '999333444')];
+    renderModal();
+    await llenarYRegistrar();
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    await userEvent.selectOptions(bloque.querySelector('select')!, '__ninguna__');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).has('cuentaDestinoId')).toBe(false);
+  });
+
+  it('solo ofrece cuentas activas del método elegido', async () => {
+    mockStoreAccounts = [
+      cuenta(CHANTAL, 'Yape Chantal', '999111222'),
+      cuenta(CHRISTIAN, 'Yape vieja', '999000000', 'YAPE', false),
+      cuenta('33333333-3333-4333-8333-333333333333', 'Plin Ana', '988777666', 'PLIN'),
+    ];
+    renderModal();
+    await llenarYRegistrar('TRANSFERENCIA');
+    expect(screen.queryByTestId('pago-cuenta-destino')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], 'YAPE');
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    expect(bloque).toHaveTextContent('Yape Chantal');
+    expect(bloque).not.toHaveTextContent('Yape vieja');
+    expect(bloque).not.toHaveTextContent('Plin Ana');
+  });
+
+  it('en el detalle del pago muestra la cuenta, aunque ya esté desactivada', async () => {
+    mockStoreAccounts = [cuenta(CHRISTIAN, 'Yape Christian', '999333444', 'YAPE', false)];
+    mockedAxiosAuth.get.mockResolvedValue({
+      data: {
+        grandTotal: '100.00',
+        payments: [{ id: 'p1', paymentMethod: 'YAPE', amount: 100, status: 'PAID', paymentDate: '2026-08-01T00:00:00.000Z', cuentaDestinoId: CHRISTIAN }],
+      },
+    });
+    renderModal();
+    expect(await screen.findByTestId('pago-cuenta')).toHaveTextContent('Cuenta: Yape Christian · 999333444');
   });
 });

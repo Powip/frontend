@@ -20,6 +20,7 @@ import {
   WhatsAppPendingStatusPill,
   WhatsAppTabsShell,
 } from "./WhatsAppPageLayout";
+import { HoursByTypeSection } from "./horarios/HoursByTypeSection";
 
 type Variant = "pending" | "data";
 
@@ -54,6 +55,24 @@ function panels(variant: Variant): Record<WhatsAppTab, ReactNode> {
       <HistoryView
         {...historialMeta.args}
         {...(data ? historial.WithData.args : historial.PendingIntegration.args)}
+      />
+    ),
+    [WHATSAPP_TABS.HOURS]: (
+      <HoursByTypeSection
+        readOnlyRows={[]}
+        canManage
+        hours={
+          data
+            ? {
+                kind: "ready",
+                data: [
+                  { kind: "collections", days: [1, 2, 3, 4, 5], from: "07:00", to: "20:00", weeklyLimit: null, saved: false, version: 0 },
+                  { kind: "postsale", days: [1, 2, 3, 4, 5, 6], from: "08:00", to: "21:00", weeklyLimit: null, saved: false, version: 0 },
+                  { kind: "broadcasts", days: [1, 2, 3, 4, 5, 6], from: "09:00", to: "20:00", weeklyLimit: 1, saved: false, version: 0 },
+                ],
+              }
+            : { kind: "pending-integration" }
+        }
       />
     ),
     [WHATSAPP_TABS.SETTINGS]: (

@@ -7,7 +7,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { EmisionPipeline } from "@/app/facturacion/components/EmisionPipeline";
 import { GiftChoicePanel } from "@/app/facturacion/components/GiftChoicePanel";
 import { IssuerSelectField } from "@/app/facturacion/components/IssuerSelectField";
-import { ItemsEditTable } from "@/app/facturacion/components/ItemsEditTable";
+import { ItemsEditTable, ItemsErrorsList } from "@/app/facturacion/components/ItemsEditTable";
 import { EmissionResult } from "@/app/facturacion/components/modals/EmissionResult";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
 import { ZeroValueLinesAlert } from "@/app/facturacion/components/ZeroValueLinesAlert";
@@ -69,6 +69,10 @@ import {
 } from "@/features/sunat/sunat-document/utils/prepayments";
 import { useSunatDocumentSequences } from "@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences";
 import type { SunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/models/sunat-document-sequence";
+import {
+  requiredSeriesPrefix,
+  seriesPrefixProblem,
+} from "@/features/sunat/sunat-document-sequence/utils/series-prefix";
 import { useIssuerSelection } from "@/features/sunat/sunat-profile/hooks/use-issuer-selection";
 import { isNuevoRus, toSunatTaxRegime } from "@/features/sunat/sunat-profile/utils/tax-regime";
 
@@ -87,10 +91,13 @@ interface EmitirComprobanteModalProps {
   /** Multi-RUC: RUC preselected in the facturación bar. Default profile otherwise. */
   issuerProfileId?: string;
   /**
-   * `issuerProfileId` is the RUC the order bills with («Facturar con»): the
-   * modal emits only with it and never switches to another RUC.
+   * `issuerProfileId` is the RUC the order bills with («Facturar con», or the
+   * RUC of an anticipo in force): the modal emits only with it and never
+   * switches to another RUC. Without it, the user picks among active RUCs.
    */
   lockIssuer?: boolean;
+  /** Why the RUC can't be changed, shown under it when `lockIssuer`. */
+  issuerLockHint?: string;
   /** «Volver a emitir» de un anticipo rechazado: abre la pestaña Anticipo con ese monto. */
   initialPrepaymentAmount?: number;
 }
@@ -166,6 +173,7 @@ export default function EmitirComprobanteModal({
   onEmissionFinished,
   issuerProfileId,
   lockIssuer = false,
+  issuerLockHint,
   initialPrepaymentAmount,
 }: EmitirComprobanteModalProps) {
   const createSunatDocuments = useCreateSunatDocuments();
@@ -264,6 +272,12 @@ export default function EmitirComprobanteModal({
 
   const defaultSequence = documentType ? getDefaultSequence(documentType, sequences) : undefined;
   const isIssuerBlocked = issuer.blockReason !== null;
+  // SUNAT rejects a boleta outside a B series or a factura outside an F
+  // series (e.g. EB01, SUNAT's own free system): never send it.
+  const seriesProblem =
+    documentType && defaultSequence
+      ? seriesPrefixProblem(documentType, defaultSequence.series)
+      : null;
 
   const isPrepaymentMode = mode === "prepayment";
   const currency = totals?.currency ?? "PEN";
@@ -402,7 +416,7 @@ export default function EmitirComprobanteModal({
     }
     // The order's RUC can't emit (inactive, expired or deleted): never fall
     // back to another RUC, the backend would use the default one.
-    if (isIssuerBlocked || (lockIssuer && !issuerProfileIdRef.current)) {
+    if (isIssuerBlocked || (lockIssuer && !issuerProfileIdRef.current) || seriesProblem) {
       return;
     }
     isSubmittingRef.current = true;
@@ -585,6 +599,7 @@ export default function EmitirComprobanteModal({
                     <IssuerSelectField
                       selection={issuer}
                       disabled={isPending}
+                      lockedHint={issuerLockHint}
                       hint={
                         defaultSequence ? (
                           <>
@@ -660,6 +675,26 @@ export default function EmitirComprobanteModal({
                         <Input value={sale.orderNumber} readOnly />
                       </div>
                     </div>
+
+                    {seriesProblem && (
+                      <div
+                        role="alert"
+                        data-testid="serie-invalida"
+                        className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm dark:border-red-900 dark:bg-red-950/40"
+                      >
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+
+                        <div>
+                          <span className="font-semibold">{seriesProblem} </span>
+                          Crea una serie que empiece con {requiredSeriesPrefix(documentType ?? "")}{" "}
+                          y márcala como predeterminada
+                          {issuer.isMultiRuc && issuer.selected
+                            ? ` para el RUC ${issuer.selected.ruc}`
+                            : ""}{" "}
+                          en la pestaña &quot;Series y Correlativos&quot;. No se envió nada a SUNAT.
+                        </div>
+                      </div>
+                    )}
 
                     {isMissingDefaultSequence && documentType && (
                       <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
@@ -867,6 +902,7 @@ export default function EmitirComprobanteModal({
                               </FormControl>
 
                               <FormMessage />
+                              <ItemsErrorsList />
                             </FormItem>
                           )}
                         />
@@ -1006,6 +1042,7 @@ export default function EmitirComprobanteModal({
                       isPending ||
                       isMissingDefaultSequence ||
                       isIssuerBlocked ||
+                      seriesProblem !== null ||
                       (lockIssuer && !issuer.selected) ||
                       orderPrepayments.isLoading ||
                       isPrepaymentInvalid ||

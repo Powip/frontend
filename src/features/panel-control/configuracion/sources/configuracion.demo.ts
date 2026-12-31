@@ -124,7 +124,7 @@ export function calcularCuadresDemo(
   t: number,
 ): ConfigCuadres {
   const items = pedidosEnRango(universo, query, query.desde, query.hasta, t);
-  const ventas = items.filter(({ estado }) => estado.venta);
+  const ventas = items.filter(({ estado }) => estado.factura);
   const facturado = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
   const porOperativo = (operativos: string[]) =>
     ventas
@@ -187,15 +187,15 @@ export function calcularCuadresDemo(
       ),
       cuadre(
         "facturado_entregado_curso_rechazado",
-        "Facturado = Entregado + En curso + Rechazado",
-        porOperativo(["entregado", "rechazado", "pendiente", "preparado", "con_guia", "en_envio"]),
+        "Facturado = Entregado + En curso",
+        porOperativo(["entregado", "pendiente", "preparado", "con_guia", "en_envio"]),
         facturado,
         "soles",
       ),
       cuadre(
         "facturado_cobranza",
-        "Facturado = Pagado + Por liquidar + En curso + Perdido + Reembolsado",
-        porCobro(["pagado", "por_liquidar", "en_curso", "perdido", "reembolsado"]),
+        "Facturado = Pagado + Por liquidar + En curso",
+        porCobro(["pagado", "por_liquidar", "en_curso"]),
         facturado,
         "soles",
       ),

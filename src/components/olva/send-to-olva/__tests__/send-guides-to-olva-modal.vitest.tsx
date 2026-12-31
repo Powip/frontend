@@ -81,11 +81,9 @@ vi.mock("@/lib/axiosAuth", () => ({ default: { get: services.getReceipt } }));
 // FEAT-39 T6: the card of each guide's courier (only read when the guide has a courierId)
 vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services.getCourierCard }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
-vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 // FEAT-40 F5: the labels modal (its own tests live with it); here only where the body mounts it and when it closes
 const labels = vi.hoisted(() => ({
-  enabled: false,
   open: vi.fn(),
   close: vi.fn(),
   dialog: null as ReactNode,
@@ -169,7 +167,6 @@ const manyReceipts = (count: number) =>
 
 describe("SendGuidesToOlvaModal", () => {
   beforeEach(() => {
-    labels.enabled = false;
     labels.dialog = null;
     receipts = { "order-1": receipt("order-1"), "order-2": receipt("order-2") };
     services.getReceipt.mockImplementation(async (url: string) => ({
@@ -199,18 +196,6 @@ describe("SendGuidesToOlvaModal", () => {
     services.bulkCreateOlvaShipments.mockImplementation(async ({ items }: BulkInput) =>
       buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "created" as const }))),
     );
-  });
-
-  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
-    const { user } = renderModal([
-      buildGuide({ id: "guide-1", orderIds: ["order-1"] }),
-      buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
-    ]);
-
-    await chooseCommonCategory(user);
-    await user.click(await submitButton(2));
-
-    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
   });
 
   it("suggests the only agency of the district and registers with one category for all", async () => {
@@ -546,7 +531,6 @@ describe("SendGuidesToOlvaModal", () => {
     const TESTID = "labels-dialog";
 
     beforeEach(() => {
-      labels.enabled = true;
       labels.dialog = <div data-testid={TESTID} />;
     });
 

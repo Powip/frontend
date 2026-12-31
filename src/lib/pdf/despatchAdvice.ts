@@ -1,5 +1,11 @@
 import type { DespatchAdvice } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
-import { GRE_DOCUMENT_TYPE_LABEL, GRE_MODE_LABEL, GRE_REASON_LABEL, GRE_STATUS_LABEL } from "@/features/sunat/despatch-advice/utils/gre-form";
+import {
+  GRE_DOCUMENT_TYPE_LABEL,
+  GRE_MODE_LABEL,
+  GRE_REASON_LABEL,
+  GRE_STATUS_LABEL,
+  GRE_VOIDED_IN_SOL_LABEL,
+} from "@/features/sunat/despatch-advice/utils/gre-form";
 import type { PdfDocSpec } from "./document";
 
 // FEAT-24 H12 — representación impresa de la guía de remisión remitente, armada
@@ -12,6 +18,33 @@ const day = (value: string) => {
 };
 
 const place = (value: { address: string; establishmentCode?: string | null } | undefined) => value?.address ?? "—";
+
+/**
+ * Nombres INEI del ubigeo de un punto (los da ms-sunat a partir del código). La guía solo guarda
+ * la dirección escrita y el código: sin estos nombres el papel no dice distrito ni provincia, y
+ * las agencias leen el papel, no el QR.
+ */
+export interface DespatchAdvicePlaceNames {
+  department: string;
+  province: string;
+  district: string;
+}
+
+const placeName = (value: string | null | undefined) => value?.trim() || "—";
+
+const placeRow = (
+  label: string,
+  point: { address: string; ubigeo: string; establishmentCode?: string | null } | undefined,
+  names: DespatchAdvicePlaceNames | null | undefined,
+): string[] => [
+  label,
+  place(point),
+  placeName(names?.district),
+  placeName(names?.province),
+  placeName(names?.department),
+  point?.ubigeo ?? "—",
+  point?.establishmentCode ?? "—",
+];
 
 /** Emisor de la guía: RUC, razón social y dirección del perfil SUNAT que la emitió. */
 export interface DespatchAdviceIssuer {
@@ -28,12 +61,16 @@ export interface DespatchAdvicePdfOptions {
   issuer?: DespatchAdviceIssuer | null;
   /** QR del link de SUNAT como data URL PNG. */
   qrDataUrl?: string | null;
+  /** Distrito, provincia y departamento de la partida y la llegada (por su ubigeo). */
+  places?: { origin?: DespatchAdvicePlaceNames | null; destination?: DespatchAdvicePlaceNames | null };
 }
 
 export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchAdvicePdfOptions = {}): PdfDocSpec {
   const payload = advice.payload;
   const issuer = options.issuer && options.issuer.ruc === advice.rucIssuer ? options.issuer : null;
-  const accepted = advice.status === "ACCEPTED" || advice.status === "ACCEPTED_WITH_OBSERVATION";
+  // Dada de baja en SUNAT SOL: ya no sirve para trasladar, aunque su estado siga «aceptada».
+  const voidedInSol = Boolean(advice.voidedInSolAt);
+  const accepted = !voidedInSol && (advice.status === "ACCEPTED" || advice.status === "ACCEPTED_WITH_OBSERVATION");
   const recipient = payload.recipient
     ? `${GRE_DOCUMENT_TYPE_LABEL[payload.recipient.identityDocumentType] ?? "Doc."} ${payload.recipient.identityDocumentNumber} · ${payload.recipient.name}`
     : "La propia empresa";
@@ -61,8 +98,13 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
     date: day(advice.issueDate),
     meta: [
       ["Emisor", issuer ? `${issuer.razonSocial} · RUC ${advice.rucIssuer}` : `RUC ${advice.rucIssuer}`],
-      ["Estado SUNAT", GRE_STATUS_LABEL[advice.status] ?? advice.status],
-      ["Motivo", `${advice.transferReason} · ${GRE_REASON_LABEL[advice.transferReason] ?? ""}`],
+      ["Estado SUNAT", voidedInSol ? GRE_VOIDED_IN_SOL_LABEL : (GRE_STATUS_LABEL[advice.status] ?? advice.status)],
+      [
+        "Motivo",
+        `${advice.transferReason} · ${GRE_REASON_LABEL[advice.transferReason] ?? ""}${
+          payload.transferReasonDescription ? ` (${payload.transferReasonDescription})` : ""
+        }`,
+      ],
       ["Modalidad", `${advice.transportMode} · ${GRE_MODE_LABEL[advice.transportMode] ?? ""}`],
       [advice.transportMode === "01" ? "Entrega al transportista" : "Inicio del traslado", day(payload.transferStartDate)],
       ["Peso bruto / bultos", `${payload.grossWeightKg} kg · ${payload.packageCount} bulto(s)`],
@@ -73,10 +115,10 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
     tables: [
       {
         title: "Partida y llegada",
-        head: ["Punto", "Dirección", "Ubigeo", "Establecimiento"],
+        head: ["Punto", "Dirección", "Distrito", "Provincia", "Departamento", "Ubigeo", "Establec."],
         rows: [
-          ["Partida", place(payload.origin), payload.origin?.ubigeo, payload.origin?.establishmentCode ?? "—"],
-          ["Llegada", place(payload.destination), payload.destination?.ubigeo, payload.destination?.establishmentCode ?? "—"],
+          placeRow("Partida", payload.origin, options.places?.origin),
+          placeRow("Llegada", payload.destination, options.places?.destination),
         ],
       },
       { title: "Transporte", head: ["Dato", "Detalle"], rows: transportRows },
@@ -87,7 +129,9 @@ export function despatchAdvicePdfSpec(advice: DespatchAdvice, options: DespatchA
         align: ["right", "left", "left", "right", "left"],
       },
     ],
-    note: accepted
+    note: voidedInSol
+      ? "Sin validez para trasladar mercadería: esta guía fue dada de baja en SUNAT SOL."
+      : accepted
       ? `Representación impresa de la guía de remisión electrónica remitente.${payload.note ? ` Nota: ${payload.note}` : ""}`
       : `Sin validez para trasladar mercadería: SUNAT todavía no aceptó esta guía (${(GRE_STATUS_LABEL[advice.status] ?? advice.status).toLowerCase()}).`,
     ...(accepted && options.qrDataUrl ? { image: { dataUrl: options.qrDataUrl, caption: "Consulta esta guía en SUNAT escaneando el código QR." } } : {}),

@@ -87,6 +87,7 @@ export function summarizeCounters(counters: Partial<ShopifyStockCounters> | null
   const toPublish = n(c.to_publish);
   const wouldZero = n(c.would_zero);
   const wouldZeroDeny = n(c.would_zero_deny);
+  const heldZero = n(c.held_zero);
   const skuMismatch = n(c.skipped_sku_mismatch);
   const multi = n(c.multi_location_diff);
   const unlinked = n(c.skipped_unlinked) + n(c.skipped_sku_only);
@@ -122,6 +123,18 @@ export function summarizeCounters(counters: Partial<ShopifyStockCounters> | null
       tone: wouldZeroDeny > 0 ? "danger" : "neutral",
       hint: "Quedarían en 0 y no permiten vender sin stock: dejarían de venderse en la tienda online",
     },
+    // Fix 5.3: solo aparece si la corrida retuvo ceros (esperan confirmación en la tarjeta de la tienda).
+    ...(heldZero > 0
+      ? [
+          {
+            key: "retenidos_en_0",
+            label: "Retenidos en 0",
+            value: heldZero,
+            tone: "warn" as CounterTone,
+            hint: "Bajarían a 0 pero son más de los que Powip pone en 0 sin preguntar: esperan tu confirmación",
+          },
+        ]
+      : []),
     {
       key: "sku_no_cruzan",
       label: "SKU que no cruzan",

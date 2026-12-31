@@ -1,8 +1,11 @@
+import type { FiltroTipo } from "@/components/guides-v23/cambios";
 import axiosAuth from "@/lib/axiosAuth";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import type { SalesFilters } from "@/components/ventas/SalesTableFilters";
 
 export type BusinessSalesTab = "pendientes" | "anuladas" | "todas";
+
+export type SituacionVenta = "s" | "c" | "a" | "r" | "e" | "x";
 
 export interface BusinessSalesQuery extends Partial<SalesFilters> {
   tab: BusinessSalesTab;
@@ -16,6 +19,10 @@ export interface BusinessSalesQuery extends Partial<SalesFilters> {
   /** «Solo ventas por chat»: solo pedidos marcados con una conversación. */
   crmOnly?: "yes";
   checkStock?: boolean;
+  /** FEAT-43: por salir, en camino, en agencia, en reparto, entregados o con problema. */
+  situacion?: SituacionVenta;
+  /** FEAT-44: solo ventas, con un caso abierto o de un tipo. */
+  tipo?: Exclude<FiltroTipo, "">;
   sort?: "created_desc" | "updated_asc";
 }
 
@@ -32,6 +39,8 @@ export interface BusinessSalesPage {
   page: number;
   totalPages: number;
   counts?: { pendientes: number; anuladas: number; todas: number; pendientesAntiguos?: number } | null;
+  /** El rol Ventas no recibe los montos del negocio (ms-ventas los manda vacíos). */
+  totalsHidden?: boolean;
   kpis?: {
     pendientes: number;
     anuladas: number;

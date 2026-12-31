@@ -108,6 +108,25 @@ describe("Ficha del producto en pestañas (FEAT-24 H4-D)", () => {
     expect(screen.getByRole("link", { name: "Editar opciones y precios" })).toHaveAttribute("href", "/productos?edit=v1");
   });
 
+  it.each([
+    ["ADMINISTRADOR", true, true],
+    ["ALMACEN", true, false],
+    ["ADMINISTRADOR", false, false],
+  ])("«Agregar al almacén» en Stock por almacén: rol %s, activo %s → %s", async (as, status, visible) => {
+    role = as;
+    jest.mocked(getCatalogProduct).mockResolvedValue({ ...POLO, status });
+    const user = userEvent.setup();
+    renderFicha();
+    await user.click(await screen.findByRole("tab", { name: "Stock por almacén" }));
+    expect(await screen.findByText("Total")).toBeInTheDocument();
+    const button = screen.queryByRole("button", { name: "Agregar al almacén" });
+    if (!visible) return void expect(button).not.toBeInTheDocument();
+    await user.click(button!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Almacén")).toHaveValue("inv-1");
+    expect(within(dialog).getByRole("option", { name: "Talla: S · POL0001-S" })).toBeInTheDocument();
+  });
+
   it("FEAT-32 M1: General ya no edita foto ni descripción y lleva a la pestaña Contenido (que queda montada)", async () => {
     const user = userEvent.setup();
     renderFicha();
@@ -314,7 +333,18 @@ describe("Ficha del producto en pestañas (FEAT-24 H4-D)", () => {
       jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "t1", averageCost: 3 }]);
       renderFicha();
       await screen.findByRole("heading", { name: "Taza" });
-      expect(await screen.findByTestId("variant-cost-t1")).toHaveTextContent("Costo promedio:S/ 3.00");
+      expect(await screen.findByTestId("variant-cost-t1")).toHaveTextContent("Costo promedio sin IGV:S/ 3.00");
+    });
+
+    it("sin promedio dice «Sin costo», aunque el producto traiga un costo escrito al crear", async () => {
+      jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "v1", averageCost: null }, { variantId: "v2", averageCost: null }]);
+      jest.mocked(getProductVariants).mockResolvedValue([{ ...POLO_VARIANTS[0], priceBase: "36.10", priceVta: "79.00" }, POLO_VARIANTS[1]]);
+      const user = userEvent.setup();
+      renderFicha();
+      await user.click(await screen.findByRole("tab", { name: "Variantes (2)" }));
+      const rowS = screen.getByText("Talla: S").closest("tr")!;
+      expect(await within(rowS).findByText("Sin costo")).toBeInTheDocument();
+      expect(rowS).not.toHaveTextContent("36.10");
     });
   });
 

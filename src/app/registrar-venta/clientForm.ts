@@ -1,5 +1,6 @@
 import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { validateClientDocument } from "./clientDocumentValidation";
+import { isMaskedPhone } from "@/lib/crmPhone";
 import type { Client } from "@/interfaces/ICliente";
 import type { OrderDeliveryPatch } from "@/interfaces/IOrder";
 import type { UpdateClientPayload } from "@/services/clients.service";
@@ -62,6 +63,8 @@ export function buildClientUpdatePayload(
   for (const field of ["fullName", "phoneNumber", "province", "district", "address"] as const) {
     if (form[field] !== previous[field]) changes[field] = form[field];
   }
+  // Teléfono oculto para quien vende: nunca se manda un cambio sobre él.
+  if (isMaskedPhone(previous.phoneNumber) || isMaskedPhone(form.phoneNumber)) delete changes.phoneNumber;
   if (form.clientType !== previous.clientType) changes.clientType = form.clientType;
   if (form.department !== previous.department) changes.city = form.department;
 
@@ -133,7 +136,8 @@ export const INCOMPLETE_FIELD_LABELS: Record<IncompleteClientField, string> = {
  * celular y pone este marcador en `reference`. Así no hace falta migración: el número queda en el
  * marcador y el dueño se busca por ese número. Al escribir un celular propio, el marcador deja de bloquear.
  */
-const DUPLICATE_PHONE_TAG = /\[celular-repetido:(\d{9})\]/;
+// `912 *** 678`: el mismo marcador tapado, como llega en una venta desde un chat que oculta el teléfono.
+const DUPLICATE_PHONE_TAG = /\[celular-repetido:(\d{9}|\d{3} \*\*\* \d{3})\]/;
 
 export function duplicatePhoneTag(phone: string): string {
   return `[celular-repetido:${phone}]`;

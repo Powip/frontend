@@ -9,6 +9,7 @@
 import type {
   CustomField, LabelPaperSize, LabelTemplate, LabelTemplateInput, LabelTemplatesResponse, LabelTipo, SizeKey, TemplateConfig,
 } from "@/lib/order-labels/types";
+import { isBlockTextSize } from "@/lib/order-labels/types";
 
 export type EditorTab = LabelTipo;   // "picking" | "despacho", igual que ?tab=
 export type EditorTarget = { tab: "picking" } | { tab: "despacho"; courierId: string | null };  // courierId null = General
@@ -81,7 +82,7 @@ function cleanCustom(field: CustomField): CustomField {
 export function toTemplateInput(t: LabelTemplate): LabelTemplateInput {
   const c = t.config;
   const config: TemplateConfig = {
-    blocks: c.blocks.map((b) => ({ id: b.id, on: b.on, fields: { ...b.fields } })),
+    blocks: c.blocks.map((b) => ({ id: b.id, on: b.on, fields: { ...b.fields }, ...(isBlockTextSize(b.size) ? { size: b.size } : {}) })),
     required: cleanRequired(c.required),
     labels: cleanLabels(c.labels),
     custom: (c.custom ?? []).map(cleanCustom),

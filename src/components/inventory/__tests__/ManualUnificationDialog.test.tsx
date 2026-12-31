@@ -113,6 +113,20 @@ describe("ManualUnificationDialog (FEAT-24 H11)", () => {
     expect(axiosAuth.get).not.toHaveBeenCalled();
   });
 
+  it("con un texto parcial pide tocar la variante; con el SKU completo la elige sola", async () => {
+    mockSearch.mockImplementation(async (q) => (q.toLowerCase().includes("shp") ? [OTRA] : [MADRE]));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(screen.getByLabelText("Buscar Variante madre (se queda)"), "pol");
+    expect(await screen.findByText("Toca la variante en la lista para elegirla.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cambiar Variante madre (se queda)" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Buscar Variante madre (se queda)"), "-m");
+    expect(await screen.findByRole("button", { name: "Cambiar Variante madre (se queda)" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Buscar Variante que se une"), "SHP-M");
+    expect(await screen.findByRole("button", { name: "Cambiar Variante que se une" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continuar/ })).toBeEnabled();
+  });
+
   it("si el buscador no trae foto, tipo, canal ni seguimiento (backend viejo) muestra «—» y no avisa por eso", async () => {
     const old = (result: VariantSearchResult): VariantSearchResult => ({
       variant_id: result.variant_id, product_name: result.product_name, sku: result.sku, company_sku: result.company_sku, attribute_values: result.attribute_values,
@@ -232,6 +246,32 @@ describe("ManualUnificationDialog (FEAT-24 H11)", () => {
     await waitFor(() => expect(within(warnings).getByText(/tiene seguimiento por IMEI o serie/)).toBeInTheDocument());
     expect(within(warnings).getByText(/Los atributos no coinciden/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Continuar/ })).toBeEnabled();
+  });
+
+  it("una sin talla ni color con otra que sí tiene: pide confirmarlo y lo manda", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await pickBoth(user, { ...OTRA, attribute_values: { Title: "Default Title" } });
+    expect(screen.queryByText(/Los atributos no coinciden/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continuar/ })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Confirmo que son el mismo producto/ }));
+    await user.click(screen.getByRole("button", { name: /Continuar/ }));
+    await user.click(screen.getByRole("radio", { name: /Quedarse con el stock de la madre/ }));
+    await user.click(screen.getByRole("button", { name: /Vista previa/ }));
+    await user.click(screen.getByRole("button", { name: "Aplicar unificación" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith({ originVariantId: "v-otra", targetVariantId: "v-madre", stockMode: "winner", allowMissingAttributes: true }));
+  });
+
+  it("dice qué producto quedó archivado por quedarse sin variantes", async () => {
+    mockCreate.mockResolvedValue({ archived_products: [{ product_id: "p-2", name: "Polo azul Shopify" }] } as Awaited<ReturnType<typeof createUnification>>);
+    const user = userEvent.setup();
+    renderDialog();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: /Continuar/ }));
+    await user.click(screen.getByRole("radio", { name: /Quedarse con el stock de la madre/ }));
+    await user.click(screen.getByRole("button", { name: /Vista previa/ }));
+    await user.click(screen.getByRole("button", { name: "Aplicar unificación" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("«Polo azul Shopify» se unió a «Polo Azul». «Polo azul Shopify» quedó archivado porque ya no tiene variantes."));
   });
 
   it("avisa si se eligió la misma variante en los dos lados", async () => {

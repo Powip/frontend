@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, PackageOpen, Printer } from "lucide-react";
+import { ArrowLeft, PackageOpen, Plus, Printer } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useBusinessInventories } from "@/hooks/useBusinessInventories";
@@ -37,6 +37,7 @@ import FichaStockTab from "./FichaStockTab";
 import FichaChannelsTab from "./FichaChannelsTab";
 // FEAT-32 M1: pestaña Contenido (galería, textos y lo propio de cada canal).
 import FichaContentTab from "./FichaContentTab";
+import { AddToWarehouseDialog } from "@/components/inventory/AddToWarehouseDialog";
 import PackFichaTab, { PackStockTab, usePack } from "@/components/packs/PackFichaTab";
 import { PackFormDialog } from "@/components/packs/PackFormDialog";
 import { packComponentCount, packTypeOf } from "@/services/packsService";
@@ -82,6 +83,7 @@ export default function ProductFicha({
   };
   // FEAT-24 H7: etiquetas de las variantes del producto.
   const [printingLabels, setPrintingLabels] = useState(false);
+  const [addingToWarehouse, setAddingToWarehouse] = useState(false);
   const enabled = Boolean(companyId && accessToken && productId);
 
   const productQuery = useQuery({
@@ -271,7 +273,16 @@ export default function ProductFicha({
               {isPack ? <PackStockTab productId={product.id} />
                 : stockQuery.error || warehouses.error ? <p role="alert">No se pudo leer el stock. <Button variant="outline" size="sm" onClick={() => void stockQuery.refetch()}>Reintentar</Button></p>
                 : stockQuery.isPending ? <p role="status">Cargando stock...</p>
-                : <FichaStockTab view={stockView} showVariant={!isSimple} />}
+                : (
+                  <div className="space-y-3">
+                    {canSeeCosts && product.status !== false && live.length > 0 && myInventories.length > 0 ? (
+                      <div className="flex justify-end">
+                        <Button variant="outline" size="sm" onClick={() => setAddingToWarehouse(true)}><Plus className="mr-2 h-4 w-4" />Agregar al almacén</Button>
+                      </div>
+                    ) : null}
+                    <FichaStockTab view={stockView} showVariant={!isSimple} />
+                  </div>
+                )}
             </TabsContent>
             <TabsContent value="canales">
               <FichaChannelsTab product={product} variants={variants} />
@@ -285,6 +296,16 @@ export default function ProductFicha({
           </Tabs>
         </CardContent>
       </Card>
+      {addingToWarehouse ? (
+        <AddToWarehouseDialog
+          product={{ id: product.id, name: product.name }}
+          variants={live.map((variant) => ({ id: variant.id, label: [formatVariantLabel(variant.attributeValues) || "Única", variant.companySku || variant.sku].filter(Boolean).join(" · ") }))}
+          warehouses={myInventories}
+          onClose={() => setAddingToWarehouse(false)}
+          // El primer tramo de la clave: refresca el stock de esta ficha, el del catálogo y el de /inventario.
+          onAdded={() => void queryClient.invalidateQueries({ queryKey: catalogStockKey(stockScope).slice(0, 1) })}
+        />
+      ) : null}
       {/* FEAT-24 H9 + H13: un pack no se compra (su costo y su stock salen de los componentes). */}
       {!isPack ? (
         <FichaSupplierPrices

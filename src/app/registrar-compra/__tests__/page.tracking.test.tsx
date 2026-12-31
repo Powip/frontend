@@ -79,7 +79,7 @@ const variant = (mode: "NONE" | "IMEI" | "SERIAL" = "NONE") => ({
   sku: "SKU1",
   trackingMode: mode,
   attributes: {},
-  priceBase: 10,
+  priceVta: 25,
   physicalStock: 0,
   availableStock: 0,
 });
@@ -93,12 +93,19 @@ beforeEach(() => {
       ? [{ id: "s1", name: "Proveedor A", isActive: true }]
       : { data: [variant()], meta: { total: 1, totalPages: 1 } },
   }));
-  apiPost.mockResolvedValue({ data: { id: "purchase" } });
+  // El costo propuesto sale del promedio de Inventario.
+  apiPost.mockImplementation(async (url) => ({
+    data: String(url).endsWith("/variant-costs") ? [{ variantId: "v1", averageCost: 10 }] : { id: "purchase" },
+  }));
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     configurable: true,
     value: jest.fn().mockReturnValue("a52730b3-fbf3-4bd8-87fb-0050227f768e"),
   });
 });
+
+/** La compra nunca sale por `axiosAuth.post`: lo único que se pide así es leer el costo promedio. */
+const expectOnlyCostReads = () =>
+  expect(apiPost.mock.calls.filter(([url]) => !String(url).endsWith("/variant-costs"))).toEqual([]);
 
 async function addProduct() {
   const option = await screen.findByRole("option", { name: "Proveedor A" });
@@ -128,7 +135,7 @@ it("seguridad: una compra por cantidad va por la fachada autenticada, sin empres
   expect(payload).not.toHaveProperty("items.0.codes");
   expect(payload).not.toHaveProperty("items.0.trackingMode");
   // Ya no se usa la ruta pública de logística (`/purchase`).
-  expect(apiPost).not.toHaveBeenCalled();
+  expectOnlyCostReads();
 });
 
 it.each([
@@ -168,7 +175,7 @@ it.each([
     items: [{ variantId: "v1", quantity: 3, unitCost: 17.5, codes: [...codes] }],
   });
   expect(create.mock.calls[0][0].items).toHaveLength(1);
-  expect(apiPost).not.toHaveBeenCalled();
+  expectOnlyCostReads();
 });
 
 it("preserves IMEI zeroes, locks uncertain requests and retries the same operation", async () => {
@@ -199,7 +206,7 @@ it("preserves IMEI zeroes, locks uncertain requests and retries the same operati
   });
   expect(create.mock.calls[0][0]).not.toHaveProperty("companyId");
   expect(create.mock.calls[0][0]).not.toHaveProperty("userEmail");
-  expect(apiPost).not.toHaveBeenCalled();
+  expectOnlyCostReads();
 });
 
 it("recovers the exact operation and codes after a reload, without storing credentials", async () => {

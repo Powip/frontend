@@ -13,6 +13,10 @@ import type {
 import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel-state.model";
 import { PanelShell } from "../shell/PanelShell";
 
+// El bloque «Ventas por modelo» pide pedidos con la sesión: se prueba aparte (VentasPorModeloPanel.test).
+jest.mock("@/features/reportes-stock/VentasPorModeloPanel", () => ({
+  VentasPorModeloPanel: () => null,
+}));
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
 jest.mock("next/link", () => ({
   __esModule: true,

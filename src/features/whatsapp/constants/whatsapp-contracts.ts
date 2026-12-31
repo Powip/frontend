@@ -24,7 +24,7 @@ export const WHATSAPP_CONTRACTS = {
   },
   customerServiceAgents: {
     id: "C-E4",
-    label: "Asesoras de Gestión CC",
+    label: "Asesoras de Gestión COD",
     status: CONFIRMED,
     evidence: "src/services/agentesService.ts",
   },
@@ -195,6 +195,12 @@ export const WHATSAPP_CONTRACTS = {
     label: "Campanita de notificaciones",
     status: CONFIRMED,
     evidence: "src/features/whatsapp/api/settings-ops.api.ts",
+  },
+  hours: {
+    id: "C-v16-20.7",
+    label: "Horarios y límites por tipo de mensaje",
+    status: CONFIRMED,
+    evidence: "src/features/whatsapp/api/hours.api.ts",
   },
   qrConnection: {
     id: "C-QR",

@@ -1,7 +1,7 @@
 /**
  * FEAT-40 F3 — `LabelPreviewStage`: cada hoja en un iframe escalado al ancho disponible (mockup `placeScaled`).
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { LabelPreviewStage, MM_TO_PX, PREVIEW_STAGE_CLASS } from "../LabelPreviewStage";
 
 beforeEach(() => jest.clearAllMocks());
@@ -73,4 +73,49 @@ it("className reemplaza el alto máximo fijo (modal de F5); sin ella queda el es
   expect(stage).not.toHaveClass("max-h-[calc(100vh-230px)]");
   expect(stage).not.toHaveClass("min-h-[420px]");
   expect(stage).toHaveClass("min-h-[300px]", "flex", "flex-col", "items-center", "overflow-auto", "rounded-xl", "border");
+});
+
+describe("la hoja entra en la caja del escenario", () => {
+  const props = { sheets: [{ html: "a", caption: null }], sheetMm: { w: 100, h: 150 }, maxWidthPx: 400 };
+  let boxPx: number;
+  let resized: () => void;
+  const disconnect = jest.fn();
+  const originalObserver = globalThis.ResizeObserver;
+
+  beforeEach(() => {
+    jest.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => boxPx);
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = originalObserver;
+  });
+
+  it("si la caja es más angosta que el máximo, descuenta margen, borde y barra vertical (no aparece la horizontal)", () => {
+    boxPx = 416; // la columna de 450 px del editor
+    render(<LabelPreviewStage {...props} />);
+    expect(sheetBox().style.width).toBe("362px");
+  });
+
+  it("si sobra lugar, no pasa del máximo", () => {
+    boxPx = 700;
+    render(<LabelPreviewStage {...props} />);
+    expect(sheetBox().style.width).toBe("400px");
+  });
+
+  it("se ajusta cuando la caja cambia de ancho y deja de mirar al salir", () => {
+    boxPx = 700;
+    const { unmount } = render(<LabelPreviewStage {...props} />);
+    boxPx = 328;
+    act(() => resized());
+    expect(sheetBox().style.width).toBe("274px");
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
 });

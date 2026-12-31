@@ -145,3 +145,79 @@ it("does not request pages before both actor/company and explicit stores exist",
   unmount();
   client.clear();
 });
+
+describe("resumen de la pantalla", () => {
+  const params = (call: number) => new URL(String(jest.mocked(axiosAuth.get).mock.calls[call][0]), "http://localhost").searchParams;
+  const listOnly: BusinessSalesPage = { data: [], total: 3, page: 1, totalPages: 1 };
+  const open = (query: BusinessSalesQuery = initialQuery) => {
+    const { client, wrapper } = setup();
+    jest.mocked(axiosAuth.get).mockImplementation(async (url) => ({
+      data: String(url).includes("includeSummary=false") ? listOnly : { ...pageResult, totalsHidden: true },
+    }));
+    const view = renderHook(({ q }) => useBusinessSalesPage(["store-a"], q), { wrapper, initialProps: { q: query } });
+    return { client, wrapper, ...view };
+  };
+
+  it("se pide una vez y se reutiliza al cambiar de página, pestaña, filtro o búsqueda", async () => {
+    const { client, result, rerender, unmount } = open();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(params(0).has("includeSummary")).toBe(false);
+    const changes: Partial<BusinessSalesQuery>[] = [{ page: 2 }, { tab: "todas" }, { region: "LIMA" }];
+    for (const [index, change] of changes.entries()) {
+      rerender({ q: { ...initialQuery, ...change } });
+      await waitFor(() => expect(result.current.data?.total).toBe(3));
+      expect(params(index + 1).get("includeSummary")).toBe("false");
+      expect(result.current.data?.kpis?.pendientes).toBe(450);
+      expect(result.current.data?.totalsHidden).toBe(true);
+    }
+    unmount();
+    client.clear();
+  });
+
+  it("se vuelve a pedir si cambia el período", async () => {
+    const { client, result, rerender, unmount } = open();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender({ q: { ...initialQuery, kpiDateFrom: "2026-12-01" } });
+    await waitFor(() => expect(axiosAuth.get).toHaveBeenCalledTimes(2));
+    expect(params(1).has("includeSummary")).toBe(false);
+    unmount();
+    client.clear();
+  });
+
+  it("se vuelve a pedir después de cambiar una venta", async () => {
+    const { client, result, unmount } = open();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await act(() => client.invalidateQueries({ queryKey: ["business-sales"] }));
+    expect(axiosAuth.get).toHaveBeenCalledTimes(2);
+    expect(params(1).has("includeSummary")).toBe(false);
+    act(() => { window.dispatchEvent(new CustomEvent("commercial-leads:changed", { detail: { companyId: "company-1" } })); });
+    await waitFor(() => expect(axiosAuth.get).toHaveBeenCalledTimes(3));
+    expect(params(2).has("includeSummary")).toBe(false);
+    unmount();
+    client.clear();
+  });
+
+  it("se vuelve a pedir al minuto y al entrar otra vez a la pantalla", async () => {
+    const clock = jest.spyOn(Date, "now");
+    const start = Date.now();
+    clock.mockImplementation(() => start);
+    const { client, wrapper, result, rerender, unmount } = open();
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      clock.mockImplementation(() => start + 60_000);
+      rerender({ q: { ...initialQuery, page: 2 } });
+      await waitFor(() => expect(axiosAuth.get).toHaveBeenCalledTimes(2));
+      expect(params(1).has("includeSummary")).toBe(false);
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      unmount();
+      clock.mockImplementation(() => start + 61_000);
+      const again = renderHook(() => useBusinessSalesPage(["store-a"], { ...initialQuery, page: 3 }), { wrapper });
+      await waitFor(() => expect(axiosAuth.get).toHaveBeenCalledTimes(3));
+      expect(params(2).has("includeSummary")).toBe(false);
+      again.unmount();
+    } finally {
+      clock.mockRestore();
+      client.clear();
+    }
+  });
+});

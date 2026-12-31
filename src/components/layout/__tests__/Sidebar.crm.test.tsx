@@ -15,6 +15,7 @@ jest.mock("@tanstack/react-query", () => ({
 
 jest.mock("@/features/equipo/EquipoUi", () => ({
   useEquipoAcceso: () => ({ data: undefined, isError: false }),
+  useCompRol: () => ({ data: undefined }),
 }));
 
 type Acceso = { isSuccess: boolean; data?: { allowed: boolean; pau?: boolean } };
@@ -96,14 +97,17 @@ describe("Sidebar · módulo Ventas por chat", () => {
       "/comercial/ventas-chat/llamadas",
       "/comercial/ventas-chat/agenda",
       "/comercial/ventas-chat/embudo",
+      "/comercial/ventas-chat/rompe-vistos",
       "/comercial/ventas-chat/guion",
       "/comercial/ventas-chat/objeciones",
+      "/comercial/ventas-chat/productos",
       "/comercial/ventas-chat/ficha",
       "/comercial/ventas-chat/seguimientos",
       "/comercial/ventas-chat/difusiones",
       "/comercial/ventas-chat/pau",
       "/comercial/ventas-chat/equipo",
       "/comercial/ventas-chat/auditoria",
+      "/comercial/ventas-chat/colas",
       "/comercial/ventas-chat/ajustes",
     ]);
     for (const grupo of ["Hoy", "Qué vendemos", "Automático", "Resultados"]) {
@@ -126,7 +130,9 @@ describe("Sidebar · módulo Ventas por chat", () => {
       "/comercial/ventas-chat/llamadas",
       "/comercial/ventas-chat/agenda",
       "/comercial/ventas-chat/embudo",
+      "/comercial/ventas-chat/rompe-vistos",
       "/comercial/ventas-chat/guion",
+      "/comercial/ventas-chat/productos",
       "/comercial/ventas-chat/ficha",
       "/comercial/ventas-chat/seguimientos",
       "/comercial/ventas-chat/difusiones",

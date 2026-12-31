@@ -14,10 +14,10 @@ import {
   WHATSAPP_TAB_ROUTE,
 } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
 import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
 import { RUTA_CLAVE_AGENTE } from "@/features/agente/agenteApi";
 import { useAgenteClave } from "@/features/agente/useAgenteClave";
-import { useOrderLabelsEnabled } from "@/hooks/useOrderLabels";
 import { cn } from "@/lib/utils";
 import { isBadgeActive } from "@/utils/navBadge";
 import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck, KeyRound, Tag, type LucideIcon } from "lucide-react";
@@ -40,7 +40,8 @@ interface ConfigSection {
 
 export default function ConfiguracionPage() {
   const { auth } = useAuth();
-  const labelsEnabled = useOrderLabelsEnabled();
+  // «WhatsApp y canales» va con el CRM: lo decide ms-crm, sin listas de correos.
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
   const isAdmin = auth?.user?.role === "ADMINISTRADOR";
   // Quién ve la clave de Pau principal lo decide ms-agente (dueño o administrador de la empresa).
   const { puede: puedeClaveAgente } = useAgenteClave();
@@ -98,11 +99,11 @@ export default function ConfiguracionPage() {
       color: "text-indigo-600",
       bgColor: "bg-indigo-50",
     },
-    ...(canSeeWhatsAppTab(auth?.user?.email)
+    ...(canSeeWhatsAppTab(crmAccess.data?.allowed)
       ? [
           {
-            title: "Notificaciones por WhatsApp",
-            description: "Avisos de envío por WhatsApp y conversaciones con tus clientes",
+            title: "WhatsApp y canales",
+            description: "Números, plantillas, avisos de envío, horarios y canales de mensajes",
             icon: WhatsAppIcon,
             href: WHATSAPP_TAB_ROUTE,
             color: "text-emerald-600",
@@ -148,8 +149,8 @@ export default function ConfiguracionPage() {
           },
         ]
       : []),
-    // FEAT-40: editor de etiquetas. Solo un admin y con la bandera de la empresa prendida; va al final, como en el mockup.
-    ...(hasAdminAccess(auth?.user?.role) && labelsEnabled
+    // FEAT-40: editor de etiquetas. Solo un admin; va al final, como en el mockup.
+    ...(hasAdminAccess(auth?.user?.role)
       ? [
           {
             title: "Etiquetas e impresión",

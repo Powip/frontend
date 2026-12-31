@@ -23,6 +23,7 @@ import { PipelineSection, TasksSection } from "./ChatPlanningSections";
 import CustomerPhoneField from "./CustomerPhoneField";
 import CrearClienteDialog from "./CrearClienteDialog";
 import PedidoLinkSection from "./PedidoLinkSection";
+import RompeVistoSection from "./RompeVistoSection";
 import { ReenviarPdfWhatsAppButton } from "@/components/facturacion/ReenviarPdfWhatsAppButton";
 import {
   CodSection,
@@ -368,6 +369,7 @@ export default function ClientOrderPanel(props: Props) {
             <ReceiptsSection conversation={conversation} />
             <FinanceQueueSection />
             <CodSection conversation={conversation} />
+            <RompeVistoSection conversation={conversation} />
             <Button className="w-full" onClick={() => router.push(crearPedidoUrl(conversation))}>
               <Plus /> Registrar venta completa
             </Button>

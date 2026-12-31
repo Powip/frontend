@@ -55,14 +55,17 @@ import {
   LiveReservationTimer,
 } from "./LiveShared";
 import { type LiveProductGroup, groupLiveProducts, isActiveReservation } from "./liveGroups";
-// FEAT-32 M7: las hasta 3 fotos del live se eligen de la galería del producto (ms-products).
+// FEAT-32 M7: las fotos del live (hasta 12) se eligen de la galería del producto (ms-products).
 import LiveProductPhotos, { type LivePhotosChange } from "./LiveProductPhotos";
 import { saveLivePhotos, type LivePhotoInput } from "@/services/productContentService";
 import {
   addLiveTrustedCustomer,
+  closeLiveBag,
   createLivePaymentLink,
+  getLiveBags,
   getLiveConsole,
   LIVE_PAYMENTS_HREF,
+  liveBagPaymentLink,
   liveError,
   liveMoney,
   platformNames,
@@ -76,6 +79,7 @@ import {
   updateLiveSession,
 } from "./liveService";
 import type {
+  LiveAdminBag,
   LiveConsoleData,
   LivePlatform,
   LiveReservation,
@@ -133,8 +137,17 @@ function ScopedLiveConsolePage({
     url: string;
     name: string;
     phone: string;
+    /** Punto 18: link de una bolsa (paga lo que falta y se envía). */
+    bag?: boolean;
   } | null>(null);
   const [origin, setOrigin] = useState("");
+  // Punto 18: bolsas abiertas (se piden solo al abrir Apartados).
+  const [bagState, setBagState] = useState<{
+    scope: string;
+    bags: LiveAdminBag[] | null;
+    error: string;
+  } | null>(null);
+  const [bagTick, setBagTick] = useState(0);
   const generation = useRef(0);
   const mutationLock = useRef<number | null>(null);
   const polling = useRef<LivePollingController | null>(null);
@@ -145,6 +158,24 @@ function ScopedLiveConsolePage({
   const canManage = data?.capabilities.manage === true;
   const canOperate = data?.capabilities.operate === true;
   const canReviewPayments = (data ?? reviewData)?.capabilities.reviewPayments === true;
+  const bagsStore = tab === "reservations" && canOperate ? selectedStoreId : null;
+  const bagsVersion = data?.serverNow;
+  useEffect(() => {
+    if (!bagsStore) return;
+    const controller = new AbortController();
+    getLiveBags(bagsStore, controller.signal)
+      .then((result) => setBagState({ scope, bags: result.bags, error: "" }))
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        setBagState((current) => ({
+          scope,
+          bags: current?.scope === scope ? current.bags : null,
+          error: liveError(cause),
+        }));
+      });
+    return () => controller.abort();
+  }, [bagsStore, scope, bagTick, bagsVersion]);
+  const bags = bagState?.scope === scope ? bagState : null;
   useEffect(() => {
     if (tab !== "config" || !data || !configTarget) return;
     const frame = requestAnimationFrame(() => {
@@ -776,6 +807,41 @@ function ScopedLiveConsolePage({
                       });
                     });
                 }}
+                bagsTab={
+                  canOperate
+                    ? {
+                        bags: bags?.bags ?? null,
+                        error: bags?.error ?? "",
+                        onRetry: () => setBagTick((value) => value + 1),
+                        onConfig: () => navigateToConfig("bag"),
+                        onLink: (bag) => {
+                          if (storeId)
+                            void run("link", async () => {
+                              const result = await liveBagPaymentLink(storeId, bag.id);
+                              setPaymentLink({
+                                url: result.url,
+                                name: bag.customer.name,
+                                phone: bag.customer.phone,
+                                bag: true,
+                              });
+                            });
+                        },
+                        onClose: (bag) => {
+                          if (storeId)
+                            void run(
+                              "bag-close",
+                              async () => {
+                                await closeLiveBag(storeId, bag.id);
+                                setBagTick((value) => value + 1);
+                              },
+                              bag.due > 0
+                                ? `${bag.orderNumber ?? "La bolsa"} pasa a despacho · queda ${liveMoney(bag.due)} por cobrar`
+                                : `${bag.orderNumber ?? "La bolsa"} pasa a despacho`,
+                            );
+                        },
+                      }
+                    : undefined
+                }
               />
             </TabsContent>
             <TabsContent value="products">
@@ -956,8 +1022,9 @@ function ScopedLiveConsolePage({
           <DialogHeader>
             <DialogTitle>Link de pago de {paymentLink?.name}</DialogTitle>
             <DialogDescription>
-              Comparte este enlace privado solo con este cliente. Permite acceder a sus apartados y
-              pagarlos.
+              {paymentLink?.bag
+                ? "Comparte este enlace privado solo con este cliente. Muestra su bolsa y le deja pagar lo que falta para enviarla."
+                : "Comparte este enlace privado solo con este cliente. Permite acceder a sus apartados y pagarlos."}
             </DialogDescription>
           </DialogHeader>
           <Input value={paymentLink?.url ?? ""} readOnly aria-label="Enlace privado de pago" />
@@ -965,7 +1032,7 @@ function ScopedLiveConsolePage({
             <LiveCopyButton text={paymentLink?.url ?? ""} label="Copiar enlace" size="default" />
             <Button asChild>
               <a
-                href={`https://wa.me/${toWhatsAppDigits(paymentLink?.phone)}?text=${encodeURIComponent(`Hola ${paymentLink?.name}, paga tus apartados aquí: ${paymentLink?.url}`)}`}
+                href={`https://wa.me/${toWhatsAppDigits(paymentLink?.phone)}?text=${encodeURIComponent(`Hola ${paymentLink?.name}, ${paymentLink?.bag ? "paga lo que falta de tu bolsa aquí" : "paga tus apartados aquí"}: ${paymentLink?.url}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >

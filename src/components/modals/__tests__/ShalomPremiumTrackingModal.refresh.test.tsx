@@ -15,7 +15,7 @@ jest.mock("@/services/shalomService", () => ({
   generateShalomTicketPdf: jest.fn().mockRejectedValue(new Error("sin pdf")),
 }));
 
-import { trackShalomShipment } from "@/services/shalomService";
+import { generateShalomTicketPdf, trackShalomShipment } from "@/services/shalomService";
 import ShalomPremiumTrackingModal from "../ShalomPremiumTrackingModal";
 
 const mockTrack = trackShalomShipment as jest.Mock;
@@ -56,6 +56,44 @@ it("sin syncedAt (backend viejo) no muestra la hora", async () => {
   await waitFor(() => expect(mockTrack).toHaveBeenCalled());
   await screen.findByText("01/11");
   expect(screen.queryByTestId("shalom-synced-at")).toBeNull();
+});
+
+it("muestra el texto original de Shalom (API oficial) junto al paso", async () => {
+  mockTrack.mockResolvedValue({
+    statuses: { estado: "Observado por aduana", message: "Observado por aduana", data: { transito: { fecha: "19/12" } } },
+  });
+  renderModal();
+  expect(await screen.findByTestId("shalom-status-text")).toHaveTextContent("Shalom: «Observado por aduana»");
+  expect(screen.getByText("19/12")).toBeInTheDocument();
+});
+
+it("avisa que la guía se anula en Shalom Pro (Powip no ofrece anularla)", async () => {
+  mockTrack.mockResolvedValue({ statuses: { data: { registrado: { fecha: "01/11" } } } });
+  renderModal();
+  expect(await screen.findByTestId("shalom-void-hint")).toHaveTextContent("hazlo en Shalom Pro");
+  expect(screen.queryByRole("button", { name: /anular/i })).toBeNull();
+});
+
+it("si el PDF falla con un 4xx, muestra el motivo del backend (no falla en silencio)", async () => {
+  mockTrack.mockResolvedValue({ statuses: { data: {} } });
+  (generateShalomTicketPdf as jest.Mock).mockRejectedValueOnce({
+    response: { status: 404, data: new Blob([JSON.stringify({ message: "No se encontró esa guía de Shalom en esta empresa." })]) },
+  });
+  renderModal();
+  expect(await screen.findByTestId("shalom-pdf-error")).toHaveTextContent("No se encontró esa guía de Shalom en esta empresa.");
+});
+
+it("si el PDF falla sin motivo, muestra el texto de reintento", async () => {
+  mockTrack.mockResolvedValue({ statuses: { data: {} } });
+  renderModal();
+  expect(await screen.findByTestId("shalom-pdf-error")).toHaveTextContent("Reintenta en unos momentos");
+});
+
+it("sin texto de Shalom no muestra la línea", async () => {
+  mockTrack.mockResolvedValue({ statuses: { data: { registrado: { fecha: "01/11" } } } });
+  renderModal();
+  await screen.findByText("01/11");
+  expect(screen.queryByTestId("shalom-status-text")).toBeNull();
 });
 
 it("la carga inicial no fuerza refresh", async () => {

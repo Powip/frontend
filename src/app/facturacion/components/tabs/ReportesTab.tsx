@@ -19,6 +19,7 @@ import type { DespatchAdvice } from "@/features/sunat/despatch-advice/types/desp
 import {
   GRE_REASON_LABEL,
   GRE_STATUS_LABEL,
+  GRE_VOIDED_IN_SOL_LABEL,
 } from "@/features/sunat/despatch-advice/utils/gre-form";
 import { useSunatDocumentPdf } from "@/features/sunat/sunat-document/hooks/use-sunat-document-pdf";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
@@ -240,7 +241,7 @@ function getReporteGuias(allGuias: DespatchAdvice[], scope: IssuerScope): Report
       guia.payload.recipient?.name ?? "",
       guia.payload.destination?.address ?? "",
       guia.payload.destination?.ubigeo ?? "",
-      GRE_STATUS_LABEL[guia.status] ?? guia.status,
+      guia.voidedInSolAt ? GRE_VOIDED_IN_SOL_LABEL : (GRE_STATUS_LABEL[guia.status] ?? guia.status),
       guia.sunatCode ?? "",
     ]),
   };

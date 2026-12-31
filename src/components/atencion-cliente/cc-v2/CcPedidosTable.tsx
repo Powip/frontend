@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton } from "@/components/orders/OrderDetailModal";
 import { CcPedidoPrevioAviso } from "./CcPedidoPrevioAviso";
+import { CcFlujosAviso } from "./CcFlujosAviso";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
 import { parseWhatsAppLastNotice } from "@/features/whatsapp/utils/last-notice.util";
@@ -56,6 +57,8 @@ const CANAL_COLORS: Record<string, string> = {
   releasit:           "bg-orange-100 text-orange-700",
   shopify_cod:        "bg-green-100 text-green-700",
   shopify_pagado:     "bg-emerald-100 text-emerald-700",
+  flujos_cod:         "bg-teal-100 text-teal-700",
+  flujos:             "bg-teal-50 text-teal-700",
   tiktok_live:        "bg-pink-100 text-pink-700",
   catalogo_cod:       "bg-indigo-100 text-indigo-700",
   google_sheets:      "bg-yellow-100 text-yellow-700",
@@ -292,6 +295,7 @@ export function CcPedidosTable({
                     )}
                   </div>
                   <CcPedidoPrevioAviso previo={order.ccPedidoPrevio} />
+                  <CcFlujosAviso confirmation={order.flujosConfirmation} />
                 </TableCell>
 
                 <TableCell className="text-xs">{phone}</TableCell>

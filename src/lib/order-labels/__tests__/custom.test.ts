@@ -13,7 +13,7 @@ it("dataFieldValue: el mismo texto que imprime la etiqueta; vacío = \"\"", () =
   expect(DATA_FIELD_KEYS.map((k) => dataFieldValue(k, o))).toEqual([
     "ORD-158663", "18/11/26", "", "POR DESPACHAR", "KUNCA", "WhatsApp", "María Fernanda Quispe Huamán", "984 111 222", "70123456", "Shalom Andahuaylas", "",
     "Andahuaylas", "Andahuaylas", "Apurímac", "Shalom", "Recojo en agencia", "KUNCA", "GE-202611-02552", "SH-998877", "Shalom Andahuaylas",
-    "123456", "Yape", "S/ 199.00", "S/ 30.00", "S/ 169.00", "3", "3", "Llamar antes de despachar."]);
+    "123456", "Yape", "S/ 199.00", "S/ 30.00", "S/ 169.00", "3", "3", "Llamar antes de despachar.", ""]);
   const p = renderOrder(ORD_158962);
   expect([dataFieldValue("guia", p), dataFieldValue("adelanto", p), dataFieldValue("nota", p)]).toEqual(["", "", ""]);
 });
@@ -44,6 +44,23 @@ it("dataFieldValue: retiro en tienda → modalidad «Retiro en tienda», sin dir
 it("{entrega} y {referencia} como variables", () =>
   expect(text(parse(customFieldsHtml(tpl([{ ...base, type: "text", text: "Entregar el {entrega} · {referencia}" }]), renderOrder({ ...ORD_155373, entrega: "20/11/26", referencia: "Frente al parque" }))).body))
     .toBe("Entregar el 20/11/26 · Frente al parque"));
+it("dataFieldValue «asesora»: nombre recortado; sin asesora, en blanco o de un servidor viejo (sin el campo) → \"\"", () => {
+  expect(dataFieldValue("asesora", renderOrder({ ...ORD_158663, asesora: "  Rosa Díaz " }))).toBe("Rosa Díaz");
+  expect(dataFieldValue("asesora", renderOrder({ ...ORD_158663, asesora: null }))).toBe("");
+  expect(dataFieldValue("asesora", renderOrder({ ...ORD_158663, asesora: "   " }))).toBe("");
+  expect(dataFieldValue("asesora", o)).toBe("");
+});
+it("campo propio «Asesora»: con asesora imprime «Asesora: Nombre»; sin asesora no deja un «Asesora:» colgando", () => {
+  const t = tpl([{ ...base, type: "data", field: "asesora" }]);
+  expect(text(parse(customFieldsHtml(t, renderOrder({ ...ORD_158663, asesora: "Rosa Díaz" }))).body)).toBe("Asesora: Rosa Díaz");
+  expect(customFieldsHtml(t, renderOrder({ ...ORD_158663, asesora: null }))).toBe("");
+  expect(customFieldsHtml(t, renderOrder({ ...ORD_158663, asesora: " " }))).toBe("");
+});
+it("{asesora} como variable; el texto raro del nombre se imprime como texto, no como HTML", () => {
+  const t = tpl([{ ...base, type: "text", text: "Vendió: {asesora}" }]);
+  expect(text(parse(customFieldsHtml(t, renderOrder({ ...ORD_158663, asesora: "Ana & <b>Lu</b> \"ñ\" 😀" }))).body)).toBe("Vendió: Ana & <b>Lu</b> \"ñ\" 😀");
+  expect(parse(customFieldsHtml(t, renderOrder({ ...ORD_158663, asesora: "<img src=x onerror=y>" }))).querySelector("img")).toBeNull();
+});
 it("dataFieldValue: una clave que no existe da \"\" (ni «undefined» ni propiedades heredadas)", () => {
   expect(dataFieldValue("clave" as DataFieldKey, o)).toBe("");
   expect(dataFieldValue("constructor" as DataFieldKey, o)).toBe("");

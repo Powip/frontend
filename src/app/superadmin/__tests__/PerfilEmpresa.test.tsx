@@ -76,6 +76,7 @@ const mockComprobantes = jest.fn();
 const mockActivacion = jest.fn();
 const mockFacturasCliente = jest.fn();
 const mockAvisosCliente = jest.fn();
+const mockCobrosFlow = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 const mockFicha = jest.fn();
@@ -123,6 +124,21 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useAvisosCliente: (userId: string | null) => {
     mockAvisosCliente(userId);
     return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  // «Cobros de Flow» se prueba en CobrosFlowFicha.test.tsx; acá, que se pide con el dueño.
+  useCobrosFlow: (userId: string | null) => {
+    mockCobrosFlow(userId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+}));
+
+// FEAT-38: la sección de partners de la pestaña «Integraciones». Su contenido se prueba en PartnersFicha.test.tsx; acá,
+// dónde aparece y con qué empresa la pide.
+const mockConexiones = jest.fn();
+jest.mock("@/hooks/usePartnerConnections", () => ({
+  useAdminPartnerConnections: (companyId: string | null) => {
+    mockConexiones(companyId);
+    return { data: [], isError: false, refetch: jest.fn() };
   },
 }));
 
@@ -204,6 +220,7 @@ beforeEach(() => {
   mockActivacion.mockReset();
   mockFacturasCliente.mockReset();
   mockAvisosCliente.mockReset();
+  mockCobrosFlow.mockReset();
   (toast as unknown as jest.Mock).mockClear();
   (toast.error as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
@@ -587,6 +604,21 @@ describe("ficha", () => {
     expect(mockAvisosCliente).not.toHaveBeenCalled();
   });
 
+  it("No cobrar: «Cobros de Flow» va en Suscripción y se pide para el dueño, también en una fila sin empresa", async () => {
+    const ficha = pintarPerfil(data.rows[0].key);
+    expect(mockCobrosFlow).not.toHaveBeenCalled();
+    await irA("Suscripción");
+    const cobros = within(ficha).getByRole("region", { name: "Cobros de Flow" });
+    expect(within(cobros).getByText("Cargando cobros de Flow…")).toBeInTheDocument();
+    expect(mockCobrosFlow).toHaveBeenLastCalledWith(data.rows[0].ownerId);
+  });
+
+  it("No cobrar: una ficha sin dueño no muestra «Cobros de Flow» ni los pide", () => {
+    pintarSuelto(fila("c1", { ownerId: null, client: clienteAdmin("u1") }), "suscripcion");
+    expect(screen.queryByRole("region", { name: "Cobros de Flow" })).not.toBeInTheDocument();
+    expect(mockCobrosFlow).not.toHaveBeenCalled();
+  });
+
   it("T5-4: una fila sin empresa no muestra «Operación» ni la pide", async () => {
     const ficha = pintarPerfil(data.rows[0].key);
     await irA("Ventas & GMV");
@@ -911,6 +943,36 @@ describe("integraciones (plan 18 F2)", () => {
       pintarPerfil("c2", "integraciones");
       expect(within(perfil()).getByText("sin datos de integraciones")).toBeInTheDocument();
     });
+  });
+});
+
+// FEAT-38 T1: las pruebas de partners que miraban el cajón de Clientes, ahora en la pestaña «Integraciones & Upsell».
+describe("integraciones con partners (FEAT-38)", () => {
+  beforeEach(() => {
+    mockConexiones.mockReset();
+  });
+
+  it("la pestaña de integraciones de una empresa muestra las integraciones con partners, con su empresa y sus tiendas", () => {
+    mockHooks.companies = consultaOk([
+      { id: "c1", name: "Empresa c1", userId: "u-c1", stores: [{ id: "s1", name: "Tienda Norte" }] },
+      { id: "c2", name: "Empresa c2", userId: "u-c2", stores: [] },
+    ]);
+    pintarPerfil("c1", "integraciones");
+    expect(within(perfil()).getByRole("heading", { name: "Integraciones con partners" })).toBeInTheDocument();
+    expect(mockConexiones).toHaveBeenCalledWith("c1");
+    // Con una sola tienda, el diálogo de «Conectar Wizybot» ya la trae elegida.
+    fireEvent.click(within(perfil()).getByRole("button", { name: "Conectar Wizybot" }));
+    expect(screen.getByLabelText("Tienda")).toHaveValue("s1");
+  });
+
+  it("sin empresa, o sin la empresa completa, no muestra integraciones con partners ni las pide", () => {
+    pintarPerfil("user:u9", "integraciones");
+    expect(within(perfil()).queryByRole("heading", { name: "Integraciones con partners" })).not.toBeInTheDocument();
+    vista.unmount();
+    mockHooks.companies = consultaCargando();
+    pintarPerfil("c1", "integraciones");
+    expect(within(perfil()).queryByRole("heading", { name: "Integraciones con partners" })).not.toBeInTheDocument();
+    expect(mockConexiones).not.toHaveBeenCalled();
   });
 });
 

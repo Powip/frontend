@@ -16,9 +16,10 @@ import { Input } from "@/components/ui/input";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import { updateDatosClienteCC } from "@/services/atencionClienteService";
 import { isJunkDni } from "@/utils/junk-document.util";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { channelLabel } from "@/utils/saleLabels";
 import { isJunkLocationValue } from "./ccDeliveryData";
+import { orderMethodLabel } from "@/utils/paymentMethodLabel";
 
 /** Nombres del DTO de ms-ventas: `city` es el departamento y `province` es la provincia. */
 type FieldKey =
@@ -279,7 +280,7 @@ export function CcLeadEditDialog({
                     {order.payments.map((payment) => (
                       <li key={payment.id} className="flex flex-wrap justify-between gap-2">
                         <span>
-                          {money(Number(payment.amount))} · {payment.paymentMethod} ·{" "}
+                          {money(Number(payment.amount))} · {orderMethodLabel(payment.paymentMethod)} ·{" "}
                           {payment.status === "PAID"
                             ? "Aprobado"
                             : payment.status === "PENDING"

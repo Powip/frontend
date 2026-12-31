@@ -10,6 +10,10 @@ test.each([
   ["/live/kunca?v=ana-111111", { channel: "LIVE", advisorCode: undefined, sellerCode: "ana-111111" }],
   ["/catalogo/kunca", { channel: "WHATSAPP", advisorCode: undefined, sellerCode: undefined }],
   ["/catalogo/kunca?a=ana-111111", { channel: "WHATSAPP", advisorCode: "ana-111111", sellerCode: undefined }],
+  // Punto 21: el link viejo /catalogo/{tienda} pasa a /live/{tienda}?canal=link y conserva canal y precio normal.
+  ["/live/kunca?canal=link", { channel: "WHATSAPP", advisorCode: undefined, sellerCode: undefined }],
+  ["/live/kunca?canal=otro", { channel: "LIVE", advisorCode: undefined, sellerCode: undefined }],
+  ["/live?canal=link", { channel: "WHATSAPP", advisorCode: undefined, sellerCode: undefined }],
 ])("%s", (path, expected) => {
   at(path);
   expect(liveEntryContext()).toEqual(expected);

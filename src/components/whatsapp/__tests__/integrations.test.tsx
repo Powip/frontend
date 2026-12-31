@@ -16,10 +16,11 @@ import {
 import { OrderWhatsAppMessages, OrderWhatsAppMessagesView } from "../OrderWhatsAppMessages";
 import { getWhatsAppConversationsByOrder } from "@/features/whatsapp/api/threads.api";
 
-let mockEmail = "joel@aranni.com.pe";
+let mockCrmAllowed = true;
 jest.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ auth: { user: { email: mockEmail } } }),
+  useAuth: () => ({ auth: { user: { email: "demo@tienda.pe" }, company: { id: "c1" } } }),
 }));
+jest.mock("@/hooks/useCrmPlan", () => ({ useCrmAccess: () => ({ data: { allowed: mockCrmAllowed } }) }));
 jest.mock("@/features/whatsapp/api/threads.api", () => ({
   getWhatsAppConversationsByOrder: jest.fn(),
 }));
@@ -58,13 +59,13 @@ describe("Mensajes de WhatsApp en la ficha del pedido", () => {
     expect(await screen.findByText(/No se pudieron cargar los mensajes de WhatsApp/)).toBeInTheDocument();
   });
 
-  it("sin acceso a la pestaña muestra los mensajes pero no «Abrir conversación»", async () => {
-    mockEmail = "demo@tienda.pe";
+  it("sin CRM muestra los mensajes pero no «Abrir conversación»", async () => {
+    mockCrmAllowed = false;
     byOrderMock.mockResolvedValueOnce(orderThreadsFixture);
     render(<OrderWhatsAppMessages orderId="order-4" />);
     expect(await screen.findAllByText(orderThreadsFixture[0].phone)).not.toHaveLength(0);
     expect(screen.queryByRole("link", { name: /Abrir conversación/ })).not.toBeInTheDocument();
-    mockEmail = "joel@aranni.com.pe";
+    mockCrmAllowed = true;
   });
 
   it("distingue vacío, error y contenido con acceso a la conversación real", () => {

@@ -53,6 +53,7 @@ describe("crearPedidoUrl", () => {
       crearPedidoUrl({ id: "c2", channel: "instagram", contactPhone: "1784", customerPhone: null }).split("?")[1],
     );
     expect(without.has("crmPhone")).toBe(false);
+    expect(without.has("crmPhoneHidden")).toBe(false);
   });
 });
 

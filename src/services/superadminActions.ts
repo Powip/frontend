@@ -8,6 +8,8 @@ import type {
   AdminPayment,
   AdminSubscription,
   BajaDeshecha,
+  CobroFlow,
+  CobrosFlow,
   LimaDay,
   ManualPaymentMethod,
   OfferChannel,
@@ -17,6 +19,7 @@ import type {
   TipoPago,
   VistaPreviaAddOn,
   VistaPreviaBaja,
+  VistaPreviaNoCobrar,
   VistaPreviaPago,
   VistaPreviaQuitarAddOn,
 } from "@/lib/superadmin/types";
@@ -252,6 +255,39 @@ export async function previsualizarBaja(subscriptionId: string, signal?: AbortSi
   const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-preview`, undefined, {
     timeout: TIMEOUT_VISTA_PREVIA_MS,
     signal,
+  });
+  return data;
+}
+
+// «No cobrar el próximo mes» (29-dic-2026): solo suscripciones de Flow. Pone en Flow un cupón 100 % de un uso; el
+// próximo cobro sale en 0, sin comprobante, y el período avanza como pagado.
+
+/** Las suscripciones de Flow del dueño (todas, con o sin empresa) con su próximo cobro y si se puede marcar. */
+export async function getCobrosFlow(userId: string, signal?: AbortSignal): Promise<CobrosFlow> {
+  const { data } = await axiosAuth.get(`${base()}/clients/${id(userId)}/flow-charges`, { signal });
+  return data;
+}
+
+/** Fecha y monto del próximo cobro leídos de Flow. No escribe nada. Llama a Flow: tope de 20 s. */
+export async function previsualizarNoCobrar(subscriptionId: string, signal?: AbortSignal): Promise<VistaPreviaNoCobrar> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge/preview`, undefined, {
+    timeout: TIMEOUT_PREVIEW_MS,
+    signal,
+  });
+  return data;
+}
+
+/** No cobra el próximo mes. Repetirla con el mismo requestId devuelve lo ya hecho; con otro, 409 si ya está marcado. */
+export async function noCobrarProximoMes(subscriptionId: string, body: { requestId: string; reason: string }): Promise<CobroFlow> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge`, body, ...argsDePaso());
+  return data;
+}
+
+/** Deshace el «no cobrar» antes del día del cobro (quita el cupón en Flow). */
+export async function deshacerNoCobrar(subscriptionId: string, body: { requestId: string; reason: string }): Promise<CobroFlow> {
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/skip-next-charge`, {
+    data: body,
+    ...configDePaso(),
   });
   return data;
 }

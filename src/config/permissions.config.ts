@@ -41,6 +41,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   "/ventas": [],
   "/comercial/ventas-chat": [],
   "/cotizaciones": [],
+  // Anticipos: el acceso real lo decide ms-ventas (GET /anticipos/acceso)
+  "/anticipos": [],
   "/leads-comerciales": ["VIEW_LEADS", "MANAGE_LEADS", "MANAGE_LEAD_TYPES"],
   "/metricas/leads": ["VIEW_LEADS", "MANAGE_LEADS"],
   "/registrar-venta": [],
@@ -76,7 +78,7 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
-  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
+  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, por empresa), no un permiso.
   "/equipo": [],
   // Punto de Venta: lo abre ms-ventas (GET /pos/acceso), no un permiso.
   "/punto-de-venta": [],
@@ -140,6 +142,8 @@ export const getRoutePermissions = (pathname: string): string[] => {
   // APPROVE_PAYMENTS («Aprobar pagos» en un rol personalizado) abre solo la pantalla /finanzas, no sus
   // subrutas. Sin VIEW_FINANCES esa pantalla muestra únicamente la cola de pagos por validar.
   if (pathname === "/finanzas" || pathname === "/finanzas/") return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
+  // Validar pagos (v2.0): se abre con VIEW_FINANCES o con APPROVE_PAYMENTS; el administrador decide el resto en ms-ventas.
+  if (pathname === "/finanzas/validar-pagos" || pathname.startsWith("/finanzas/validar-pagos/")) return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
   const route = Object.keys(ROUTE_PERMISSIONS).find(
     (route) => pathname === route || pathname.startsWith(route + "/"),
   );
@@ -213,23 +217,17 @@ export const isCourierRoute = (pathname: string): boolean =>
 export const WHATSAPP_TAB_ROUTE = "/configuracion/whatsapp";
 
 /**
- * Misma regla que CRM_ACCESS_EMAILS en ms-crm: lista de correos separada por comas; sin variable (o vacía)
- * solo entra joel@aranni.com.pe y "*" la abre a todos. Orden de Jairo (26-nov). Solo oculta la pestaña:
- * los avisos automáticos, el envío de comprobantes y las integraciones no dependen de esta lista.
+ * «WhatsApp y canales» (menú, tarjeta, ruta y avisos en pedidos) es parte del CRM: lo ve quien entra al CRM.
+ * Lo decide ms-crm (GET /crm/access: CRM pagado o regalado + rol o permiso del CRM); aquí no hay correos.
+ * Sin respuesta «allowed» (cargando o con error) queda cerrado.
  */
-export const DEFAULT_WHATSAPP_ACCESS_EMAILS = "joel@aranni.com.pe";
+export const canSeeWhatsAppTab = (crmAllowed?: boolean | null): boolean => crmAllowed === true;
 
-export const canSeeWhatsAppTab = (
-  email?: string | null,
-  raw: string | undefined = process.env.NEXT_PUBLIC_WHATSAPP_ACCESS_EMAILS,
-): boolean => {
-  const list = (raw?.trim() ? raw : DEFAULT_WHATSAPP_ACCESS_EMAILS)
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  if (list.includes("*")) return true;
-  return !!email && list.includes(email.trim().toLowerCase());
-};
+/** Lo que el servidor ya respondió y la regla de rutas necesita (no sale del token). */
+export interface RouteAccessExtras {
+  /** ms-crm respondió allowed=true en GET /crm/access. */
+  crm?: boolean;
+}
 
 /** Módulo Repartidor (item 140): «Links repartidores» y «Códigos de entrega» (menú, rutas y pantallas). */
 export const DELIVERY_MODULE_ROUTES = [
@@ -238,7 +236,7 @@ export const DELIVERY_MODULE_ROUTES = [
 ];
 
 /**
- * Misma regla que canSeeWhatsAppTab: lista de correos separada por comas; sin variable (o vacía) solo entra
+ * Lista de correos separada por comas; sin variable (o vacía) solo entra
  * joel@aranni.com.pe y "*" la abre a todos. Orden de Jairo (2-dic). ms-ventas aplica la misma lista
  * (DELIVERY_MODULE_ACCESS_EMAILS) a los endpoints de gestión; el portal público del repartidor no se restringe.
  */
@@ -258,7 +256,7 @@ export const canSeeDeliveryModule = (
 
 /**
  * Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). Quién lo ve no se decide aquí: lo dice
- * ms-ventas en GET /equipo/acceso (lista TEAM_MODULE_ACCESS_EMAILS), sin variable en Vercel. El menú se
+ * ms-ventas en GET /equipo/acceso (por empresa, sin lista de correos), sin variable en Vercel. El menú se
  * oculta si esa llamada falla o responde que no (useEquipoAcceso), y las pantallas muestran el 403.
  */
 export const TEAM_MODULE_ROUTE = "/equipo";
@@ -317,9 +315,13 @@ export const canSeePauSeguridad = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
-export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
-  // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
-  if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
+export const hasRouteAccess = (
+  pathname: string,
+  user: RouteAccessUser | undefined,
+  extras: RouteAccessExtras = {},
+): boolean => {
+  // Van antes que superadmin a propósito: un superadmin sin CRM en su empresa tampoco las ve.
+  if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(extras.crm)) return false;
   if (
     DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) &&
     !canSeeDeliveryModule(user?.email)

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import LiveAgreementEditor, { agreementDraft, draftAgreement, type AgreementDraft } from "./LiveAgreementEditor";
 import LiveCopyButton from "./LiveCopyButton";
+import LiveCreatorPacksSettings from "./LiveCreatorPacksSettings";
 import LiveSellerAccessCard, { IssuedLinkDialog, type IssuedLink } from "./LiveSellerAccessCard";
 import LiveSellerSalesView from "./LiveSellerSales";
 import { LiveEmpty, LiveErrorBanner, LiveFieldError, LivePanel, LiveSaveState } from "./LiveShared";
@@ -30,7 +31,7 @@ import {
   updateLiveSellerProducts,
   updateLiveSuggestedAgreement,
 } from "./liveService";
-import type { LiveProduct, LiveSeller, LiveSellersData } from "./types";
+import type { LiveDiscountBearer, LiveProduct, LiveSeller, LiveSellersData } from "./types";
 
 /** Producto del live que se puede habilitar para una creadora (C2: por producto, no por variante). */
 export interface SellerProductOption {
@@ -297,12 +298,22 @@ export default function LiveSellersPanel({
         />
       ) : null}
       <SuggestedAgreement
-        key={JSON.stringify(data.suggestedAgreement)}
+        key={JSON.stringify([data.suggestedAgreement, data.discountBearer ?? "SELLER"])}
         storeId={storeId}
         value={data.suggestedAgreement}
+        bearer={data.discountBearer ?? "SELLER"}
         product={example}
         disabled={!canManage}
-        onSaved={(suggestedAgreement) => setData((d) => (d ? { ...d, suggestedAgreement } : d))}
+        onSaved={(suggestedAgreement, discountBearer) =>
+          setData((d) => (d ? { ...d, suggestedAgreement, discountBearer } : d))
+        }
+      />
+      <LiveCreatorPacksSettings
+        key={JSON.stringify(data.creatorPacks ?? null)}
+        storeId={storeId}
+        value={data.creatorPacks ?? { mode: "negocio", maxDiscountPct: 10 }}
+        disabled={!canManage}
+        onSaved={(creatorPacks) => setData((d) => (d ? { ...d, creatorPacks } : d))}
       />
       {agreementFor ? (
         <AgreementDialog
@@ -370,24 +381,37 @@ function Kpi({ label, value, hint, tone = "" }: { label: string; value: string; 
   );
 }
 
+const BEARER_OPTIONS: { value: LiveDiscountBearer; label: string; hint: string }[] = [
+  { value: "BUSINESS", label: "El negocio", hint: "La comisión se calcula sobre el precio de tienda, antes del descuento." },
+  {
+    value: "SELLER",
+    label: "El vendedor (se resta de su comisión)",
+    hint: "La comisión se calcula sobre lo que pagó el cliente (como hasta ahora).",
+  },
+];
+
 function SuggestedAgreement({
   storeId,
   value,
+  bearer,
   product,
   disabled,
   onSaved,
 }: {
   storeId: string;
   value: LiveSellersData["suggestedAgreement"];
+  bearer: LiveDiscountBearer;
   product: SellerProductOption | null;
   disabled: boolean;
-  onSaved: (agreement: LiveSellersData["suggestedAgreement"]) => void;
+  onSaved: (agreement: LiveSellersData["suggestedAgreement"], bearer: LiveDiscountBearer) => void;
 }) {
   const initial = useMemo(() => agreementDraft(value), [value]);
   const [draft, setDraft] = useState<AgreementDraft>(initial);
+  const [draftBearer, setDraftBearer] = useState<LiveDiscountBearer>(bearer);
   const [busy, setBusy] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const dirty = JSON.stringify(draftAgreement(draft)) !== JSON.stringify(draftAgreement(initial));
+  const dirty =
+    JSON.stringify(draftAgreement(draft)) !== JSON.stringify(draftAgreement(initial)) || draftBearer !== bearer;
   const invalid = !!agreementError(draftAgreement(draft));
   return (
     <LivePanel
@@ -395,7 +419,37 @@ function SuggestedAgreement({
       description="La comisión se acuerda con cada creadora (botón ⚙ Acuerdo). Esta es solo la propuesta que se carga al invitar a una nueva; después la ajustas con ella. No hay comisión por producto."
       aside={<LiveSaveState dirty={dirty} savedAt={savedAt} />}
     >
-      <LiveAgreementEditor value={draft} onChange={setDraft} product={product} disabled={disabled || busy} />
+      <LiveAgreementEditor
+        value={draft}
+        onChange={setDraft}
+        product={product}
+        disabled={disabled || busy}
+        bearer={draftBearer}
+      />
+      <div className="mt-4 grid gap-2 border-t pt-4">
+        <div>
+          <b className="block text-sm font-semibold">Si el vendedor da un código de descuento</b>
+          <small className="text-muted-foreground">
+            ¿Quién asume ese descuento? Vale para el precio live y las ofertas por volumen de lo que se vende con el
+            link de una creadora. Solo cambia las ventas nuevas; con «Monto fijo por prenda» no cambia nada.
+          </small>
+        </div>
+        <div role="group" aria-label="¿Quién asume ese descuento?" className="grid gap-2 sm:grid-cols-2">
+          {BEARER_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              disabled={disabled || busy}
+              aria-pressed={draftBearer === option.value}
+              onClick={() => setDraftBearer(option.value)}
+              className="rounded-xl border-[1.5px] px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60 aria-pressed:border-teal-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-900 disabled:opacity-60"
+            >
+              <b className="block font-semibold">{option.label}</b>
+              <small className="text-muted-foreground">{option.hint}</small>
+            </button>
+          ))}
+        </div>
+      </div>
       {disabled ? null : (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button
@@ -403,9 +457,9 @@ function SuggestedAgreement({
             onClick={async () => {
               setBusy(true);
               try {
-                const saved = await updateLiveSuggestedAgreement(storeId, draftAgreement(draft));
+                const saved = await updateLiveSuggestedAgreement(storeId, draftAgreement(draft), draftBearer);
                 setSavedAt(new Date().toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" }));
-                onSaved(saved.suggestedAgreement);
+                onSaved(saved.suggestedAgreement, saved.discountBearer ?? draftBearer);
                 toast.success("Comisión sugerida guardada");
               } catch (e) {
                 toast.error(liveError(e));
@@ -418,7 +472,14 @@ function SuggestedAgreement({
             Guardar comisión
           </Button>
           {dirty ? (
-            <Button variant="outline" disabled={busy} onClick={() => setDraft(initial)}>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setDraft(initial);
+                setDraftBearer(bearer);
+              }}
+            >
               Descartar
             </Button>
           ) : null}

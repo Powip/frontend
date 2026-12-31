@@ -29,7 +29,7 @@ import { createIframeMeasurer } from "@/lib/order-labels/measure";
 import { paginateLabel } from "@/lib/order-labels/paginator";
 import { printLabelDocument } from "@/lib/order-labels/print";
 import { labelSize, type LabelSize } from "@/lib/order-labels/sizes";
-import type { LabelOrder, LabelPaperSize, LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
+import { isBlockTextSize, type LabelOrder, type LabelPaperSize, type LabelTemplate, type LabelTipo } from "@/lib/order-labels/types";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { fetchLabelPayload, fetchLabelSampleOrderIds } from "@/services/orderLabelsService";
@@ -59,7 +59,7 @@ const PRINT_ERROR = "No se pudo abrir la impresión.";
 const PREVIEW_ERROR = "No se pudo armar la vista previa. Revisa el diseño o elige otro pedido.";
 
 const SMALL_BUTTON =
-  "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border bg-white px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border bg-background px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
 
 /** Lo que se ve en el escenario y lo que imprime «Imprimir prueba»: todo sale del mismo cálculo. */
 interface PreviewResult {
@@ -89,23 +89,23 @@ function sampleOrdersQuery(companyId: string) {
 
 function PreviewErrorIndicator() {
   return (
-    <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-amber-600">
+    <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-amber-600 dark:text-amber-400">
       <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
       {PREVIEW_ERROR}
     </span>
   );
 }
 
-function FitIndicator({ pages, overflow }: { pages: number; overflow: boolean }) {
+function FitIndicator({ pages, overflow, enlarged = false }: { pages: number; overflow: boolean; enlarged?: boolean }) {
   const ok = !overflow && pages <= 1;
   const text = overflow
-    ? "El contenido no entra. Desactiva campos o usa un tamaño mayor."
+    ? `El contenido no entra. Desactiva campos o usa un tamaño mayor.${enlarged ? " También puedes bajar el «Tamaño del texto» de algún bloque." : ""}`
     : pages > 1
       ? `Este pedido ocupa ${pages} etiquetas (con continuación)`
       : "Entra en 1 etiqueta";
   const Icon = ok ? Check : AlertTriangle;
   return (
-    <span className={cn("flex items-center gap-1.5 text-[12.5px] font-medium", ok ? "text-emerald-600" : "text-amber-600")}>
+    <span className={cn("flex items-center gap-1.5 text-[12.5px] font-medium", ok ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400")}>
       <Icon className="size-4 shrink-0" aria-hidden="true" />
       {text}
     </span>
@@ -243,7 +243,7 @@ export function LivePreview({
             aria-label="Pedido para la vista previa"
             value={pedido.id}
             onChange={(event) => setSelectedId(event.target.value)}
-            className="w-full rounded-[9px] border bg-white px-2.5 py-2 text-[13px]"
+            className="w-full rounded-[9px] border bg-background px-2.5 py-2 text-[13px]"
           >
             {options.map((o) => (
               <option key={o.id} value={o.id}>
@@ -260,13 +260,13 @@ export function LivePreview({
         <LabelPreviewStage sheets={shown.sheets} sheetMm={shown.sheetMm} maxWidthPx={STAGE_MAX_WIDTH_PX} />
       ) : (
         <div className={PREVIEW_STAGE_CLASS} style={PREVIEW_STAGE_STYLE}>
-          <Skeleton className="h-[380px] w-[260px] rounded-none bg-white/70" />
+          <Skeleton className="h-[380px] w-[260px] rounded-none bg-white/70 dark:bg-white/20" />
         </div>
       )}
 
       <div className="mt-2.5 flex items-center justify-between gap-3">
         <div aria-live="polite">
-          {shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} />}
+          {shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} enlarged={shown.template.config.blocks.some((b) => isBlockTextSize(b.size))} />}
           {!shown && failed && <PreviewErrorIndicator />}
         </div>
         {legend && <span className="text-right text-[11.5px] text-muted-foreground">{legend}</span>}

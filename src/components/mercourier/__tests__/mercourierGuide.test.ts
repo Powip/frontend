@@ -51,6 +51,15 @@ describe("datos de MERCourier desde la venta", () => {
     expect(matchMercourierDistrict(null, "Miraflores")).toBe("");
   });
 
+  it.each(["Lurigancho", "Lurigancho Chosica", "Lurigancho-Chosica", "Chosica"])("«%s» es el mismo distrito, lo llame como lo llame MERCourier", (district) => {
+    for (const name of ["Lurigancho", "Chosica", "Lurigancho - Chosica"]) {
+      const conChosica = { ...catalog, districts: [...catalog.districts, { name, rates: { normal: 22 } }] } as unknown as MercourierCatalog;
+      expect(matchMercourierDistrict(conChosica, district)).toBe(name);
+      expect(matchMercourierDistrict(conChosica, "San Juan de Lurigancho")).toBe("San Juan de Lurigancho");
+    }
+    expect(matchMercourierDistrict(catalog, district)).toBe("");
+  });
+
   it("deja el celular en 9 dígitos", () => {
     expect(mercourierPhone("+51 987 654 321")).toBe("987654321");
     expect(mercourierPhone("987-654-321")).toBe("987654321");

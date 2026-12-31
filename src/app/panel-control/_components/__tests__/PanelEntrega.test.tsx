@@ -12,6 +12,9 @@ import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel
 import { MobileBottomNav } from "../shell/MobileBottomNav";
 import { PanelShell } from "../shell/PanelShell";
 
+// El bloque Equipo (Comisiones v7) usa la sesión real; aquí no se prueba.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
+
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
 jest.mock("next/link", () => ({
   __esModule: true,

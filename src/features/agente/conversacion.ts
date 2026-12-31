@@ -8,6 +8,8 @@ export interface MensajeChat {
   texto: string;
   /** Respuesta de error local (no se manda como historial). */
   error?: boolean;
+  /** La respuesta de error trae el botón «Nuevo chat» (la conversación ya es demasiado larga). */
+  ofreceChatNuevo?: boolean;
   /** Mensaje que el chat escribió solo (tras recargar o abrir una pantalla para seguir revisando). */
   automatico?: boolean;
   navegar?: { ruta: string; nombre: string; seguir?: boolean } | null;
@@ -17,6 +19,13 @@ export interface MensajeChat {
   errorAccion?: string;
   reporte?: AgenteReporte | null;
   sugerencias?: string[];
+  fuente?: string | null;
+  enlace?: string | null;
+  aviso?: string | null;
+  aprendizaje?: { texto: string; categoria: string } | null;
+  estadoAprendizaje?: "guardando" | "guardada" | "propuesta" | "descartada";
+  errorAprendizaje?: string;
+  voto?: "util" | "no_util";
 }
 
 /** Últimos turnos válidos para que el agente entienda «estos pedidos» o «sigue sin funcionar». */
@@ -93,6 +102,21 @@ export function guardarChat(clave: string, chat: ChatGuardado): void {
   } catch {
     /* sin almacenamiento: la conversación vive solo en memoria */
   }
+}
+
+/** Chat recién empezado: sin mensajes, sin conversación en el servidor, sin recarga pendiente ni automáticos. */
+export function chatVacio(abierto: boolean): ChatGuardado {
+  return { mensajes: [], conversacionId: undefined, abierto, recargaPendienteEn: undefined, automaticos: 0 };
+}
+
+/** Acciones que siguen esperando un «Confirmar» en esta conversación. */
+export function accionesPendientes(mensajes: MensajeChat[]): string[] {
+  return mensajes.flatMap((m) => (m.accion && m.estadoAccion === "pendiente" ? [m.accion.id] : []));
+}
+
+/** ¿Hay una acción confirmándose ahora mismo? Vaciar el chat en ese momento escondería el resultado. */
+export function hayConfirmandose(mensajes: MensajeChat[]): boolean {
+  return mensajes.some((m) => m.estadoAccion === "confirmando");
 }
 
 /** ¿Hay que seguir solo tras la recarga? Solo si el pedido de recargar es reciente. */

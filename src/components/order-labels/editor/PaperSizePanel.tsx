@@ -39,7 +39,7 @@ const PRINTER_WARNING = "Configura en tu impresora el mismo tamaño de papel. Si
 
 const PER_SHEET_OPTIONS = [1, 2, 4] as const;
 
-const SEG_BUTTON = "rounded-[10px] border bg-white px-3 py-2 text-left";
+const SEG_BUTTON = "rounded-[10px] border bg-background px-3 py-2 text-left";
 const SEG_SELECTED = "border-primary bg-primary/10 ring-1 ring-inset ring-primary";
 
 /** «50 × 80 mm · personalizada» o «50 × alto automático · personalizada» (rollo continuo). */
@@ -107,7 +107,7 @@ export function PaperSizePanel({ tipo, template, paperSizes, onChange, onCreateS
                 aria-label={`Editar medida ${own.nombre}`}
                 data-size-edit={own.id}
                 onClick={() => onEditSize(own.id)}
-                className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-md text-muted-foreground hover:bg-white hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Pencil className="size-[13px]" aria-hidden="true" />
               </button>
@@ -149,7 +149,7 @@ export function PaperSizePanel({ tipo, template, paperSizes, onChange, onCreateS
         </div>
       )}
 
-      <div className="mt-3.5 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800">
+      <div className="mt-3.5 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div>{PRINTER_WARNING}</div>
       </div>

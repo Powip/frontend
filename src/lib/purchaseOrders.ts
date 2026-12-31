@@ -521,6 +521,14 @@ export function newReceiveLot(quantity = ""): ReceiveLotDraft {
   return { key: `lote-${receiveLotSeq}`, lotNumber: "", expiresAt: "", comment: "", quantity };
 }
 
+/**
+ * El lote es opcional al recibir: sin número, vencimiento ni comentario, esas unidades entran «sin lote» y el lote se
+ * registra después en la ficha del producto. Escrito a medias, se pide lo que falta.
+ */
+export function isEmptyReceiveLot(lot: ReceiveLotDraft): boolean {
+  return !lot.lotNumber.trim() && !lot.expiresAt.trim() && !lot.comment.trim();
+}
+
 /** Entero ≥ 0 de lo que se tipea (vacío = 0; `null` si no es un entero). */
 function wholeOrZero(text: string): number | null {
   const clean = text.trim();
@@ -578,7 +586,7 @@ export function receiveQuantity(line: ReceiveDraftLine): number | null {
   return wholeOrZero(line.quantity);
 }
 
-/** Por qué la línea no se puede enviar; `null` si está bien. Con lotes: número y vencimiento de cada lote con unidades. */
+/** Por qué la línea no se puede enviar; `null` si está bien. Con lotes: número y vencimiento de cada lote con unidades que no esté vacío. */
 export function receiveLineProblem(line: ReceiveDraftLine): string | null {
   const quantity = receiveQuantity(line);
   if (quantity === null) return "Escribe un número entero.";
@@ -587,7 +595,7 @@ export function receiveLineProblem(line: ReceiveDraftLine): string | null {
   if (line.lots) {
     const dates = new Map<string, string>();
     for (const lot of line.lots) {
-      if (!wholeOrZero(lot.quantity)) continue;
+      if (!wholeOrZero(lot.quantity) || isEmptyReceiveLot(lot)) continue;
       const problem = newLotProblem(lot);
       if (problem) return problem;
       const key = lotKey(lot.lotNumber);
@@ -788,13 +796,18 @@ export function buildReceiveLines(draft: ReceiveDraftLine[]): ReceivePurchaseOrd
       const codes = receiveCodeSlots(line).map((code) => code.trim());
       return [{ itemId: line.itemId, quantity: receiveQuantity(line) ?? 0, ...(line.unitMode ? { codes } : {}) }];
     }
-    return line.lots.map((lot) => ({
-      itemId: line.itemId,
-      quantity: wholeOrZero(lot.quantity) ?? 0,
-      lotNumber: lot.lotNumber.trim(),
-      expiresAt: lot.expiresAt,
-      ...(lot.comment.trim() ? { lotComment: lot.comment.trim() } : {}),
-    }));
+    return line.lots.map((lot): ReceivePurchaseOrderLineInput => {
+      const quantity = wholeOrZero(lot.quantity) ?? 0;
+      // Lote vacío: esas unidades entran «sin lote».
+      if (isEmptyReceiveLot(lot)) return { itemId: line.itemId, quantity };
+      return {
+        itemId: line.itemId,
+        quantity,
+        lotNumber: lot.lotNumber.trim(),
+        expiresAt: lot.expiresAt,
+        ...(lot.comment.trim() ? { lotComment: lot.comment.trim() } : {}),
+      };
+    });
   }).filter((line) => line.quantity > 0);
 }
 

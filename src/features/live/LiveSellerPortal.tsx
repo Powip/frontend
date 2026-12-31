@@ -1,9 +1,11 @@
 "use client";
 
 import { Loader2, LogOut } from "lucide-react";
+import QRCode from "qrcode";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import LiveCopyButton from "./LiveCopyButton";
+import LiveSellerPacks from "./LiveSellerPacks";
 import { saleRows } from "./LiveSellerSales";
 import { LiveFieldError } from "./LiveShared";
 import { agreementText } from "./liveCommission";
@@ -333,10 +335,11 @@ function limaTime(iso: string) {
   }).format(new Date(iso));
 }
 
-type Tab = "today" | "products" | "sales" | "earnings";
+type Tab = "today" | "products" | "packs" | "sales" | "earnings";
 const TABS: [Tab, string][] = [
   ["today", "Hoy"],
   ["products", "Mis productos"],
+  ["packs", "Mis packs"],
   ["sales", "Mis ventas"],
   ["earnings", "Mis ganancias"],
 ];
@@ -395,6 +398,18 @@ function Portal({
     );
   const s = me.stats;
   const onAir = !!me.seller.onAir;
+  /** QR del link de la creadora (el mismo que se ve arriba) para pegarlo en pantalla o en un afiche. */
+  async function downloadQr() {
+    try {
+      const url = await QRCode.toDataURL(link, { width: 600, margin: 2 });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `qr-${me!.seller.code}.png`;
+      a.click();
+    } catch {
+      setError("No pudimos generar el QR. Intenta de nuevo.");
+    }
+  }
   // C5: «Estoy en vivo» / «Terminar live».
   async function toggleLive() {
     if (switching) return;
@@ -486,6 +501,9 @@ function Portal({
                   label="Copiar comentario"
                   size="default"
                 />
+                <Button variant="outline" onClick={() => void downloadQr()}>
+                  Descargar QR
+                </Button>
               </div>
             </section>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -544,6 +562,9 @@ function Portal({
               Tu acuerdo: {agreementText(me.seller.agreement)}. Si necesitas otro producto, pídeselo al negocio.
             </p>
           </section>
+        ) : null}
+        {tab === "packs" ? (
+          <LiveSellerPacks slug={slug} session={session} sellerName={me.seller.name} onExpired={onExpired} />
         ) : null}
         {tab === "sales" ? (
           <section className="rounded-2xl border bg-white p-5 shadow-sm">

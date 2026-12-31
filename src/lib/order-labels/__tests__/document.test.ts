@@ -98,8 +98,9 @@ describe("CSS de la etiqueta", () => {
     expect(parsed.querySelectorAll("link, script")).toHaveLength(0);
     expect(parsed.querySelector('meta[charset="utf-8"]')).not.toBeNull();
   });
-  it("zona de silencio: el Code128 se centra en su caja", () => {
-    expect(LABEL_CSS).toContain(".lbl .bc svg{display:block;margin:0 auto");
+  it("el Code128 va a la izquierda como en el mockup (la zona de silencio va dentro del SVG)", () => {
+    expect(LABEL_CSS).toContain(".lbl .bc svg{display:block;max-width:100%}");
+    expect(LABEL_CSS).not.toContain(".lbl .bc svg{display:block;margin:0 auto");
   });
   it("despacho: reglas del marco, grande, medio, dos columnas y pie del mockup", () => {
     for (const rule of [

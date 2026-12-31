@@ -82,14 +82,17 @@ describe("Ventas por chat · pantallas por rol", () => {
       "Hoy · Llamadas",
       "Hoy · Agenda",
       "Hoy · Embudo",
+      "Hoy · Rompe vistos",
       "Qué vendemos · Guion y material",
-      "Qué vendemos · Objeciones",
+      "Qué vendemos · Objeciones y respuestas",
+      "Qué vendemos · Productos en venta",
       "Qué vendemos · Ficha de venta",
       "Automático · Seguimientos",
       "Automático · Difusiones",
       "Automático · Pau",
       "Resultados · Equipo",
       "Resultados · Auditoría",
+      "Ajustes · Equipo y colas",
       "Ajustes · Ajustes",
     ]);
     expect(screen.getByRole("combobox", { name: "Pantalla de Ventas por chat" })).toHaveValue("/comercial/ventas-chat/bandeja");
@@ -101,9 +104,11 @@ describe("Ventas por chat · pantallas por rol", () => {
     const labels = await opciones();
     expect(labels).toContain("Hoy · Bandeja");
     expect(labels).toContain("Qué vendemos · Ficha de venta");
+    // «Productos en venta» la ve todo el equipo; solo la cambia supervisora o administradora.
+    expect(labels).toContain("Qué vendemos · Productos en venta");
     // La vendedora entra a «Guion y material» para ver y agregar material de venta.
     expect(labels).toContain("Qué vendemos · Guion y material");
-    for (const label of ["Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
+    for (const label of ["Objeciones y respuestas", "Equipo", "Auditoría", "Equipo y colas", "Ajustes"]) {
       expect(labels.some((l) => l?.endsWith(` · ${label}`))).toBe(false);
     }
   });

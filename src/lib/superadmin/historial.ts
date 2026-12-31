@@ -124,6 +124,19 @@ function bajaDeshecha(d: Detalle): string {
   ])}`;
 }
 
+/** «No cobrar el próximo mes» (29-dic-2026): el detalle trae plan, chargeDate y amount. */
+function cobroSaltado(d: Detalle): string {
+  const dia = texto(d.chargeDate);
+  const monto = numero(d.amount);
+  const plan = texto(d.plan);
+  return `No cobrar${dia ? ` el ${diaCorto(dia, true)}` : " el próximo mes"}${monto && monto > 0 ? ` (${soles(monto)})` : ""}${plan ? ` · ${plan}` : ""}`;
+}
+
+function cobroSaltadoDeshecho(d: Detalle): string {
+  const dia = texto(d.chargeDate);
+  return `Deshizo «no cobrar»${dia ? ` del ${diaCorto(dia, true)}` : ""}: Flow cobra normal`;
+}
+
 function corteInmediato(d: Detalle): string {
   const perdidos = numero(d.lostDays);
   if (perdidos === null || perdidos <= 0) return "Cortó el acceso ahora";
@@ -243,6 +256,10 @@ export function textoAccion(a: AdminAction, cuenta?: string | null): string {
       return bajaDeshecha(d);
     case "CANCELED_NOW":
       return corteInmediato(d);
+    case "CHARGE_SKIPPED":
+      return cobroSaltado(d);
+    case "CHARGE_SKIP_UNDONE":
+      return cobroSaltadoDeshecho(d);
     case "USER_DEACTIVATED":
       return `Desactivó la cuenta${deLaCuenta(cuenta)}`;
     case "USER_REACTIVATED":
@@ -282,6 +299,7 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "extensiones", label: "Extensiones", acciones: ["SUBSCRIPTION_EXTENDED"] },
   { id: "planes", label: "Cambios de plan", acciones: ["PLAN_CHANGED", "PLAN_CHANGE_UNDONE"] },
   { id: "bajas", label: "Bajas", acciones: ["CANCEL_SCHEDULED", "CANCEL_UNDONE", "CANCELED_NOW"] },
+  { id: "no-cobrar", label: "No cobrar", acciones: ["CHARGE_SKIPPED", "CHARGE_SKIP_UNDONE"] },
   { id: "addons", label: "Add-ons", acciones: ["ADDON_ADDED", "ADDON_REMOVED"] },
   { id: "exenciones", label: "Exenciones", acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] },
   { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },

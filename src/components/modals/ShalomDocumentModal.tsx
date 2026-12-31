@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { generateShalomTicketPdf, generateShalomLabelPdf } from "@/services/shalomService";
+import { shalomDocumentErrorMessage } from "@/components/shalom/shalomDocumentError";
 import { useAuth } from "@/contexts/AuthContext";
 import { buildWhatsAppUrl, toWhatsAppNumber } from "@/utils/whatsapp/build-whatsapp-url";
 import { trackingUrlFor } from "@/app/centro-envios/components/shipmentUtils";
@@ -115,12 +116,14 @@ export function useShalomDocumentViewer(
         const url = URL.createObjectURL(blob);
         urlsRef.current.push(url);
         setDocs((prev) => ({ ...prev, [tab]: { url, blob, loading: false, error: false, errorMessage: null, fetched: true } }));
-      } catch {
+      } catch (error) {
+        // El motivo de ms-integrations (p. ej. «No se encontró esa guía de Shalom en esta empresa.») se muestra tal cual.
+        const reason = await shalomDocumentErrorMessage(error);
         if (generation !== requestGeneration.current) return;
         const docLabel = tab === "comprobante" ? "comprobante" : "rótulo";
         setDocs((prev) => ({ ...prev, [tab]: {
           url: null, blob: null, loading: false, error: true, fetched: true,
-          errorMessage: `No se pudo cargar el ${docLabel} de Shalom. Reintenta en unos momentos.`,
+          errorMessage: reason ?? `No se pudo cargar el ${docLabel} de Shalom. Reintenta en unos momentos.`,
         } }));
       }
     },

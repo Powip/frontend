@@ -17,7 +17,9 @@ import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
   getGreSettingsApi,
+  getUbigeoApi,
   listDespatchAdvicesApi,
+  markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
@@ -44,8 +46,10 @@ jest.mock("@/features/sunat/despatch-advice/api/despatch-advice.api", () => ({
   downloadDespatchAdviceCdrApi: jest.fn(),
   downloadDespatchAdviceXmlApi: jest.fn(),
   getGreSettingsApi: jest.fn(),
+  getUbigeoApi: jest.fn(),
   listAllDespatchAdvicesApi: jest.fn(),
   listDespatchAdvicesApi: jest.fn(),
+  markDespatchAdviceVoidedInSolApi: jest.fn(),
   refreshDespatchAdviceStatusApi: jest.fn(),
   sendDespatchAdviceApi: jest.fn(),
 }));
@@ -145,6 +149,16 @@ beforeEach(() => {
   jest.mocked(getGreSettingsApi).mockResolvedValue(SETTINGS);
   jest.mocked(listDespatchAdvicesApi).mockResolvedValue({ items: [ACCEPTED, REJECTED, PENDING, SENT], total: 4, page: 1, pageSize: 20 });
   mockToDataURL.mockResolvedValue("data:image/png;base64,QR");
+  // Catálogo INEI de ms-sunat: nombres por código de ubigeo.
+  jest.mocked(getUbigeoApi).mockImplementation(async (ubigeo: string) => {
+    const names: Record<string, [string, string, string]> = {
+      "150101": ["LIMA", "LIMA", "LIMA"],
+      "150122": ["LIMA", "LIMA", "MIRAFLORES"],
+    };
+    const found = names[ubigeo];
+    if (!found) throw new Error("404");
+    return { ubigeo, department: found[0], province: found[1], district: found[2] };
+  });
 });
 
 describe("GuiasTab", () => {
@@ -170,6 +184,74 @@ describe("GuiasTab", () => {
     expect(within(sent).getByText("Enviada a SUNAT")).toBeInTheDocument();
     expect(within(sent).getByRole("button", { name: /Consultar estado/ })).toBeInTheDocument();
     expect(screen.queryByTestId("gre-mode-banner")).not.toBeInTheDocument();
+  });
+
+  it("solo una guía aceptada (con o sin observaciones) y sin marcar ofrece «Dada de baja en SOL»", async () => {
+    const observed = advice("T001-00000005", { status: "ACCEPTED_WITH_OBSERVATION", observations: ["4398 - placa no encontrada"] });
+    const voided = advice("T001-00000006", { voidedInSolAt: "2026-12-29T15:00:00Z", voidedInSolReason: "Dirección equivocada" });
+    jest.mocked(listDespatchAdvicesApi).mockResolvedValue({ items: [ACCEPTED, REJECTED, PENDING, SENT, observed, voided], total: 6, page: 1, pageSize: 20 });
+    setup();
+
+    const button = { name: /Dada de baja en SOL/ };
+    expect(within(await row("T001-00000001")).getByRole("button", button)).toBeInTheDocument();
+    expect(within(await row("T001-00000005")).getByRole("button", button)).toBeInTheDocument();
+    for (const number of ["T001-00000002", "T001-00000003", "T001-00000004", "T001-00000006"]) {
+      expect(within(await row(number)).queryByRole("button", button)).not.toBeInTheDocument();
+    }
+    const voidedRow = await row("T001-00000006");
+    expect(within(voidedRow).getByText("Dada de baja (SOL)")).toBeInTheDocument();
+    expect(within(voidedRow).getByText("Dada de baja en SUNAT SOL: Dirección equivocada")).toBeInTheDocument();
+  });
+
+  it("marca la guía como dada de baja en SOL solo al confirmar, con el motivo, y refresca la lista", async () => {
+    jest.mocked(markDespatchAdviceVoidedInSolApi).mockResolvedValue({ ...ACCEPTED, voidedInSolAt: "2026-12-29T15:00:00Z" });
+    const user = setup();
+
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: /Dada de baja en SOL/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Powip no puede anular guías en SUNAT/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(markDespatchAdviceVoidedInSolApi).not.toHaveBeenCalled();
+
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: /Dada de baja en SOL/ }));
+    const again = await screen.findByRole("dialog");
+    await user.type(within(again).getByLabelText("Motivo de la baja"), "Dirección equivocada");
+    const calls = jest.mocked(listDespatchAdvicesApi).mock.calls.length;
+    await user.click(within(again).getByRole("button", { name: "Sí, ya la di de baja" }));
+
+    await waitFor(() => expect(markDespatchAdviceVoidedInSolApi).toHaveBeenCalledWith("id-T001-00000001", "Dirección equivocada"));
+    expect(markDespatchAdviceVoidedInSolApi).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("T001-00000001 quedó como dada de baja en SUNAT SOL. Ya puedes emitir otra guía para ORD-1001."));
+    await waitFor(() => expect(jest.mocked(listDespatchAdvicesApi).mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("si ms-sunat no deja marcarla (ya marcada o no aceptada) lo explica y deja el diálogo abierto", async () => {
+    jest.mocked(markDespatchAdviceVoidedInSolApi).mockRejectedValue(
+      Object.assign(new Error("409"), {
+        isAxiosError: true,
+        response: { status: 409, data: { code: "GRE_NO_SE_PUEDE_MARCAR_BAJA", message: "Esta guía ya está marcada como dada de baja en SUNAT SOL." } },
+      }),
+    );
+    const user = setup();
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: /Dada de baja en SOL/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Sí, ya la di de baja" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Esta guía ya está marcada como dada de baja en SUNAT SOL."));
+    expect(markDespatchAdviceVoidedInSolApi).toHaveBeenCalledWith("id-T001-00000001", null);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("la dirección de destino larga se parte en líneas y no se monta sobre el estado", async () => {
+    const long = advice("T001-00000007", {
+      status: "ACCEPTED_WITH_OBSERVATION",
+      observations: ["4398 - El Número de placa no se encuentra en las bases consultadas, placa: AYD824"],
+      payload: { ...PAYLOAD, destination: { ubigeo: "150501", address: "Mercadillo de san Vicente de cañete bloque 2 puesto 56" } },
+    });
+    jest.mocked(listDespatchAdvicesApi).mockResolvedValue({ items: [long], total: 1, page: 1, pageSize: 20 });
+    setup();
+    const cell = within(await row("T001-00000007")).getByText("Mercadillo de san Vicente de cañete bloque 2 puesto 56");
+    expect(cell).toHaveClass("whitespace-normal", "break-words");
   });
 
   it("consulta el estado de una guía enviada y reenvía una pendiente", async () => {
@@ -218,6 +300,43 @@ describe("GuiasTab", () => {
     // El encabezado va a nombre del emisor elegido: RUC, razón social y dirección.
     expect(spec.issuer).toEqual({ name: "ACME S.A.C.", ruc: "20111111111", address: "Av. Arequipa 100, Lima" });
   });
+
+  it("el PDF lleva distrito, provincia y departamento de la partida y la llegada (también al reimprimir)", async () => {
+    const user = setup();
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1));
+    expect(getUbigeoApi).toHaveBeenCalledWith("150101", expect.anything());
+    expect(getUbigeoApi).toHaveBeenCalledWith("150122", expect.anything());
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.head).toEqual(["Punto", "Dirección", "Distrito", "Provincia", "Departamento", "Ubigeo", "Establec."]);
+    expect(places.rows).toEqual([
+      ["Partida", "Jr. Puno 890", "LIMA", "LIMA", "LIMA", "150101", "0001"],
+      ["Llegada", "Av. Larco 123", "MIRAFLORES", "LIMA", "LIMA", "150122", "—"],
+    ]);
+  });
+
+  it("si el catálogo de ubigeo no responde, igual imprime la guía (sin los nombres)", async () => {
+    jest.mocked(getUbigeoApi).mockRejectedValue(new Error("Network Error"));
+    const user = setup();
+    await user.click(within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" }));
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1));
+    expect(toast.error).not.toHaveBeenCalled();
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.rows[1]).toEqual(["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"]);
+  });
+
+  it("si el catálogo de ubigeo se queda colgado, imprime igual sin los nombres tras unos segundos", async () => {
+    jest.mocked(getUbigeoApi).mockReturnValue(new Promise(() => {}));
+    const user = setup();
+    const button = within(await row("T001-00000001")).getByRole("button", { name: "PDF de T001-00000001" });
+    await user.click(button);
+    // Mientras arma el PDF, el botón no acepta otro clic (no descarga dos veces).
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(mockDownloadPdf).toHaveBeenCalledTimes(1), { timeout: 6000 });
+    const places = mockDownloadPdf.mock.calls[0][0].tables.find((table: { title?: string }) => table.title === "Partida y llegada");
+    expect(places.rows[1]).toEqual(["Llegada", "Av. Larco 123", "—", "—", "—", "150122", "—"]);
+    await waitFor(() => expect(button).not.toBeDisabled());
+  }, 10000);
 
   it("sin ningún RUC activo no imprime la guía y lo avisa", async () => {
     const user = setup({});

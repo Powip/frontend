@@ -1,7 +1,10 @@
 import {
   chooseLivePhoto,
   dropLivePhoto,
+  forgetLivePhoto,
   galleryPhotos,
+  LIVE_DEFAULT_PHOTOS,
+  LIVE_MAX_PHOTOS,
   initialLivePhotos,
   livePhotosBody,
   livePhotosChanged,
@@ -51,10 +54,25 @@ describe("Fotos de POWIP Live (FEAT-32 M7, spec §7.13)", () => {
     expect(effective).toEqual({ explicit: true, chosen: [{ id: "m4", url: "https://cdn/x/4.jpg" }] });
   });
 
-  it("elegir hasta 3, ★ pasa a principal y quitar la última vuelve a las 3 primeras", () => {
+  it("el tope del live es una constante mayor que 3 y sin elección se ven solo las 3 por defecto", () => {
+    expect(LIVE_DEFAULT_PHOTOS).toBe(3);
+    expect(LIVE_MAX_PHOTOS).toBeGreaterThan(LIVE_DEFAULT_PHOTOS);
+    const many = Array.from({ length: LIVE_MAX_PHOTOS + 3 }, (_, n) => photo(n + 1));
+    expect(initialLivePhotos({ media: many }, STORE).chosen).toHaveLength(LIVE_DEFAULT_PHOTOS);
+    const ids = many.map((item) => item.id as string);
+    const explicit = initialLivePhotos({ media: many, livePhotos: [{ storeId: STORE, mediaIds: ids }] }, STORE);
+    expect(explicit.chosen).toHaveLength(LIVE_MAX_PHOTOS);
+    // con el tope lleno ya no deja elegir otra
+    expect(chooseLivePhoto(explicit, many[LIVE_MAX_PHOTOS])).toBe(explicit);
+    // con lugar, sí agrega, más allá de la tercera
+    const sinUna = dropLivePhoto(explicit, many[0].url, galleryPhotos(many));
+    expect(chooseLivePhoto(sinUna, many[LIVE_MAX_PHOTOS]).chosen).toHaveLength(LIVE_MAX_PHOTOS);
+  });
+
+  it("elegir más de 3, ★ pasa a principal y quitar la última vuelve a las 3 primeras", () => {
     const gallery = galleryPhotos(GALLERY);
     let state = initialLivePhotos({ media: GALLERY }, STORE);
-    expect(chooseLivePhoto(state, photo(4))).toBe(state); // ya hay 3
+    expect(chooseLivePhoto(state, photo(4)).chosen).toHaveLength(4); // ya no hay tope de 3
     state = dropLivePhoto(state, photo(2).url, gallery);
     expect(state.explicit).toBe(true);
     state = chooseLivePhoto(state, photo(4));
@@ -65,6 +83,17 @@ describe("Fotos de POWIP Live (FEAT-32 M7, spec §7.13)", () => {
     for (const n of [4, 1, 3]) state = dropLivePhoto(state, photo(n).url, gallery);
     expect(state).toEqual(resetLivePhotos(gallery));
     expect(state.explicit).toBe(false);
+  });
+
+  it("al eliminar una foto del producto: las elegidas la sueltan; sin elección se recalculan las 3 primeras", () => {
+    const after = galleryPhotos([photo(3), photo(2), photo(4)]);
+    const explicit = initialLivePhotos({ media: GALLERY, livePhotos: [{ storeId: STORE, mediaIds: ["m4", "m1"] }] }, STORE);
+    expect(urls(forgetLivePhoto(explicit, photo(1).url, after).chosen)).toEqual(["4.jpg"]);
+    const implicit = initialLivePhotos({ media: GALLERY }, STORE);
+    expect(forgetLivePhoto(implicit, photo(1).url, after)).toEqual({ explicit: false, chosen: after.map(({ id, url }) => ({ id, url })) });
+    // si era la única elegida, vuelve a las de por defecto
+    const single = { explicit: true, chosen: [{ id: "m1", url: photo(1).url }] };
+    expect(forgetLivePhoto(single, photo(1).url, after).explicit).toBe(false);
   });
 
   it("solo se guarda si cambió; sin elegir manda [] y cada foto va con su id (o null) y su URL", () => {

@@ -24,16 +24,10 @@ export function cuadresResumen(resumen: ResumenPanel): CuadresResumen {
     canales: cerca(canalFacturacion, vendi.facturacion) && canalVentas === vendi.ventas,
     dias: cerca(diaFacturacion, vendi.facturacion) && diaVentas === vendi.ventas,
     flujo:
-      cerca(
-        flujo.entregados.monto + flujo.enCurso.monto + flujo.rechazados.perdido,
-        vendi.facturacion,
-      ) &&
-      flujo.entregados.pedidos + flujo.enCurso.pedidos + flujo.rechazados.pedidos === vendi.ventas,
+      cerca(flujo.entregados.monto + flujo.enCurso.monto, vendi.facturacion) &&
+      flujo.entregados.pedidos + flujo.enCurso.pedidos === vendi.ventas,
     cobranza: cerca(
-      flujo.cobro.cobradoTotal +
-        flujo.cobro.porLiquidar +
-        meDeben.enCursoPorCobrar +
-        flujo.rechazados.perdido,
+      flujo.cobro.cobradoTotal + flujo.cobro.porLiquidar + meDeben.enCursoPorCobrar,
       vendi.facturacion,
     ),
   };

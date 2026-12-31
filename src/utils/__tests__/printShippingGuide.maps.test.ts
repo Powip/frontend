@@ -6,7 +6,7 @@ import { printShippingGuide } from "../printShippingGuide";
  * Guía") — el enlace de Google Maps va bajo la dirección de su pedido, con la
  * URL completa y escapada.
  */
-jest.mock("../printOrderLabel", () => ({ generateBarcode: () => "" }));
+jest.mock("../printCodes", () => ({ generateBarcode: () => "" }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn() } }));
 
 const MAPS_URL =

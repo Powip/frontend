@@ -16,8 +16,6 @@ interface OlvaResultsPanelProps {
   retryableCount: number;
   isPrinting: boolean;
   isPrintingOlvaLabels: boolean;
-  /** FEAT-40 F5: with the new labels modal on, the button says «de despacho» (decision 1); off, the old text. */
-  labelsEnabled?: boolean;
   onRetry: () => void;
   onClose: () => void;
   onPrintLabels: (orders: OrderDetail[]) => void;
@@ -36,7 +34,6 @@ export function OlvaResultsPanel({
   retryLabel = "Corregir y reintentar",
   isPrinting,
   isPrintingOlvaLabels,
-  labelsEnabled = false,
   onRetry,
   onClose,
   onPrintLabels,
@@ -88,7 +85,7 @@ export function OlvaResultsPanel({
             ) : (
               <Printer className="mr-2 size-4" />
             )}
-            {labelsEnabled ? "Imprimir etiquetas de despacho" : "Imprimir etiquetas"}
+            Imprimir etiquetas de despacho
           </Button>
           {onPrintGuide ? (
             <Button

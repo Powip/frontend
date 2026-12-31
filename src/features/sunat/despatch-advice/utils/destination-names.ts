@@ -29,6 +29,7 @@ const sameName = (a: string, b: string) => normalize(a) === normalize(b);
 /** Formas cortas habituales de distritos de Lima (las mismas que reconoce ms-sunat). */
 const DISTRICT_SHORT_NAMES: Record<string, string[]> = {
   "Ate": ["Ate Vitarte", "Vitarte"],
+  "Lurigancho": ["Chosica", "Lurigancho Chosica"],
   "Magdalena Del Mar": ["Magdalena"],
   "San Juan De Lurigancho": ["SJL"],
   "San Juan De Miraflores": ["SJM"],

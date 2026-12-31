@@ -13,6 +13,7 @@ const service = {
   createPayment: jest.fn(),
   createBatchPayment: jest.fn(),
   reviewPayment: jest.fn(),
+  reviewBatchPayment: jest.fn(),
   setLiquidationStatus: jest.fn(),
   logWhatsapp: jest.fn(),
   startAgencyReturn: jest.fn(),
@@ -29,6 +30,7 @@ jest.mock("@/services/courierLiquidationsService", () => {
     createPayment: (...args: unknown[]) => service.createPayment(...args),
     createBatchPayment: (...args: unknown[]) => service.createBatchPayment(...args),
     reviewPayment: (...args: unknown[]) => service.reviewPayment(...args),
+    reviewBatchPayment: (...args: unknown[]) => service.reviewBatchPayment(...args),
     setLiquidationStatus: (...args: unknown[]) => service.setLiquidationStatus(...args),
     logWhatsapp: (...args: unknown[]) => service.logWhatsapp(...args),
     startAgencyReturn: (...args: unknown[]) => service.startAgencyReturn(...args),
@@ -262,6 +264,31 @@ describe("auditoría 30-11", () => {
     const { user, dialog } = await openGuide(
       detail(pending, { orders: [order({ orderId: "a", orderNumber: "ORD-A", bucket: "retorno", status: "EN_ENVIO", returnStatus: "TRACKING_DEVUELTO" })] }),
     );
+    await user.click(within(rowOf(dialog, "ORD-A")).getByRole("button", { name: "Iniciar retorno" }));
+    const prompt = await screen.findByRole("dialog", { name: /Iniciar retorno de ORD-A/ });
+    await user.click(within(prompt).getByRole("button", { name: "Iniciar retorno" }));
+    await waitFor(() => expect(service.startAgencyReturn).toHaveBeenCalledWith("company-1", "g1", "a", { cost: undefined, notes: undefined }));
+  });
+
+  it("un pedido en envío (el cliente ya no lo quiere) también inicia su retorno; uno sin despachar no", async () => {
+    service.startAgencyReturn.mockResolvedValue(detail(pending));
+    const { user, dialog } = await openGuide(
+      detail(pending, {
+        orders: [
+          order({ orderId: "a", orderNumber: "ORD-A", bucket: "en_envio", status: "DESPACHADO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "b", orderNumber: "ORD-B", bucket: "pendiente", status: "PREPARADO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "c", orderNumber: "ORD-C", bucket: "retorno", status: "DESPACHADO", returnStatus: "EN_RETORNO", cobrar: 0, deliveryCost: 0 }),
+          order({ orderId: "d", orderNumber: "ORD-D", bucket: "en_envio", status: "ASIGNADO_A_GUIA", cobrar: 0, deliveryCost: 0 }),
+        ],
+      }),
+    );
+    expect(within(rowOf(dialog, "ORD-A")).getAllByRole("button", { name: "Iniciar retorno" })).toHaveLength(1);
+    expect(within(rowOf(dialog, "ORD-B")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    // Solo asignado a la guía: todavía no salió, no hay nada que devolver.
+    expect(within(rowOf(dialog, "ORD-D")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    // Ya en retorno: no se pide dos veces, se espera a que llegue.
+    expect(within(rowOf(dialog, "ORD-C")).queryByRole("button", { name: "Iniciar retorno" })).not.toBeInTheDocument();
+    expect(within(rowOf(dialog, "ORD-C")).getByRole("button", { name: "Llegó al almacén" })).toBeInTheDocument();
     await user.click(within(rowOf(dialog, "ORD-A")).getByRole("button", { name: "Iniciar retorno" }));
     const prompt = await screen.findByRole("dialog", { name: /Iniciar retorno de ORD-A/ });
     await user.click(within(prompt).getByRole("button", { name: "Iniciar retorno" }));
@@ -649,5 +676,99 @@ describe("ver el pedido y registrar el pago (30-11)", () => {
     await screen.findByText("GU-001");
     expect(screen.queryByRole("button", { name: /Registrar pago/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /📲 Cobrar/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("pago conjunto neto (cobros menos fletes)", () => {
+  const day = { dispatchDate: "2026-12-30" };
+  const cobro = (n: number, amount: number) => guide({ ...day, guideId: `d${n}`, guideNumber: `GE-${n}`, codBruto: amount, codNeto: amount, neto: amount, saldo: amount });
+  const flete = (n: number, amount: number) =>
+    guide({ ...day, guideId: `d${n}`, guideNumber: `GE-${n}`, codBruto: 0, codNeto: 0, neto: -amount, saldo: -amount, costs: { ...guide().costs, total: amount } });
+  const dealer = [cobro(3635, 89), cobro(3632, 140), flete(3630, 23), flete(3625, 23), flete(3615, 24)];
+
+  const openBatch = async (guides = dealer) => {
+    service.getLiquidationOverview.mockResolvedValue(overview(guides, [courier({ overdueAmount: 0 })]));
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByRole("checkbox", { name: `Seleccionar ${guides[0].guideNumber}` }));
+    return user;
+  };
+
+  it("caso Dealer: «Elegir todas del courier y día» y un solo pago neto de 159", async () => {
+    const other = guide({ guideId: "x1", guideNumber: "GE-OTRO", dispatchDate: "2026-12-29" });
+    service.createBatchPayment.mockResolvedValue({ batchId: "b1", guides: 5 });
+    const user = await openBatch([...dealer, other]);
+    await user.click(screen.getByRole("button", { name: "Elegir todas las del courier y día (5)" }));
+    await user.click(screen.getByRole("button", { name: "💵 Pago conjunto (5)" }));
+    const dialog = await screen.findByRole("dialog");
+    const summary = within(dialog).getByLabelText("Resumen del pago neto");
+    expect(within(summary).getByText(/Cobros del courier \(2 guías\)/)).toBeInTheDocument();
+    expect(within(summary).getByText(/Menos fletes que le debes \(3 guías\)/)).toBeInTheDocument();
+    expect(within(summary).getByText("Neto: el courier te debe")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Neto a pagar/)).toHaveValue("159.00");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar pago conjunto" }));
+    await waitFor(() => expect(service.createBatchPayment).toHaveBeenCalledTimes(1));
+    const body = service.createBatchPayment.mock.calls[0][1];
+    expect(body.method).toBe("yape_negocio");
+    const amounts = Object.fromEntries(body.allocations.map((a: { guideId: string; amount: string }) => [a.guideId, a.amount]));
+    expect(amounts).toEqual({ d3635: "89.00", d3632: "140.00", d3630: "23.00", d3625: "23.00", d3615: "24.00" });
+  });
+
+  it("cobros iguales a fletes: compensación sin método ni total", async () => {
+    const guides = [cobro(1, 50), flete(2, 50)];
+    service.createBatchPayment.mockResolvedValue({ batchId: "b1", guides: 2 });
+    const user = await openBatch(guides);
+    await user.click(screen.getByRole("button", { name: "Elegir todas las del courier y día (2)" }));
+    await user.click(screen.getByRole("button", { name: "💵 Pago conjunto (2)" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Neto: queda compensado, sin dinero que mover")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Neto a pagar/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Registrar compensación" }));
+    await waitFor(() => expect(service.createBatchPayment).toHaveBeenCalledTimes(1));
+    const body = service.createBatchPayment.mock.calls[0][1];
+    expect(body.method).toBeUndefined();
+    expect(body.allocations).toEqual([
+      { guideId: "d1", amount: "50.00" },
+      { guideId: "d2", amount: "50.00" },
+    ]);
+  });
+
+  it("el modal aprueba el pago neto completo con una sola llamada al lote", async () => {
+    const g = flete(3630, 23);
+    const withLot = detail(g, {
+      payments: [
+        {
+          id: "p1",
+          batchId: "b1",
+          direction: "BUSINESS_TO_COURIER",
+          amount: 23,
+          method: "yape_negocio",
+          reference: "OP-1",
+          observations: null,
+          paymentDate: "2026-12-30",
+          status: "PENDIENTE",
+          hasProof: false,
+          proofName: null,
+          createdBy: "u2",
+          createdAt: "2026-12-30T15:00:00.000Z",
+          reviewedBy: null,
+          reviewedAt: null,
+          reviewNotes: null,
+          batch: { guides: 5, net: 159, collections: 229, freight: 70, isNet: true, compensation: true },
+        },
+      ],
+    });
+    service.getLiquidationOverview.mockResolvedValue(overview([g]));
+    service.getLiquidationDetail.mockResolvedValue(withLot);
+    service.reviewBatchPayment.mockResolvedValue({ batchId: "b1", status: "APROBADO", guides: 5 });
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Pago conjunto neto")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Neto S\/ ?159\.00 = cobros S\/ ?229\.00 − fletes S\/ ?70\.00 · 5 guías/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Aprobar" }));
+    await waitFor(() => expect(service.reviewBatchPayment).toHaveBeenCalledWith("company-1", "b1", { action: "approve" }));
+    expect(service.reviewPayment).not.toHaveBeenCalled();
   });
 });

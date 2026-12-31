@@ -12,6 +12,8 @@ export interface BusinessInventoryItem extends InventoryItemForSale {
   /** FEAT-24 H0: solo llegan en false con includeInactive. */
   isActive?: boolean;
   mergedInto?: string | null;
+  /** Producto archivado: solo llega a la vista si todavía tiene stock, reservas o unidades en camino. */
+  productArchived?: boolean;
 }
 
 /**
@@ -21,9 +23,10 @@ export interface BusinessInventoryItem extends InventoryItemForSale {
  * leer: de eso se encarga su barrido horario.
  * FEAT-24 RMV: `excludeRemoved` oculta lo que se quitó de cada almacén. Es opcional a propósito: solo lo pide
  * /inventario; el catálogo y la ficha siguen viendo esas filas.
+ * `excludeArchived` lo piden las pantallas donde se elige qué vender; las demás siguen viendo lo archivado.
  */
-export async function fetchBusinessInventoryItems({ inventories, companyId, accessToken, signal, includeInactive = false, excludeRemoved = false }: {
-  inventories: BusinessInventory[]; companyId: string; accessToken: string; signal?: AbortSignal; includeInactive?: boolean; excludeRemoved?: boolean;
+export async function fetchBusinessInventoryItems({ inventories, companyId, accessToken, signal, includeInactive = false, excludeRemoved = false, excludeArchived = false }: {
+  inventories: BusinessInventory[]; companyId: string; accessToken: string; signal?: AbortSignal; includeInactive?: boolean; excludeRemoved?: boolean; excludeArchived?: boolean;
 }): Promise<BusinessInventoryItem[]> {
   if (!companyId || !accessToken) throw new Error("La sesión no permite consultar el inventario.");
   const uniqueWarehouses = [...new Map(inventories.map((inv) => [inv.id, inv])).values()];
@@ -33,7 +36,7 @@ export async function fetchBusinessInventoryItems({ inventories, companyId, acce
     let totalPages = 1;
     do {
       const { data } = await axiosAuth.get(`${process.env.NEXT_PUBLIC_API_INVENTORY || GATEWAY.logistics}/inventory-item/search`, {
-        params: { inventoryId: inv.id, companyId, page, limit: 100, all: true, ...(includeInactive ? { includeInactive: true } : {}), ...(excludeRemoved ? { excludeRemoved: true } : {}) },
+        params: { inventoryId: inv.id, companyId, page, limit: 100, all: true, ...(includeInactive ? { includeInactive: true } : {}), ...(excludeRemoved ? { excludeRemoved: true } : {}), ...(excludeArchived ? { excludeArchived: true } : {}) },
         headers: { Authorization: `Bearer ${accessToken}` }, signal,
       });
       totalPages = Number(data?.meta?.totalPages);
@@ -61,4 +64,12 @@ export function filterBusinessInventoryItems(rows: BusinessInventoryItem[], inve
   return rows.filter((row) => (inventoryId === "all" || row.inventoryId === inventoryId) &&
     (!query || [row.productName, row.sku, row.companySku, ...Object.values(row.attributes ?? {})]
       .some((value) => String(value ?? "").toLocaleLowerCase("es").includes(query))));
+}
+
+/** Las filas que no son de un producto archivado. */
+export const withoutArchived = (rows: BusinessInventoryItem[]) => rows.filter((row) => !row.productArchived);
+
+/** Cuántos productos archivados siguen en la lista (el servidor solo los manda si les queda algo). */
+export function archivedWithStock(rows: BusinessInventoryItem[]) {
+  return { products: new Set(rows.filter((row) => row.productArchived).map((row) => row.productId)).size };
 }

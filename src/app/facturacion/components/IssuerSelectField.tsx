@@ -16,22 +16,29 @@ interface IssuerSelectFieldProps {
   /** Extra line under the select, e.g. the next document number. */
   hint?: React.ReactNode;
   disabled?: boolean;
+  /** Why a locked RUC can't change. Default: it was chosen in the order. */
+  lockedHint?: string;
 }
 
 /**
  * "Emisor (RUC)" field of the emission modals. Multi-RUC companies pick the
  * RUC; single-RUC companies just see which RUC will be used. When the order
- * already chose its RUC («Facturar con»), the RUC is shown and can't change.
+ * already chose its RUC («Facturar con») or an anticipo ties it, the RUC is
+ * shown and can't change.
  */
-export function IssuerSelectField({ selection, hint, disabled }: IssuerSelectFieldProps) {
+export function IssuerSelectField({
+  selection,
+  hint,
+  disabled,
+  lockedHint: lockedHintText = "Elegido en «Facturar con» del pedido.",
+}: IssuerSelectFieldProps) {
   const { issuers, selected, selectIssuer, blockReason, isMultiRuc, locked } = selection;
 
   if (issuers.length === 0 && blockReason === null) {
     return null;
   }
 
-  const lockedHint =
-    locked && isMultiRuc && selected ? "Elegido en «Facturar con» del pedido." : null;
+  const lockedHint = locked && isMultiRuc && selected ? lockedHintText : null;
 
   return (
     <div className="grid gap-2">

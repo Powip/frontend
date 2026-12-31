@@ -1,6 +1,9 @@
 import axios from "axios";
 import { GATEWAY } from "@/lib/gateway";
 import type {
+  LiveCreatorPack,
+  LiveCreatorPackInput,
+  LiveCreatorPacksOverview,
   LiveSellerPortalMe,
   LiveSellerPortalProduct,
   LiveSellerPortalSales,
@@ -82,6 +85,32 @@ export async function portalProducts(slug: string, session: string) {
 }
 export async function portalSales(slug: string, session: string) {
   return (await axios.get<LiveSellerPortalSales>(`${portalPath(slug)}/sales`, options(session))).data;
+}
+/** Punto 17: «Mis packs». El servidor valida modo, mínimo y que todo sea de ella. */
+export async function portalPacks(slug: string, session: string) {
+  return (await axios.get<LiveCreatorPacksOverview>(`${portalPath(slug)}/packs`, options(session))).data;
+}
+export async function portalCreatePack(slug: string, session: string, input: LiveCreatorPackInput) {
+  return (await axios.post<LiveCreatorPack>(`${portalPath(slug)}/packs`, input, options(session))).data;
+}
+export async function portalUpdatePack(
+  slug: string,
+  session: string,
+  packId: string,
+  input: Partial<LiveCreatorPackInput>,
+) {
+  return (
+    await axios.patch<LiveCreatorPack>(`${portalPath(slug)}/packs/${encodeURIComponent(packId)}`, input, options(session))
+  ).data;
+}
+export async function portalSetPackActive(slug: string, session: string, packId: string, active: boolean) {
+  return (
+    await axios.post<LiveCreatorPack>(
+      `${portalPath(slug)}/packs/${encodeURIComponent(packId)}/active`,
+      { active },
+      options(session),
+    )
+  ).data;
 }
 export function portalStatus(error: unknown): number | null {
   return axios.isAxiosError(error) ? (error.response?.status ?? null) : null;

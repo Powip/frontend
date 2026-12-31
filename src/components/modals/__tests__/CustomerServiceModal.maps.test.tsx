@@ -7,6 +7,9 @@ import userEvent from '@testing-library/user-event';
  * leída de receipt.customer.googleMapsUrl (/order-header/:id/receipt).
  * Mismos mocks de infraestructura que CustomerServiceModal.clave.test.tsx.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -47,7 +50,6 @@ jest.mock('@/components/ui/dialog', () => {
 });
 
 jest.mock('@/utils/downloadNotaVentaPdf', () => ({ downloadNotaVentaPdf: jest.fn() }));
-jest.mock('@/utils/printOrderLabel', () => ({ printOrderLabel: jest.fn() }));
 jest.mock('@/hooks/useQrCode', () => ({ useQRCode: () => '' }));
 jest.mock('@/hooks/useCcPurchaseConfirmationAccess', () => ({ useCcPurchaseConfirmationAccess: () => ({ canConfirm: false }) }));
 jest.mock('@/services/shalomService', () => ({ trackShalomGuide: jest.fn() }));

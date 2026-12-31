@@ -37,7 +37,18 @@ const ATTEMPT_BTN =
 
 /** La guía trae las columnas nuevas de T5 (un ms-courier anterior no las manda). */
 export function hasShippingColumns(orders: LiquidationOrder[]): boolean {
-  return orders.some((o) => o.shippingCharged !== undefined || o.failedAttempts !== undefined || o.courierCost !== undefined);
+  return orders.some((o) => o.shippingCharged !== undefined || o.failedAttempts !== undefined || o.courierCost !== undefined || o.flete !== undefined);
+}
+
+/** FEAT-43 T3: de dónde salió el costo; sin ese dato, la etiqueta de siempre. */
+function costTag(o: LiquidationOrder): { label: string; tag: string } | null {
+  const base = o.courierCostKind ? COURIER_COST_KIND_INFO[o.courierCostKind] : null;
+  const tag = "bg-muted text-muted-foreground";
+  if (o.courierCostKind === "real") return base;
+  if (o.costoOrigen === "API" || o.costoOrigen === "COURIER") return { label: "API", tag };
+  if (o.costoOrigen === "MANUAL") return { label: "escrito a mano", tag };
+  if (o.clave?.estado === "falta_registrar" && o.courierCost == null) return { label: "al registrar", tag };
+  return base;
 }
 
 export interface ShippingCostsTableProps {
@@ -57,6 +68,8 @@ export interface ShippingCostsTableProps {
   busy: string | null;
   onSaveCost: (order: LiquidationOrder, cost: number | null) => Promise<void>;
   onAttempt: (order: LiquidationOrder, delta: 1 | -1) => void;
+  /** FEAT-43 T3: «Ya pagué» el flete de un pedido con el saldo validado. */
+  onPayFreight?: (order: LiquidationOrder) => void;
 }
 
 export function ShippingCostsTable({
@@ -72,6 +85,7 @@ export function ShippingCostsTable({
   busy,
   onSaveCost,
   onAttempt,
+  onPayFreight,
 }: ShippingCostsTableProps) {
   // Los pedidos que se liquidan en otra guía no suman acá.
   const rows = orders.filter((o) => o.bucket !== "otra_guia");
@@ -79,6 +93,8 @@ export function ShippingCostsTable({
   const showMargin = canSeeCosts && rows.some((o) => o.shippingMargin !== undefined);
   const missingRate = showCost && rows.some((o) => o.courierCostKind === "sin_tarifa");
   const missingRateEditable = canEdit && rows.some((o) => o.courierCostKind === "sin_tarifa" && o.costEditable === true);
+  const showPayer = rows.some((o) => o.flete !== undefined);
+  const byClient = rows.filter((o) => o.flete?.paga === "cliente").length;
   if (!rows.length) return null;
   return (
     <div className="border-b border-border/60 px-5 py-2.5">
@@ -95,6 +111,11 @@ export function ShippingCostsTable({
           {missingRateEditable ? " o escribe el costo abajo." : "."}
         </p>
       )}
+      {showPayer && chargeType !== "A" && byClient > 0 && byClient < rows.length && (
+        <p className="mb-1.5 text-[11px] text-muted-foreground">
+          Viene de cada pedido: en {byClient} {courierName} cobra solo el envío y en {rows.length - byClient} no cobra nada.
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[11px]">
           <thead>
@@ -104,6 +125,7 @@ export function ShippingCostsTable({
               <th className={`${TH} text-right`}>Cobrado al cliente (envío)</th>
               {showCost && <th className={`${TH} text-right`}>Costo courier</th>}
               {showMargin && <th className={`${TH} text-right`}>Margen</th>}
+              {showPayer && <th className={`${TH} text-left`}>¿Quién paga el flete?</th>}
             </tr>
           </thead>
           <tbody>
@@ -115,12 +137,14 @@ export function ShippingCostsTable({
                 chargeType={chargeType}
                 showCost={showCost}
                 showMargin={showMargin}
+                showPayer={showPayer}
                 canEdit={canEdit}
                 attemptsEditable={attemptsEditable && ATTEMPT_BUCKETS.has(o.bucket)}
                 zeroCostAllowed={zeroCostAllowed}
                 busy={busy}
                 onSaveCost={onSaveCost}
                 onAttempt={onAttempt}
+                onPayFreight={onPayFreight}
               />
             ))}
           </tbody>
@@ -142,11 +166,13 @@ function ShippingRow({
   busy,
   onSaveCost,
   onAttempt,
-}: Omit<ShippingCostsTableProps, "orders" | "courierName" | "courierId" | "canSeeCosts"> & { o: LiquidationOrder; showCost: boolean; showMargin: boolean }) {
+  onPayFreight,
+  showPayer,
+}: Omit<ShippingCostsTableProps, "orders" | "courierName" | "courierId" | "canSeeCosts"> & { o: LiquidationOrder; showCost: boolean; showMargin: boolean; showPayer: boolean }) {
   const rejected = isRejectedOrder(o);
   const extra = o.extraFailedAttempts ?? 0;
   const attemptBusy = busy === `attempt:${o.orderId}`;
-  const kind = o.courierCostKind ? COURIER_COST_KIND_INFO[o.courierCostKind] : null;
+  const kind = costTag(o);
   // Se escribe solo la entrega (la ida, si fue rechazado); el total lo arma ms-courier. Sin `costEditable`, no se edita.
   const costEditable = canEdit && o.costEditable === true;
   const total = o.courierCost === null || o.courierCost === undefined ? "—" : soles(o.courierCost);
@@ -190,7 +216,9 @@ function ShippingRow({
         )}
       </td>
       <td className={`${TD} text-right tabular-nums`}>
-        {chargeType !== "A" ? (
+        {o.debeCliente ? (
+          soles(o.debeCliente)
+        ) : chargeType !== "A" ? (
           <span className="text-muted-foreground">—</span>
         ) : rejected ? (
           <span className="text-[10px] text-muted-foreground">no cobró</span>
@@ -237,6 +265,24 @@ function ShippingRow({
           }`}
         >
           {o.shippingMargin === null || o.shippingMargin === undefined ? "—" : signedSoles(o.shippingMargin)}
+        </td>
+      )}
+      {showPayer && (
+        <td className={`${TD} min-w-[140px]`}>
+          <p>{o.flete?.texto ?? "—"}</p>
+          {o.flete?.listo && onPayFreight ? (
+            <button
+              type="button"
+              className="mt-0.5 rounded-[5px] bg-[#027778] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#026263] disabled:opacity-50"
+              aria-label={`Ya pagué el flete de ${o.orderNumber}`}
+              disabled={busy === "freight"}
+              onClick={() => onPayFreight(o)}
+            >
+              Ya pagué
+            </button>
+          ) : (
+            o.flete?.detalle && <p className="text-[10px] text-muted-foreground">{o.flete.detalle}</p>
+          )}
         </td>
       )}
     </tr>

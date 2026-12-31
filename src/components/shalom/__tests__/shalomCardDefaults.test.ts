@@ -65,7 +65,11 @@ describe("cardContentChoice (select «Mercadería» de la ficha)", () => {
 it("los tipos de declaración son la lista actual de Shalom Pro, con «Ninguna» como sentinel", () => {
   expect([...SHALOM_DECLARACION_TIPOS]).toEqual(["", "Documentos (Uso personal)", "Ropa (Uso personal)", "Electrodomésticos (Uso personal)", "Calzado (Uso personal)", "Repuestos (Uso personal)", "Juguetes (Uso personal)", "Cosméticos / Bisutería (Uso personal)", "Herramientas / Ferretería (Uso personal)"]);
   expect(DECLARACION_JURADA_OPTIONS.map((o) => o.label)).toEqual(["Ninguna", "Documentos (Uso personal)", "Ropa (Uso personal)", "Electrodomésticos (Uso personal)", "Calzado (Uso personal)", "Repuestos (Uso personal)", "Juguetes (Uso personal)", "Cosméticos / Bisutería (Uso personal)", "Herramientas / Ferretería (Uso personal)"]);
-  expect(SHALOM_PACKAGE_TYPES.map((p) => p.value)).toContain("PAQUETE XXS");
+});
+
+it("solo se ofrecen los tipos de paquete que Shalom registra", () => {
+  expect(SHALOM_PACKAGE_TYPES.map((p) => p.value)).toEqual(["SOBRE", "PAQUETE XXS", "PAQUETE XS", "PAQUETE S", "PAQUETE M", "PAQUETE L"]);
+  expect(cardContentChoice("MERCADERIA")).toBe("LEGACY");
 });
 
 it("generateMissingSecurityCodes: códigos válidos, distintos entre sí y de los ya usados", () => {

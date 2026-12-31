@@ -3,7 +3,9 @@
 import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needsQuantityConfirmation } from "@/lib/stockLimits";
 import { attributeTexts, matchesSearch } from "@/lib/productSearch";
 import { IGV_RATE, previewOrder } from "@/lib/purchaseOrders";
+import { roundCost } from "@/lib/purchaseCosts";
 import { getInventoryRules } from "@/services/warehousesService";
+import { getVariantCosts } from "@/services/purchasesService";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -36,7 +38,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
+import { IgvModeSelector } from "@/components/compras/IgvModeSelector";
 import {
   Select,
   SelectContent,
@@ -80,6 +82,9 @@ interface ProductVariant {
   sku: string;
   price: number;
   priceBase: number;
+  priceVta: number;
+  /** Costo promedio de Inventario, sin IGV. `null` = no tiene o no se pudo leer. */
+  averageCost?: number | null;
   attributes: Record<string, string>;
   availableStock: number;
   supplierId: string | null;
@@ -100,7 +105,10 @@ interface CartItem {
   sku: string;
   attributes: Record<string, string>;
   quantity: number;
-  unitCost: number;
+  /** `null` = falta escribirlo. */
+  unitCost: number | null;
+  /** Promedio (sin IGV) del que salió `unitCost`. Falta si se escribió a mano. */
+  sourceAverage?: number;
   supplierId: string;
   supplierName: string;
   brandName: string;
@@ -311,8 +319,14 @@ function RegistrarCompraForm() {
         },
       );
 
+      const found: ProductVariant[] = res.data.data;
+      // Si no se pueden leer los promedios, el costo queda vacío y se escribe a mano.
+      const averages = new Map(
+        (await getVariantCosts(found.map((product) => product.variantId)).catch(() => [])).map((row) => [row.variantId, row.averageCost]),
+      );
+
       if (!active.current || version !== searchVersion.current) return;
-      setProducts(res.data.data);
+      setProducts(found.map((product) => ({ ...product, averageCost: averages.get(product.variantId) ?? null })));
       setProductsMeta({
         total: res.data.meta.total,
         totalPages: res.data.meta.totalPages,
@@ -334,6 +348,23 @@ function RegistrarCompraForm() {
     }
   }, [currentStep, selectedInventoryId, searchProducts]);
 
+  const includesIgv = igvAffected && pricesIncludeIgv;
+  const igvFactor = includesIgv ? 1 + IGV_RATE : 1;
+  /** El promedio (sin IGV: se le suma si los precios se escriben con IGV); si no hay, vacío. */
+  const proposedCost = (product: ProductVariant): Pick<CartItem, "unitCost" | "sourceAverage"> =>
+    typeof product.averageCost === "number" && product.averageCost > 0
+      ? { unitCost: roundCost(product.averageCost * igvFactor), sourceAverage: product.averageCost }
+      : { unitCost: null };
+
+  useEffect(() => {
+    // Al cambiar «Con IGV / Sin IGV» se recalculan solo las líneas que siguen con el promedio propuesto. Una compra
+    // ya enviada y pendiente de confirmar no se toca.
+    if (pendingTrackedRef.current) return;
+    setCart((prev) =>
+      prev.map((item) => (item.sourceAverage === undefined ? item : { ...item, unitCost: roundCost(item.sourceAverage * igvFactor) })),
+    );
+  }, [igvFactor]);
+
   const addToCart = (product: ProductVariant) => {
     if (formLocked) return;
 
@@ -347,7 +378,7 @@ function RegistrarCompraForm() {
       sku: product.sku,
       attributes: product.attributes,
       quantity: 1,
-      unitCost: product.priceBase || 0,
+      ...proposedCost(product),
       supplierId: product.supplierId || selectedSupplierId,
       supplierName: product.supplierName || selectedSupplier?.name || "",
       brandName: product.brandName || "",
@@ -374,12 +405,12 @@ function RegistrarCompraForm() {
   const updateCartItem = (
     cartItemId: string,
     field: "quantity" | "unitCost",
-    value: number,
+    value: number | null,
   ) => {
     setCart((prev) =>
       prev.map((item) => {
         if (item.id !== cartItemId) return item;
-        return { ...item, [field]: value };
+        return { ...item, [field]: value, ...(field === "unitCost" ? { sourceAverage: undefined } : {}) };
       }),
     );
   };
@@ -432,7 +463,7 @@ function RegistrarCompraForm() {
     const cost = Math.round(value * 100) / 100;
     const ids = new Set(selectedInCart.map((item) => item.id));
     setCart((prev) =>
-      prev.map((item) => (ids.has(item.id) ? { ...item, unitCost: cost } : item)),
+      prev.map((item) => (ids.has(item.id) ? { ...item, unitCost: cost, sourceAverage: undefined } : item)),
     );
     toast.success(`Costo ${cost.toFixed(2)} aplicado a ${ids.size} línea${ids.size === 1 ? "" : "s"}`);
   };
@@ -441,9 +472,8 @@ function RegistrarCompraForm() {
     router.push("/productos");
   };
 
-  const includesIgv = igvAffected && pricesIncludeIgv;
   const preview = previewOrder({
-    lines: cart.map((item) => ({ purchaseQuantity: item.quantity, purchaseFactor: 1, unitPrice: item.unitCost })),
+    lines: cart.map((item) => ({ purchaseQuantity: item.quantity, purchaseFactor: 1, unitPrice: item.unitCost ?? 0 })),
     pricesIncludeIgv: includesIgv,
     igvAffected,
     expenses: 0,
@@ -463,7 +493,7 @@ function RegistrarCompraForm() {
   const canSubmit = () => {
     if (cart.length === 0 || codeError) return false;
     if (!inventories.some((inv) => inv.id === selectedInventoryId)) return false;
-    return cart.every((item) => item.quantity > 0 && Number.isFinite(item.unitCost) && item.unitCost >= 0);
+    return cart.every((item) => item.quantity > 0 && item.unitCost !== null && Number.isFinite(item.unitCost) && item.unitCost >= 0);
   };
 
   const handleSubmit = async () => {
@@ -507,7 +537,7 @@ function RegistrarCompraForm() {
         supplierId: selectedSupplierId,
         supplierName: getSelectedSupplierName(),
         pricesIncludeIgv: includesIgv,
-        items: cart.map((item) => purchaseLinePayload({ ...item, codes: parseUnitCodes(item.codesText) })),
+        items: cart.map((item) => purchaseLinePayload({ ...item, unitCost: item.unitCost ?? 0, codes: parseUnitCodes(item.codesText) })),
       };
 
       const hasTracked = !!pendingTrackedRef.current || cart.some((item) => isTracked(item.trackingMode));
@@ -1000,21 +1030,14 @@ function RegistrarCompraForm() {
                   </div>
                 ) : (
                   <>
-                  <div className="mb-3 flex flex-wrap items-center gap-3" data-testid="igv-bar">
-                    <Switch
-                      id="compra-includes-igv"
-                      checked={includesIgv}
-                      disabled={formLocked || !igvAffected}
-                      onCheckedChange={setPricesIncludeIgv}
+                  <div className="mb-4 rounded-md border bg-card p-3" data-testid="igv-bar">
+                    <IgvModeSelector
+                      id="compra-igv"
+                      includesIgv={includesIgv}
+                      igvAffected={igvAffected}
+                      disabled={formLocked}
+                      onChange={setPricesIncludeIgv}
                     />
-                    <Label htmlFor="compra-includes-igv" className="font-normal">Los precios incluyen IGV</Label>
-                    <span className="text-xs text-muted-foreground">
-                      {igvAffected
-                        ? includesIgv
-                          ? "Escribes el precio con IGV. El costo se guarda sin IGV."
-                          : "Escribes el precio sin IGV. El IGV (18%) se suma al total."
-                        : "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."}
-                    </span>
                   </div>
                   <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3" data-testid="bulk-cost-bar">
                     <div className="relative w-full md:w-64">
@@ -1172,26 +1195,28 @@ function RegistrarCompraForm() {
                                 type="number"
                                 min={0}
                                 step={0.01}
-                                value={item.unitCost}
+                                value={item.unitCost ?? ""}
                                 onChange={(e) =>
                                   updateCartItem(
                                     item.id,
                                     "unitCost",
-                                    parseFloat(e.target.value) || 0,
+                                    e.target.value === "" ? null : parseFloat(e.target.value) || 0,
                                   )
                                 }
                                 aria-label={`Costo unitario de ${item.productName}`}
-                                aria-invalid={item.unitCost < 0}
+                                aria-invalid={item.unitCost === null || item.unitCost < 0}
                                 className="w-24 text-right"
                               />
-                              {item.unitCost < 0 ? (
+                              {item.unitCost === null ? (
+                                <p className="mt-1 text-xs text-destructive">Falta el costo.</p>
+                              ) : item.unitCost < 0 ? (
                                 <p role="alert" className="mt-1 text-xs text-destructive">El costo no puede ser negativo.</p>
                               ) : item.unitCost === 0 ? (
                                 <p className="mt-1 text-xs text-amber-600">Costo 0: revisa antes de registrar.</p>
                               ) : null}
                             </TableCell>
                             <TableCell className="text-right font-medium">
-                              {formatCurrency(item.quantity * item.unitCost)}
+                              {item.unitCost === null ? "—" : formatCurrency(item.quantity * item.unitCost)}
                             </TableCell>
                             <TableCell>
                               <Button
@@ -1301,7 +1326,7 @@ function RegistrarCompraForm() {
 
           {currentStep === 2 && !canSubmit() && cart.length > 0 && (
             <p className="text-xs text-muted-foreground text-center">
-              Asegúrate de agregar cantidad para cada producto
+              Asegúrate de poner la cantidad y el costo de cada producto
             </p>
           )}
         </div>

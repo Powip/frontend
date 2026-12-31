@@ -8,7 +8,7 @@
  * conservan tal cual en cada edición.
  */
 import { isBlockVisible, requiredFields } from "@/lib/order-labels/visibility";
-import type { HeaderMode, LabelBlock, LabelTemplate, LabelTemplateInput, SizeKey, TemplateConfig } from "@/lib/order-labels/types";
+import type { BlockTextSize, HeaderMode, LabelBlock, LabelTemplate, LabelTemplateInput, SizeKey, TemplateConfig } from "@/lib/order-labels/types";
 
 /** El courier exige el campo (`config.required`, solo variantes de despacho). */
 export function isRequired(t: LabelTemplate, blockId: string, field: string): boolean {
@@ -46,6 +46,19 @@ export function setA4PerSheet(t: LabelTemplate, n: 1 | 2 | 4): LabelTemplate {
 
 export function setHeaderMode(t: LabelTemplate, mode: HeaderMode): LabelTemplate {
   return { ...t, header_mode: mode };
+}
+
+/**
+ * «Tamaño del texto» del bloque: `null` = Normal (se quita la clave, así la plantilla sigue idéntica a la de antes y un
+ * ms-courier sin esta función no la rechaza). Bloque desconocido o mismo valor: la misma plantilla.
+ */
+export function setBlockSize(t: LabelTemplate, blockId: string, size: BlockTextSize | null): LabelTemplate {
+  const block = t.config.blocks.find((b) => b.id === blockId);
+  if (!block || (block.size ?? null) === size) return t;
+  return editBlock(t, blockId, (b) => {
+    const { size: _old, ...rest } = b;
+    return size === null ? rest : { ...rest, size };
+  });
 }
 
 /** Prende o apaga el bloque según se imprima o no. No apaga un bloque con requeridos. */

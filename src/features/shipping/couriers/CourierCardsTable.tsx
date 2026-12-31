@@ -55,17 +55,26 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * FEAT-40 F5 — celda «Etiqueta»: qué plantilla de despacho usa el courier (variante propia o la General), su papel y
- * cuántos campos son requeridos en la plantilla efectiva. Un courier inactivo no tiene etiqueta que mostrar.
+ * FEAT-40 F5 — columnas «Etiqueta», «Tamaño» y «Requeridos» (como el mockup): qué plantilla de despacho usa el courier
+ * (variante propia o la General), su papel y cuántos campos son requeridos en la plantilla efectiva. Un courier
+ * inactivo no tiene etiqueta que mostrar: «—» en las tres.
  */
-function LabelCell({
+function LabelCells({
   courier,
   labelTemplates,
 }: {
   courier: CourierCard;
   labelTemplates: LabelTemplatesResponse;
 }) {
-  if (!courier.isActive) return <>—</>;
+  if (!courier.isActive) {
+    return (
+      <>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">—</td>
+      </>
+    );
+  }
   const { general, variants } = labelTemplates.despacho;
   const variant = variants.find((v) => v.courier_id === courier.id);
   const effective = variant ?? general;
@@ -74,22 +83,26 @@ function LabelCell({
     0,
   );
   return (
-    <div className="flex flex-col items-start gap-1">
-      {variant ? (
-        <Badge
-          variant="outline"
-          className="border-teal-300 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-400"
-        >
-          Variante propia
-        </Badge>
-      ) : (
-        <Badge variant="secondary">Usa General</Badge>
-      )}
-      <span className="text-xs">{sizeLabel(effective, labelTemplates.paper_sizes)}</span>
-      <span className="text-xs text-muted-foreground">
+    <>
+      <td className="px-3 py-2">
+        {variant ? (
+          <Badge
+            variant="outline"
+            className="border-teal-300 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-400"
+          >
+            Variante propia
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="border-border bg-muted/40 text-muted-foreground">
+            Usa General
+          </Badge>
+        )}
+      </td>
+      <td className="px-3 py-2 whitespace-nowrap">{sizeLabel(effective, labelTemplates.paper_sizes)}</td>
+      <td className="px-3 py-2 whitespace-nowrap">
         {required > 0 ? plural(required, "campo requerido", "campos requeridos") : "—"}
-      </span>
-    </div>
+      </td>
+    </>
   );
 }
 
@@ -104,7 +117,7 @@ export default function CourierCardsTable({
   onGoToZones?: () => void;
   /** Abre la ficha de este courier al entrar (enlace `?courier=<id>`). */
   initialCourierId?: string | null;
-  /** FEAT-40 F5 — plantillas de etiquetas de la empresa. Con la bandera apagada o sin ellas, la tabla queda como antes. */
+  /** FEAT-40 F5 — plantillas de etiquetas de la empresa. Sin ellas (cargando o con error), la tabla no muestra las columnas de etiqueta. */
   labelTemplates?: LabelTemplatesResponse;
   /** FEAT-40 F5 — ofrece «Configurar etiqueta» (el editor es solo de administradores). */
   canEditLabels?: boolean;
@@ -205,7 +218,7 @@ export default function CourierCardsTable({
   const all = data?.couriers ?? [];
   const marketplace = all.filter((courier) => courier.profile.courierClass === "MARKETPLACE");
   const listed = showMarketplace ? all : all.filter((courier) => courier.profile.courierClass !== "MARKETPLACE");
-  const labelColumn = labelTemplates?.enabled ? labelTemplates : null;
+  const labelColumn = labelTemplates ?? null;
   const withoutTariff = listed.filter((courier) => courier.isActive && !courier.hasTariff && courier.profile.courierClass !== "MARKETPLACE");
 
   return (
@@ -231,12 +244,12 @@ export default function CourierCardsTable({
         </CardHeader>
         <CardContent className="space-y-3">
           {error && (
-            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
               {error}
             </div>
           )}
           {withoutTariff.length > 0 && (
-            <div className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <div className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 {plural(withoutTariff.length, "courier sin tarifa", "couriers sin tarifa")}:{" "}
@@ -263,7 +276,13 @@ export default function CourierCardsTable({
                     <th className="px-3 py-2 font-medium">Tarifa que te cobra</th>
                     <th className="px-3 py-2 font-medium">Contacto</th>
                     <th className="px-3 py-2 font-medium">Estado</th>
-                    {labelColumn && <th className="px-3 py-2 font-medium">Etiqueta</th>}
+                    {labelColumn && (
+                      <>
+                        <th className="px-3 py-2 font-medium">Etiqueta</th>
+                        <th className="px-3 py-2 font-medium">Tamaño</th>
+                        <th className="px-3 py-2 font-medium">Requeridos</th>
+                      </>
+                    )}
                     <th className="px-3 py-2 text-right font-medium">Acciones</th>
                   </tr>
                 </thead>
@@ -271,6 +290,8 @@ export default function CourierCardsTable({
                   {listed.map((courier) => {
                     const open = expanded.has(courier.id);
                     const courierGuides = guides[courier.id];
+                    // El enlace «Configurar etiqueta»: con la columna de etiquetas, permiso y un courier propio y activo.
+                    const canConfigureLabel = labelColumn && canEditLabels && courier.isActive && courier.profile.courierClass !== "MARKETPLACE";
                     return (
                       <Fragment key={courier.id}>
                         <tr aria-label={courier.name} className={`border-t ${courier.isActive ? "" : "opacity-60"}`}>
@@ -294,7 +315,7 @@ export default function CourierCardsTable({
                               {courier.profile.integration ? "API integrada" : "Manual"}
                             </Badge>
                           </td>
-                          <td className={`px-3 py-2 ${courier.hasTariff ? "" : "text-amber-700"}`}>{courier.tariffSummary}</td>
+                          <td className={`px-3 py-2 ${courier.hasTariff ? "" : "text-amber-700 dark:text-amber-400"}`}>{courier.tariffSummary}</td>
                           <td className="px-3 py-2 text-xs">
                             {courier.phone && (
                               <span className="flex items-center gap-1">
@@ -311,11 +332,7 @@ export default function CourierCardsTable({
                           <td className="px-3 py-2">
                             <Badge variant={courier.isActive ? "default" : "destructive"}>{courier.isActive ? "Activo" : "Inactivo"}</Badge>
                           </td>
-                          {labelColumn && (
-                            <td className="px-3 py-2">
-                              <LabelCell courier={courier} labelTemplates={labelColumn} />
-                            </td>
-                          )}
+                          {labelColumn && <LabelCells courier={courier} labelTemplates={labelColumn} />}
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             <Button variant="outline" size="sm" onClick={() => setDrawer({ courierId: courier.id, tab: "tarifa" })}>
                               {courier.hasTariff ? "Ver tarifa" : "Configurar tarifa"}
@@ -328,10 +345,11 @@ export default function CourierCardsTable({
                             >
                               <Edit className="size-4" />
                             </Button>
-                            {labelColumn && canEditLabels && courier.isActive && (
+                            {canConfigureLabel && (
                               <Button asChild variant="ghost" size="sm">
                                 <Link
                                   href={`/configuracion/etiquetas?tab=despacho&courier=${encodeURIComponent(courier.id)}`}
+                                  aria-label={`Configurar etiqueta de ${courier.name}`}
                                 >
                                   <Tag className="size-4" aria-hidden />
                                   Configurar etiqueta
@@ -340,7 +358,7 @@ export default function CourierCardsTable({
                             )}
                             {canManage && courier.isActive && (
                               <Button variant="ghost" size="icon" aria-label={`Desactivar ${courier.name}`} onClick={() => setToDelete(courier)}>
-                                <Trash2 className="size-4 text-red-500" />
+                                <Trash2 className="size-4 text-red-500 dark:text-red-400" />
                               </Button>
                             )}
                             {canManage && !courier.isActive && (
@@ -352,14 +370,14 @@ export default function CourierCardsTable({
                         </tr>
                         {open && (
                           <tr>
-                            <td colSpan={labelColumn ? 8 : 7} className="bg-muted/30 px-12 py-3">
+                            <td colSpan={labelColumn ? 10 : 7} className="bg-muted/30 px-12 py-3">
                               <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold">
                                 <FileText className="size-4" aria-hidden /> Guías de envío asignadas
                               </h4>
                               {courierGuides === "loading" || courierGuides === undefined ? (
                                 <p className="text-sm text-muted-foreground">Cargando guías…</p>
                               ) : courierGuides === "error" ? (
-                                <p className="text-sm text-red-700">No se pudieron cargar las guías.</p>
+                                <p className="text-sm text-red-700 dark:text-red-400">No se pudieron cargar las guías.</p>
                               ) : courierGuides.length === 0 ? (
                                 <p className="text-sm italic text-muted-foreground">No hay guías registradas para este courier.</p>
                               ) : (

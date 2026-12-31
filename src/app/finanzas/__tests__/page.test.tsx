@@ -106,15 +106,13 @@ jest.mock('@/components/modals/PaymentVerificationModal', () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock('@/utils/bulk-receipt-printer', () => ({ openPrintWindow: jest.fn(), printReceipts: jest.fn() }));
 
-// FEAT-40 F5: con la bandera apagada (por defecto) los tests de abajo cubren la ruta vieja sin cambios.
-let mockLabelsEnabled = false;
+// FEAT-40 F5: el modal de etiquetas (el hook se mockea: la pantalla solo lo abre con `open`).
 let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
@@ -125,7 +123,6 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import FinanzasPage from '../page';
 import type { OrderHeader, SubEstadoCc } from '@/interfaces/IOrder';
-import { openPrintWindow, printReceipts } from '@/utils/bulk-receipt-printer';
 
 const mockedAxios = axios as unknown as {
   get: jest.Mock;
@@ -237,7 +234,6 @@ function mockFetchOrdersEndpoints({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLabelsEnabled = false;
   mockLabelsDialog = null;
   mockSearch = '';
   scopedStoreIds = ['store-1'];
@@ -727,17 +723,9 @@ describe('Finanzas — alcance del negocio', () => {
   });
 });
 
-describe('Finanzas — lectura segura de comprobantes para lotes', () => {
-  const printWindow = { close: jest.fn() } as unknown as Window;
-  const tracked = { unitAssignmentStatus: 'CONFIRMED', unitCatalogValidated: true, hasTrackedUnits: true, stockVersion: 2, confirmedStockVersion: 2 } as const;
-  beforeEach(() => {
-    jest.mocked(openPrintWindow).mockReturnValue(printWindow);
-    jest.mocked(printReceipts).mockResolvedValue(undefined);
-  });
-  async function selectAndPrint(orders: OrderHeader[], readReceipt: (url: string) => Promise<unknown>) {
+describe('Finanzas — impresión de etiquetas en Entregados (FEAT-40 F5)', () => {
+  async function selectAndPrint(orders: OrderHeader[]) {
     mockFetchOrdersEndpoints({ orders });
-    const baseRead = mockedAxios.get.getMockImplementation()!;
-    mockedAxios.get.mockImplementation((url: string) => url.endsWith('/receipt') ? readReceipt(url) : baseRead(url));
     const view = render(<FinanzasPage />);
     const tab = await screen.findByRole('tab', { name: `Entregados (${orders.length})` });
     fireEvent.mouseDown(tab, { button: 0, ctrlKey: false });
@@ -746,156 +734,92 @@ describe('Finanzas — lectura segura de comprobantes para lotes', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /Imprimir seleccionados/ }));
     return view;
   }
-  const receiptResult = (url: string) => Promise.resolve({ data: { orderId: url.match(/order-header\/(?:manual\/)?([^/]+)\/receipt/)![1], orderNumber: 'ORD-001', customer: { fullName: 'Cliente' } } });
-  it('conserva NONE y consulta las series por JWT sin perder pedidos de un lote mixto', async () => {
-    await selectAndPrint([
-      makeOrderHeader({ id: 'normal-1', status: 'ENTREGADO', unitAssignmentStatus: 'NONE' }),
-      makeOrderHeader({ id: 'tracked-1', status: 'ENTREGADO', ...tracked }),
-    ], receiptResult);
-    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
-    expect(mockedAxios.get).toHaveBeenCalledWith('http://ventas/order-header/normal-1/receipt');
-    expect(mockedAxios.get).toHaveBeenCalledWith('http://ventas/order-header/manual/tracked-1/receipt');
-    expect(jest.mocked(printReceipts).mock.calls[0][0].map(receipt => receipt.orderId).sort()).toEqual(['normal-1', 'tracked-1']);
-    expect(mockedAxios.get).not.toHaveBeenCalledWith('http://ventas/order-header/tracked-1/receipt');
+  const entregados = () => [
+    makeOrderHeader({ id: 'order-1', orderNumber: 'ORD-001', status: 'ENTREGADO' }),
+    makeOrderHeader({ id: 'order-2', orderNumber: 'ORD-002', status: 'ENTREGADO' }),
+  ];
+
+  it('«Imprimir» abre el modal de etiquetas en Picking', async () => {
+    await selectAndPrint(entregados());
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
+    expect(lastLabelsRequest()).toMatchObject({ initialTab: 'picking' });
   });
-  it('consulta UNKNOWN histórico mediante la ruta autenticada', async () => {
-    await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', unitAssignmentStatus: 'PENDING_SELECTION', unitCatalogValidated: false })], receiptResult);
-    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
-    expect(mockedAxios.get).toHaveBeenCalledWith('http://ventas/order-header/manual/order-1/receipt');
+
+  it('abre el modal en Picking sin ganchos ni ventana', async () => {
+    await selectAndPrint(entregados());
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
+    const req = lastLabelsRequest();
+    expect(req).toMatchObject({
+      orders: [{ id: 'order-1', orderNumber: 'ORD-001' }, { id: 'order-2', orderNumber: 'ORD-002' }],
+      initialTab: 'picking',
+    });
+    expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
+    expect(req.isCurrent).toEqual(expect.any(Function));
   });
-  it('cada etiqueta del lote lleva la tienda y el courier de su pedido (FEAT-40 F0)', async () => {
-    await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', unitAssignmentStatus: 'NONE', courier: 'Shalom' })], receiptResult);
-    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
-    expect(jest.mocked(printReceipts).mock.calls[0][0][0].labelContext).toEqual(
-      expect.objectContaining({ storeId: 'store-1', courier: 'Shalom' }),
-    );
+
+  it('no pide recibos desde la pantalla: ni ventana, ni aviso de «Preparando», ni PATCH', async () => {
+    const windowOpen = jest.spyOn(window, 'open').mockImplementation(() => null);
+    await selectAndPrint(entregados());
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(mockedAxios.get.mock.calls.filter(([url]) => String(url).endsWith('/receipt'))).toEqual([]);
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
-  it('rechaza un comprobante de otra orden sin imprimirlo', async () => {
-    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
-    await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', ...tracked })], async () => ({ data: { orderId: 'other-order' } }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Error al preparar los recibos para imprimir'));
-    expect(printReceipts).not.toHaveBeenCalled();
-    expect(printWindow.close).toHaveBeenCalled();
-    errors.mockRestore();
+
+  it('un Lead ENTREGADO no aparece en Entregados y nunca llega al modal', async () => {
+    mockFetchOrdersEndpoints({
+      orders: [
+        makeOrderHeader({ id: 'lead-1', orderNumber: 'LEAD-001', status: 'ENTREGADO', commercialStage: 'LEAD' }),
+        makeOrderHeader({ id: 'order-1', orderNumber: 'ORD-001', status: 'ENTREGADO' }),
+      ],
+    });
+    render(<FinanzasPage />);
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Entregados (1)' }), { button: 0, ctrlKey: false });
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).queryByText('LEAD-001')).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getAllByRole('checkbox')[0]);
+    fireEvent.click(within(panel).getByRole('button', { name: /Imprimir seleccionados \(1\)/ }));
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
+    expect(lastLabelsRequest().orders).toEqual([{ id: 'order-1', orderNumber: 'ORD-001' }]);
+    expect(toast.error).not.toHaveBeenCalled();
   });
-  it('no cae a la lectura pública tras un rechazo de autenticación', async () => {
-    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
-    await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', ...tracked })], async () => { throw { response: { status: 403 } }; });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Error al preparar los recibos para imprimir'));
-    expect(printReceipts).not.toHaveBeenCalled();
-    expect(mockedAxios.get).not.toHaveBeenCalledWith('http://ventas/order-header/order-1/receipt');
-    errors.mockRestore();
-  });
-  it.each(['company', 'user'])('descarta respuestas pendientes si cambia %s', async (changed) => {
-    let resolveReceipt!: (value: unknown) => void;
-    const pending = new Promise(resolve => { resolveReceipt = resolve; });
-    const view = await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', ...tracked })], () => pending);
-    await waitFor(() => expect(mockedAxios.get).toHaveBeenCalledWith('http://ventas/order-header/manual/order-1/receipt'));
+
+  it.each(['company', 'user'])('el isCurrent que pasa vale true y da false si cambia %s', async (changed) => {
+    const view = await selectAndPrint(entregados());
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
+    const { isCurrent } = lastLabelsRequest();
+    expect(isCurrent!()).toBe(true);
     mockUseAuth.mockReturnValue({ ...MOCK_AUTH, auth: { ...MOCK_AUTH.auth,
       company: { ...MOCK_AUTH.auth.company, id: changed === 'company' ? 'company-2' : 'company-1' },
       user: { ...MOCK_AUTH.auth.user, id: changed === 'user' ? 'user-2' : 'user-1' },
     } } as unknown as ReturnType<typeof useAuth>);
     view.rerender(<FinanzasPage />);
-    await act(async () => { resolveReceipt({ data: { orderId: 'order-1', customer: { fullName: 'Private' } } }); });
-    expect(printWindow.close).toHaveBeenCalled();
-    expect(printReceipts).not.toHaveBeenCalled();
+    expect(isCurrent!()).toBe(false);
   });
 
-  describe('FEAT-40 F5 · modal nuevo', () => {
-    beforeEach(() => {
-      mockLabelsEnabled = true;
-    });
+  it('el modal sigue montado (mismo nodo) mientras el listado carga o falla', async () => {
+    mockLabelsDialog = <div data-testid="labels-dialog" />;
+    mockFetchOrdersEndpoints({ orders: entregados() });
+    const view = render(<FinanzasPage />);
+    expect(await screen.findByRole('tab', { name: 'Entregados (2)' })).toBeInTheDocument();
+    const node = screen.getByTestId('labels-dialog');
 
-    const readReceipt = jest.fn();
-    const entregados = () => [
-      makeOrderHeader({ id: 'order-1', orderNumber: 'ORD-001', status: 'ENTREGADO' }),
-      makeOrderHeader({ id: 'order-2', orderNumber: 'ORD-002', status: 'ENTREGADO' }),
-    ];
+    // Otro alcance, con la respuesta colgada: la pantalla pasa a «Cargando finanzas...».
+    let failStore2!: (reason: Error) => void;
+    const pendingStore2 = new Promise<never>((_resolve, reject) => { failStore2 = reject; });
+    const base = mockedAxios.get.getMockImplementation()!;
+    mockedAxios.get.mockImplementation((url: string) => (url.endsWith('/store-2') ? pendingStore2 : base(url)));
+    scopedStoreIds = ['store-2'];
+    view.rerender(<FinanzasPage />);
+    expect(await screen.findByText('Cargando finanzas...')).toBeInTheDocument();
+    expect(screen.getByTestId('labels-dialog')).toBe(node);
 
-    it('abre el modal en Picking sin ganchos ni ventana', async () => {
-      await selectAndPrint(entregados(), readReceipt);
-      await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
-      const req = lastLabelsRequest();
-      expect(req).toMatchObject({
-        orders: [{ id: 'order-1', orderNumber: 'ORD-001' }, { id: 'order-2', orderNumber: 'ORD-002' }],
-        initialTab: 'picking',
-      });
-      expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
-      expect(req.isCurrent).toEqual(expect.any(Function));
-    });
-
-    it('no usa la ruta vieja: ni ventana, ni recibos, ni aviso de «Preparando», ni PATCH', async () => {
-      await selectAndPrint(entregados(), readReceipt);
-      await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
-      expect(openPrintWindow).not.toHaveBeenCalled();
-      expect(printReceipts).not.toHaveBeenCalled();
-      expect(readReceipt).not.toHaveBeenCalled();
-      expect(mockedAxios.get.mock.calls.filter(([url]) => String(url).endsWith('/receipt'))).toEqual([]);
-      expect(mockedAxios.patch).not.toHaveBeenCalled();
-      expect(toast.info).not.toHaveBeenCalled();
-      expect(toast.error).not.toHaveBeenCalled();
-    });
-
-    it('un Lead ENTREGADO no aparece en Entregados y nunca llega al modal', async () => {
-      mockFetchOrdersEndpoints({
-        orders: [
-          makeOrderHeader({ id: 'lead-1', orderNumber: 'LEAD-001', status: 'ENTREGADO', commercialStage: 'LEAD' }),
-          makeOrderHeader({ id: 'order-1', orderNumber: 'ORD-001', status: 'ENTREGADO' }),
-        ],
-      });
-      render(<FinanzasPage />);
-      fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Entregados (1)' }), { button: 0, ctrlKey: false });
-      const panel = screen.getByRole('tabpanel');
-      expect(within(panel).queryByText('LEAD-001')).not.toBeInTheDocument();
-      fireEvent.click(within(panel).getAllByRole('checkbox')[0]);
-      fireEvent.click(within(panel).getByRole('button', { name: /Imprimir seleccionados \(1\)/ }));
-      await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
-      expect(lastLabelsRequest().orders).toEqual([{ id: 'order-1', orderNumber: 'ORD-001' }]);
-      expect(toast.error).not.toHaveBeenCalled();
-    });
-
-    it.each(['company', 'user'])('el isCurrent que pasa es el de hoy y da false si cambia %s', async (changed) => {
-      const view = await selectAndPrint(entregados(), readReceipt);
-      await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
-      const { isCurrent } = lastLabelsRequest();
-      expect(isCurrent!()).toBe(true);
-      mockUseAuth.mockReturnValue({ ...MOCK_AUTH, auth: { ...MOCK_AUTH.auth,
-        company: { ...MOCK_AUTH.auth.company, id: changed === 'company' ? 'company-2' : 'company-1' },
-        user: { ...MOCK_AUTH.auth.user, id: changed === 'user' ? 'user-2' : 'user-1' },
-      } } as unknown as ReturnType<typeof useAuth>);
-      view.rerender(<FinanzasPage />);
-      expect(isCurrent!()).toBe(false);
-    });
-
-    it('el modal sigue montado (mismo nodo) mientras el listado carga o falla', async () => {
-      mockLabelsDialog = <div data-testid="labels-dialog" />;
-      mockFetchOrdersEndpoints({ orders: entregados() });
-      const view = render(<FinanzasPage />);
-      expect(await screen.findByRole('tab', { name: 'Entregados (2)' })).toBeInTheDocument();
-      const node = screen.getByTestId('labels-dialog');
-
-      // Otro alcance, con la respuesta colgada: la pantalla pasa a «Cargando finanzas...».
-      let failStore2!: (reason: Error) => void;
-      const pendingStore2 = new Promise<never>((_resolve, reject) => { failStore2 = reject; });
-      const base = mockedAxios.get.getMockImplementation()!;
-      mockedAxios.get.mockImplementation((url: string) => (url.endsWith('/store-2') ? pendingStore2 : base(url)));
-      scopedStoreIds = ['store-2'];
-      view.rerender(<FinanzasPage />);
-      expect(await screen.findByText('Cargando finanzas...')).toBeInTheDocument();
-      expect(screen.getByTestId('labels-dialog')).toBe(node);
-
-      // La carga falla: la pantalla pasa al aviso con «Reintentar».
-      await act(async () => { failStore2(new Error('Unauthorized')); });
-      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar');
-      expect(screen.getByTestId('labels-dialog')).toBe(node);
-    });
-
-    it('con la bandera apagada no abre el modal nuevo y sigue la ruta de hoy', async () => {
-      mockLabelsEnabled = false;
-      await selectAndPrint(entregados(), receiptResult);
-      await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
-      expect(mockOpenLabels).not.toHaveBeenCalled();
-    });
+    // La carga falla: la pantalla pasa al aviso con «Reintentar».
+    await act(async () => { failStore2(new Error('Unauthorized')); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar');
+    expect(screen.getByTestId('labels-dialog')).toBe(node);
   });
 });
 

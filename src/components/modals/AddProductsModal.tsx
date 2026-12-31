@@ -75,7 +75,7 @@ export default function AddProductsModal({
   const inventoryId = origin.data?.id;
   const stock = useQuery({
     queryKey: ["order-stock-products", companyId, auth?.user?.id, orderId, inventoryId],
-    queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: origin.data ? [origin.data] : [], companyId, accessToken: auth?.accessToken ?? "", signal }),
+    queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: origin.data ? [origin.data] : [], companyId, accessToken: auth?.accessToken ?? "", signal, excludeArchived: true }),
     enabled: open && Boolean(inventoryId) && origin.isSuccess, retry: false,
   });
   const allProducts = filterBusinessInventoryItems(stock.data ?? [], "all", query);
@@ -233,7 +233,18 @@ export default function AddProductsModal({
       onProductsAdded?.();
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al agregar productos");
+      // El mensaje del servidor explica por qué no se pudo; el de axios es solo el código HTTP.
+      const failure = err as {
+        isAxiosError?: boolean;
+        message?: string;
+        response?: { data?: { message?: string | string[] } };
+      };
+      const serverMessage = failure.response?.data?.message;
+      toast.error(
+        (Array.isArray(serverMessage) ? serverMessage.join(", ") : serverMessage) ||
+          (!failure.isAxiosError && failure.message) ||
+          "No se pudieron agregar los productos. Vuelve a intentarlo.",
+      );
     } finally {
       setSubmitting(false);
     }

@@ -11,6 +11,7 @@ import {
   formatDay,
   formatMoney,
   formFromOrder,
+  isEmptyReceiveLot,
   isMasked,
   MASK,
   orderFormProblem,
@@ -306,12 +307,26 @@ describe("recepción con lotes (FEAT-24 H5-L)", () => {
     expect(applyLotTracking(draft, new Set())[1].lots).toBeUndefined();
   });
 
-  it("lote y vencimiento son obligatorios en el lote con unidades", () => {
+  it("el lote es opcional: vacío entra sin lote; escrito a medias, pide lo que falta", () => {
     let draft = applyLotTracking(receiveDraft(partial, "pending"), tracked);
     const key = draft[1].lots![0].key;
-    expect(receiveLineProblem(draft[1])).toBe("Escribe el número de lote.");
+    // Sin número ni fecha: entra «sin lote» (se registra después en la ficha).
+    expect(isEmptyReceiveLot(draft[1].lots![0])).toBe(true);
+    expect(receiveLineProblem(draft[1])).toBeNull();
+    expect(receiveDraftValid(draft)).toBe(true);
+    expect(buildReceiveLines(draft)).toEqual([
+      { itemId: "item-1", quantity: 4 },
+      { itemId: "item-2", quantity: 10 },
+    ]);
+    // Solo espacios cuenta como vacío.
+    expect(receiveLineProblem(setReceiveLot(draft, "item-2", key, { lotNumber: "   " })[1])).toBeNull();
+    // Comentario sin número: el comentario va con un lote.
+    expect(receiveLineProblem(setReceiveLot(draft, "item-2", key, { comment: "Caja dañada" })[1])).toBe("Escribe el número de lote.");
+    expect(receiveLineProblem(setReceiveLot(draft, "item-2", key, { expiresAt: "2027-10-31" })[1])).toBe("Escribe el número de lote.");
     draft = setReceiveLot(draft, "item-2", key, { lotNumber: "L2410" });
+    expect(isEmptyReceiveLot(draft[1].lots![0])).toBe(false);
     expect(receiveLineProblem(draft[1])).toBe("Elige la fecha de vencimiento.");
+    expect(receiveDraftValid(draft)).toBe(false);
     draft = setReceiveLot(draft, "item-2", key, { expiresAt: "2027-10-31", comment: "  Caja dañada " });
     expect(receiveLineProblem(draft[1])).toBeNull();
     expect(buildReceiveLines(draft)).toEqual([
@@ -320,6 +335,26 @@ describe("recepción con lotes (FEAT-24 H5-L)", () => {
     ]);
     // Sin unidades, el lote vacío no estorba.
     expect(receiveLineProblem(setReceiveQuantity(applyLotTracking(receiveDraft(partial, "zero"), tracked), "item-2", "0")[1])).toBeNull();
+  });
+
+  it("línea partida en un lote vacío y uno con número: una línea sin lote y otra con lote; dos vacíos no chocan", () => {
+    let draft = applyLotTracking(receiveDraft(partial, "pending"), tracked);
+    const first = draft[1].lots![0].key;
+    draft = setReceiveLot(draft, "item-2", first, { quantity: "6" });
+    draft = addReceiveLot(draft, "item-2");
+    const second = draft[1].lots![1].key;
+    // Dos lotes vacíos en la misma línea: los dos entran sin lote, sin «dos veces con fechas distintas».
+    expect(receiveLineProblem(draft[1])).toBeNull();
+    expect(buildReceiveLines(draft).filter((item) => item.itemId === "item-2")).toEqual([
+      { itemId: "item-2", quantity: 6 },
+      { itemId: "item-2", quantity: 4 },
+    ]);
+    draft = setReceiveLot(draft, "item-2", second, { lotNumber: "L1", expiresAt: "2027-01-31" });
+    expect(receiveLineProblem(draft[1])).toBeNull();
+    expect(buildReceiveLines(draft).filter((item) => item.itemId === "item-2")).toEqual([
+      { itemId: "item-2", quantity: 6 },
+      { itemId: "item-2", quantity: 4, lotNumber: "L1", expiresAt: "2027-01-31" },
+    ]);
   });
 
   it("partir la línea: el lote nuevo completa lo pendiente, la suma no pasa lo pendiente y el mismo número no cambia de fecha", () => {

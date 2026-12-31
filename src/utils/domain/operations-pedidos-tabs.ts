@@ -9,6 +9,8 @@ export const SHIPPING_STATUSES: OrderStatus[] = [
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
 ];
 
@@ -97,9 +99,13 @@ export function isPreFulfillmentScheduled(order: OrderHeader): boolean {
   );
 }
 
+/** FEAT-48: nadie lo recogió y vuelve a la tienda. Se resuelve en Guías y envíos › Por recoger. */
+const EN_RETORNO = new Set<OrderStatus>(["EN_RETORNO", "DEVUELTO_POR_RESOLVER"]);
+
 export function getPedidosTab(order: OrderHeader): PedidosTabKey {
   if (order.status === "ANULADO") return "anulados";
   if (order.status === "ENTREGADO") return "historial";
+  if (EN_RETORNO.has(order.status)) return "atencion";
   if (operationalStatus(order.status) === "PENDIENTE" || (order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED")) return "pendientes";
 
   if (["EN_ENVIO", "DESPACHADO"].includes(order.status)) {
@@ -245,7 +251,9 @@ export const getOperationsTabDef = (key: OperationsTabKey): OperationsTabDef =>
 
 /** Filtros rápidos del Tablero que hoy dependen del tracking del courier. */
 const TRACKING_QUICK_FILTERS = ["agencia-por-vencer", "por-confirmar"] as const;
-export type OperationsTrackingQuickFilter = (typeof TRACKING_QUICK_FILTERS)[number];
+/** `en-agencia` (Shalom EN_DESTINO) y `retornos-shalom` valen en En camino y Despachados; no remapean el antiguo `camino`. */
+const URL_QUICK_FILTERS = [...TRACKING_QUICK_FILTERS, "en-agencia", "retornos-shalom"] as const;
+export type OperationsTrackingQuickFilter = (typeof URL_QUICK_FILTERS)[number];
 
 /**
  * Compatibilidad de URLs (`?tab=…&qf=…`): `por-despachar` y `despachar` pasan a
@@ -261,14 +269,14 @@ export function resolveOperationsTab(
   }
   if (tab === "por-despachar" || tab === "despachar" || tab === "pendientes") return { tab: DEFAULT_OPERATIONS_TAB };
   if (tab && OPERATIONS_TAB_KEYS.has(tab)) {
-    const quick = (TRACKING_QUICK_FILTERS as readonly string[]).includes(qf ?? "") ? (qf as OperationsTrackingQuickFilter) : undefined;
+    const quick = (URL_QUICK_FILTERS as readonly string[]).includes(qf ?? "") ? (qf as OperationsTrackingQuickFilter) : undefined;
     return { tab: tab as OperationsTabKey, ...(quick ? { quick } : {}) };
   }
   return { tab: DEFAULT_OPERATIONS_TAB };
 }
 
 const OPERATIONS_VISIBLE_STATUSES = new Set<OrderStatus>([
-  "PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO",
+  "PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO",
 ]);
 
 /**
@@ -280,6 +288,7 @@ export function getOperationsTab(order: OrderHeader): OperationsTabKey | null {
   if (isCommercialLeadOrder(order) || !OPERATIONS_VISIBLE_STATUSES.has(order.status)) return null;
   if (order.status === "ENTREGADO") return "entregados";
   if (order.status === "ANULADO") return "anulados";
+  if (EN_RETORNO.has(order.status)) return "atencion";
   if (order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED") return null;
   if (["EN_ENVIO", "DESPACHADO"].includes(order.status) && (isFailedDelivery(order) || hasCourierSyncError(order))) {
     return "atencion";

@@ -1,13 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAgenteClave } from "@/features/agente/useAgenteClave";
-import { useOrderLabelsEnabled } from "@/hooks/useOrderLabels";
 import ConfiguracionPage from "../page";
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
-jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: jest.fn(() => false) }));
 jest.mock("@/components/header/HeaderConfig", () => ({ HeaderConfig: () => null }));
 jest.mock("../_components/HelpSection", () => ({ HelpHeaderLink: () => null, HelpSection: () => null }));
+let mockCrmAllowed = false;
+jest.mock("@/hooks/useCrmPlan", () => ({ useCrmAccess: () => ({ data: { allowed: mockCrmAllowed } }) }));
 jest.mock("@/features/agente/useAgenteClave", () => ({ useAgenteClave: jest.fn(() => ({ puede: false })) }));
 
 const asRole = (role: string, email?: string) =>
@@ -15,8 +15,6 @@ const asRole = (role: string, email?: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // Sin la bandera por defecto: lo que fije un test no se filtra a los demás.
-  jest.mocked(useOrderLabelsEnabled).mockReturnValue(false);
 });
 
 afterEach(() => jest.useRealTimers());
@@ -46,14 +44,16 @@ describe("Configuración (hub)", () => {
     expect(screen.queryByText("Usuarios y almacenes")).not.toBeInTheDocument();
   });
 
-  it("solo joel@aranni.com.pe ve la tarjeta de WhatsApp", () => {
-    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
-    const { unmount } = render(<ConfiguracionPage />);
-    expect(screen.getByText("Notificaciones por WhatsApp").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
-    unmount();
+  it("la tarjeta de WhatsApp sale a quien entra al CRM, sin mirar el correo", () => {
     asRole("ADMINISTRADOR", "demo@tienda.pe");
+    mockCrmAllowed = true;
+    const { unmount } = render(<ConfiguracionPage />);
+    expect(screen.getByText("WhatsApp y canales").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
+    unmount();
+    mockCrmAllowed = false;
+    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
     render(<ConfiguracionPage />);
-    expect(screen.queryByText("Notificaciones por WhatsApp")).not.toBeInTheDocument();
+    expect(screen.queryByText("WhatsApp y canales")).not.toBeInTheDocument();
   });
 
   it("solo joel@aranni.com.pe ve la tarjeta «Marca del rastreo»", () => {
@@ -80,13 +80,10 @@ describe("Configuración (hub)", () => {
 
 describe("Etiquetas e impresión", () => {
   const ETIQUETAS_HREF = "/configuracion/etiquetas";
-  const withFlag = (now: string) => {
-    jest.useFakeTimers({ now: new Date(now) });
-    jest.mocked(useOrderLabelsEnabled).mockReturnValue(true);
-  };
+  const at = (now: string) => jest.useFakeTimers({ now: new Date(now) });
 
-  it("admin con la bandera: tarjeta con «Nuevo» hasta el 31-01-2027", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+  it("el administrador ve la tarjeta con «Nuevo» hasta el 31-01-2027", () => {
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const link = screen.getByText("Etiquetas e impresión").closest("a");
@@ -97,7 +94,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("después de la fecha, sin «Nuevo» y sin el borde destacado, pero la tarjeta sigue", () => {
-    withFlag("2027-02-01T12:00:00-05:00");
+    at("2027-02-01T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const link = screen.getByText("Etiquetas e impresión").closest("a");
@@ -109,7 +106,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("la fecha se cuenta en hora de Lima (-05:00): el último minuto del 31-01 aún muestra «Nuevo»; el siguiente, no", () => {
-    withFlag("2027-02-01T04:59:00Z"); // 23:59 del 31-01 en Lima
+    at("2027-02-01T04:59:00Z"); // 23:59 del 31-01 en Lima
     asRole("ADMINISTRADOR");
     const { unmount } = render(<ConfiguracionPage />);
     expect(screen.getByText("Nuevo")).toBeInTheDocument();
@@ -120,31 +117,27 @@ describe("Etiquetas e impresión", () => {
     expect(screen.getByText("Etiquetas e impresión")).toBeInTheDocument();
   });
 
-  it("sin la bandera o sin rol admin, no hay tarjeta", () => {
-    jest.useFakeTimers({ now: new Date("2027-01-10T12:00:00-05:00") });
-    asRole("ADMINISTRADOR"); // bandera apagada
-    const { unmount } = render(<ConfiguracionPage />);
-    expect(screen.queryByText("Etiquetas e impresión")).not.toBeInTheDocument();
-    expect(screen.queryByText("Nuevo")).toBeNull();
-    unmount();
-    jest.mocked(useOrderLabelsEnabled).mockReturnValue(true);
-    asRole("OPERACIONES"); // bandera prendida, sin rol admin
+  it("sin rol de administrador no hay tarjeta", () => {
+    at("2027-01-10T12:00:00-05:00");
+    asRole("OPERACIONES");
     render(<ConfiguracionPage />);
     expect(screen.queryByText("Etiquetas e impresión")).not.toBeInTheDocument();
     expect(screen.queryByText("Nuevo")).toBeNull();
   });
 
   it("va al final de la lista, después de «Integraciones» (R6b, como en el mockup)", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     const { unmount } = render(<ConfiguracionPage />);
     let hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs[hrefs.length - 1]).toBe(ETIQUETAS_HREF);
     expect(hrefs.indexOf("/configuracion/integraciones")).toBe(hrefs.length - 2);
     unmount();
-    // Con las tarjetas de prueba por correo (WhatsApp y Marca del rastreo) sigue siendo la última.
+    // Con las tarjetas de WhatsApp (va con el CRM) y Marca del rastreo (por correo) sigue siendo la última.
     asRole("ADMINISTRADOR", "joel@aranni.com.pe");
+    mockCrmAllowed = true;
     render(<ConfiguracionPage />);
+    mockCrmAllowed = false;
     hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("/configuracion/whatsapp");
     expect(hrefs).toContain("/configuracion/rastreo-marca");
@@ -153,7 +146,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("las demás tarjetas se ven igual: sin «relative» ni borde destacado", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const card = screen.getByText("Integraciones").closest("a")?.querySelector('[data-slot="card"]');

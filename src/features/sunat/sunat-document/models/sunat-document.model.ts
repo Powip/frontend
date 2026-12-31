@@ -98,6 +98,18 @@ export interface SunatDocument {
   /** "Dar de baja" can be offered today (backend rule). */
   voidable: boolean;
 
+  /**
+   * Sent, SUNAT gave no verdict yet and Powip will send it again by itself
+   * (e.g. 0140 "vuelva a intentarlo en 15 minutos").
+   */
+  pendingRetry: SunatDocumentPendingRetry | null;
+
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SunatDocumentPendingRetry {
+  nextAttemptAt: string;
+  failedAttempts: number;
+  reason: string | null;
 }

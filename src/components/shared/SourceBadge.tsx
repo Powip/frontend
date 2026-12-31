@@ -59,6 +59,17 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source }) => {
     );
   }
 
+  if (normalizedSource === "flujos") {
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900"
+        title="Pedido importado desde Flujos Inteligentes"
+      >
+        Flujos
+      </span>
+    );
+  }
+
   if (normalizedSource === "yavendio") {
     return (
       <span

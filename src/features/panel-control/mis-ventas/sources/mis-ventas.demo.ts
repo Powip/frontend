@@ -25,7 +25,8 @@ function construir(
     pedidosEnRango(universo, consultaEquipo, desde, hasta, t),
   ).filter(({ pedido }) => pedido.asesorId !== null);
   const mias = equipo.filter(({ pedido }) => pedido.asesorId === asesorId);
-  const facturacion = mias.reduce((total, { pedido }) => total + pedido.neto, 0);
+  const vendidas = mias.filter(({ estado }) => estado.factura);
+  const facturacion = vendidas.reduce((total, { pedido }) => total + pedido.neto, 0);
   const entregados = mias.filter(({ estado }) => estado.operativo === "entregado").length;
   const rechazados = mias.filter(({ estado }) => estado.operativo === "rechazado").length;
   const metaPeriodo = Math.round(
@@ -33,9 +34,9 @@ function construir(
   );
 
   const porAsesora = new Map<string, number>();
-  for (const { pedido } of equipo) {
+  for (const { pedido, estado } of equipo) {
     const clave = pedido.asesorId as string;
-    porAsesora.set(clave, (porAsesora.get(clave) ?? 0) + pedido.neto);
+    porAsesora.set(clave, (porAsesora.get(clave) ?? 0) + (estado.factura ? pedido.neto : 0));
   }
   if (!porAsesora.has(asesorId)) porAsesora.set(asesorId, 0);
   const ordenado = [...porAsesora.entries()].sort((a, b) => b[1] - a[1]);
@@ -45,7 +46,11 @@ function construir(
     asesorId,
     puesto: puesto || null,
     totalVendedoras: ordenado.length,
-    vendi: { facturacion, ventas: mias.length, ticket: division(facturacion, mias.length) },
+    vendi: {
+      facturacion,
+      ventas: vendidas.length,
+      ticket: division(facturacion, vendidas.length),
+    },
     meta: {
       metaPeriodo,
       avance: division(facturacion, metaPeriodo),

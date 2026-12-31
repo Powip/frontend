@@ -264,7 +264,7 @@ export default function GreBulkIssueDialog({ orders, guideNumber, onClose, pollM
         try {
           // Otra vez justo antes de emitir: entre la revisión y ahora pudo emitirse en otra pestaña.
           const fresh = await listDespatchAdvicesApi({ externalReference: item.orderNumber, pageSize: 10 });
-          if (fresh.items.some((advice) => isLiveDespatchAdvice(advice.status))) {
+          if (fresh.items.some((advice) => isLiveDespatchAdvice(advice))) {
             result = { outcome: "skipped", label: "Omitida", detail: describeExisting(fresh.items), retryable: false };
           } else if (!item.form) {
             result = { outcome: "skipped", label: "Omitida", detail: "No se pudo leer el pedido.", retryable: false };

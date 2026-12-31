@@ -20,6 +20,7 @@ describe("teléfono enmascarado", () => {
     expect(toLocalPhone("+51 951 *** 245")).toBe("");
     const url = crearPedidoUrl({ id: "c1", channel: "whatsapp", contactPhone: "+51 951 *** 245" });
     expect(new URLSearchParams(url.split("?")[1]).has("crmPhone")).toBe(false);
+    expect(new URLSearchParams(url.split("?")[1]).get("crmPhoneHidden")).toBe("1");
   });
 
   it("números muy cortos se ocultan del todo", () => {

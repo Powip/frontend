@@ -93,6 +93,26 @@ export function attributeSignature(attributeValues: Record<string, unknown> | nu
     .join("|");
 }
 
+/**
+ * Solo una de las dos tiene talla, color u otra opción: pueden ser el mismo producto cargado sin variantes, así que se unen
+ * si la persona lo confirma. Con opciones distintas en las dos (S y M) nunca.
+ */
+export function onlyOneHasAttributes(
+  a: Record<string, unknown> | null | undefined,
+  b: Record<string, unknown> | null | undefined,
+): boolean {
+  return (attributeSignature(a) === "") !== (attributeSignature(b) === "");
+}
+
+/** Texto para el aviso al terminar; vacío si no se archivó ninguno. */
+export function archivedText(archived: Array<{ name: string }> | undefined): string {
+  if (!archived?.length) return "";
+  const names = archived.map((product) => `«${product.name}»`).join(", ");
+  return archived.length === 1
+    ? ` ${names} quedó archivado porque ya no tiene variantes.`
+    : ` ${names} quedaron archivados porque ya no tienen variantes.`;
+}
+
 /** IMEI o serie (`trackingMode` distinto de NONE): no se unifica (H11-D6). */
 export function isSerializedTracking(trackingMode: string | null | undefined): boolean {
   const mode = String(trackingMode ?? "").trim().toUpperCase();
@@ -116,7 +136,10 @@ export function unificationWarnings(origin: UnificationPick | null, target: Unif
     return ["Elegiste la misma variante en los dos lados: elige otra para unir."];
   }
   const warnings: string[] = [];
-  if (attributeSignature(origin.attribute_values) !== attributeSignature(target.attribute_values)) {
+  if (
+    attributeSignature(origin.attribute_values) !== attributeSignature(target.attribute_values) &&
+    !onlyOneHasAttributes(origin.attribute_values, target.attribute_values)
+  ) {
     warnings.push(
       `Los atributos no coinciden (${variantDisplayLabel(target.attribute_values)} y ${variantDisplayLabel(origin.attribute_values)}): solo se unen variantes con la misma talla, color y demás opciones.`,
     );

@@ -136,7 +136,6 @@ export function SendToOlvaBody({
         retryableCount={retryKeys.length}
         isPrinting={printing.isPrinting}
         isPrintingOlvaLabels={olvaLabels.isPrinting}
-        labelsEnabled={printing.labelsEnabled}
         onRetry={retry}
         onClose={onClose}
         onPrintLabels={printing.printLabels}

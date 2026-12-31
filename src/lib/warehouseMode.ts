@@ -152,7 +152,7 @@ const pickedKey = (orderId: string) => `picked:${orderId}`;
 export const pickedTotal = (view: PickingView): number => pickingProgress(view).done;
 
 /** Estados en los que el pedido ya salió del almacén. */
-const SHIPPED_STATUSES = ["DESPACHADO", "ENTREGADO"];
+const SHIPPED_STATUSES = ["DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO"];
 
 /**
  * Escanear suma 1 unidad en el servidor: reenviarlo a ciegas podría contar dos veces. Antes del primer envío

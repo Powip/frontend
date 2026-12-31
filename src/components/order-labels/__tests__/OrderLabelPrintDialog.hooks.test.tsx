@@ -178,7 +178,7 @@ it("isCurrent false con ganchos: no imprime picking ni despacho y no llama ning�
   expect(confirmHeading()).toBeNull();
 });
 
-it("la sesión cambia mientras beforePrint espera: no imprime ni llama afterPrint", async () => {
+it("si el pedido deja de ser vigente tras beforePrint, cierra con aviso", async () => {
   let current = true;
   const ok = deferred<boolean>();
   const afterPrint = jest.fn();
@@ -201,6 +201,7 @@ it("la sesión cambia mientras beforePrint espera: no imprime ni llama afterPrin
   expect(afterPrint).not.toHaveBeenCalled();
   expect(confirmHeading()).toBeNull();
   // Montado: no se queda callado (auditoría, ronda de ajustes).
+  expect(toast.info).toHaveBeenCalledTimes(1);
   expect(toast.info).toHaveBeenCalledWith(STALE);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
@@ -434,7 +435,8 @@ it("«Sí, marcar como PREPARADO» con otra sesión de impresión: no llama afte
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it("con el modal ya desmontado el clic que llega tarde no avisa ni cierra", async () => {
+// Llega a la guarda de `closeStale` (`mountedRef` en false): sin ella avisaría y cerraría un modal que ya no existe.
+it("con el modal ya desmontado, la impresión que termina con la pantalla recargada no avisa ni cierra", async () => {
   let current = true;
   const printed = deferred();
   jest.mocked(printLabelDocument).mockReturnValueOnce(printed.promise);

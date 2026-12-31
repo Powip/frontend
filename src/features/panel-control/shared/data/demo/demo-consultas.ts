@@ -247,7 +247,7 @@ export function inventarioDemo(
     if (pedido.ts > now) continue;
     const estado = estadoDemoEn(pedido, now);
     const reserva = ESTADOS_RESERVA.includes(estado.estado);
-    const reciente = estado.venta && pedido.ts >= hace30;
+    const reciente = estado.factura && pedido.ts >= hace30;
     if (!reserva && !reciente) continue;
     for (const linea of pedido.items) {
       if (reserva)
@@ -494,7 +494,7 @@ export function seleccionarGrupo(
     const familias = params.familias ? params.familias.split(",") : null;
     return conParametros(pedidosEnRango(universo, query, params.desde, params.hasta, now)).filter(
       ({ pedido, estado }) =>
-        estado.venta && (!familias || familias.includes(familiaDe(universo, pedido.canalId))),
+        estado.factura && (!familias || familias.includes(familiaDe(universo, pedido.canalId))),
     );
   }
 
@@ -516,9 +516,9 @@ export function seleccionarGrupo(
 
   const periodo = conParametros(pedidosEnRango(universo, query, query.desde, query.hasta, now));
   const predicados: Record<GrupoPeriodo, (item: PedidoConEstado) => boolean> = {
-    ventas: ({ estado }) => estado.venta,
-    ventas_dia: ({ estado }) => estado.venta,
-    ventas_canal: ({ estado }) => estado.venta,
+    ventas: ({ estado }) => estado.factura,
+    ventas_dia: ({ estado }) => estado.factura,
+    ventas_canal: ({ estado }) => estado.factura,
     leads: ({ pedido }) => pedido.entrada === "lead",
     leads_abiertos: ({ estado }) => estado.leadAbierto,
     leads_anulados: ({ estado }) => estado.estado === "ANULADO",
@@ -533,9 +533,9 @@ export function seleccionarGrupo(
     por_liquidar: ({ estado }) => estado.cobro === "por_liquidar",
     no_cobrado: ({ estado }) => estado.cobro === "por_liquidar" || estado.cobro === "en_curso",
     clientes_nuevos: ({ pedido, estado }) =>
-      estado.venta && esClienteNuevo(universo, pedido, query.desde),
+      estado.factura && esClienteNuevo(universo, pedido, query.desde),
     recurrentes: ({ pedido, estado }) =>
-      estado.venta && esRecurrente(universo, pedido, query.desde),
+      estado.factura && esRecurrente(universo, pedido, query.desde),
     lista_negra: ({ pedido, estado }) => estado.venta && pedido.listaNegra,
     anulaciones_sin_motivo: ({ pedido, estado }) =>
       estado.estado === "ANULADO" && pedido.motivoAnulacion === null,
@@ -563,7 +563,7 @@ export function seleccionarGrupo(
         estado.operativo === "entregado" ||
         estado.operativo === "rechazado"),
     con_upsell: ({ pedido, estado }) =>
-      estado.venta && pedido.items.some((linea) => linea.esUpsell),
+      estado.factura && pedido.items.some((linea) => linea.esUpsell),
     anulados_rechazados: ({ estado }) =>
       estado.estado === "ANULADO" || estado.operativo === "rechazado",
     perdidas: ({ estado }) => estado.estado === "ANULADO" || estado.operativo === "rechazado",
@@ -615,7 +615,7 @@ export function repartirPauta(
     .reduce((total, registro) => total + registro.monto, 0);
   const facturacion = new Map<string, number>();
   for (const { pedido, estado } of items) {
-    if (!estado.venta || !pedido.canalId) continue;
+    if (!estado.factura || !pedido.canalId) continue;
     facturacion.set(pedido.canalId, (facturacion.get(pedido.canalId) ?? 0) + pedido.neto);
   }
   const receptores = universo.canales.filter((canal) => canal.recibePautaGeneral);
@@ -668,7 +668,7 @@ function porDia(
 ): Map<string, { facturacion: number; ventas: number; unidades: number }> {
   const mapa = new Map<string, { facturacion: number; ventas: number; unidades: number }>();
   for (const { pedido, estado } of items) {
-    if (!estado.venta) continue;
+    if (!estado.factura) continue;
     const actual = mapa.get(pedido.dia) ?? { facturacion: 0, ventas: 0, unidades: 0 };
     mapa.set(pedido.dia, {
       facturacion: actual.facturacion + pedido.neto,

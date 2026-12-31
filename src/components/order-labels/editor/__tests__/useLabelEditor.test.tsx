@@ -99,8 +99,8 @@ beforeEach(() => {
 afterEach(() => tokenStore.set(null));
 
 describe("useLabelEditor", () => {
-  it("siembra desde el listado; enabled false → disabled", () => {
-    const { result, rerender } = setup();
+  it("siembra desde el listado", () => {
+    const { result } = setup();
     const seeded = editorStateFrom(serverData, ACME.stores);
     expect(result.current.status).toBe("ready");
     expect(result.current.data).toBe(serverData);
@@ -109,11 +109,6 @@ describe("useLabelEditor", () => {
     expect(result.current.dirty).toBe(false);
     expect(result.current.saving).toBe(false);
     expect(result.current.failures).toEqual([]);
-
-    serverData = templatesResponseFixture({ enabled: false });
-    dataUpdatedAt = 2;
-    rerender();
-    expect(result.current.status).toBe("disabled");
   });
 
   it("cargando, sin empresa, error con reintentar; una recarga que falla no tapa el editor", () => {

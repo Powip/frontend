@@ -27,6 +27,8 @@ export interface StorePolicy {
   discountCap: number;
   promoText: string;
   quantityPromos: QuantityPromo[];
+  /** Precio de pauta y promo de Core a la vez: «menor» (de fábrica), «promo» o «pauta» (v16, 17.2). */
+  promoPriceRule?: "menor" | "promo" | "pauta";
 }
 
 export type SavePolicyInput = Omit<StorePolicy, "saved">;
@@ -285,4 +287,8 @@ export interface CodOrder {
   courier: string | null;
   total: number;
   paymentMethod: string | null;
+  /** Condición de cobro del Core: COD, PREPAID o null en pedidos antiguos. */
+  paymentCondition?: string | null;
+  /** Confirmado por Gestión CC (cc_confirmado_at): el pedido pasó por Gestión CC aunque ya no tenga sub-estado. */
+  ccConfirmed?: boolean;
 }

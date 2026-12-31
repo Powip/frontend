@@ -196,14 +196,6 @@ describe("OrderLabelsEditor", () => {
     expect(dirty.parentElement).toContainElement(screen.getByRole("button", { name: /Guardar cambios/ }));
   });
 
-  it("bandera apagada", () => {
-    editor({ status: "disabled" });
-    render(<OrderLabelsEditor />);
-    expect(screen.getByText("Todavía no está disponible para tu empresa")).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Guardar cambios/ })).not.toBeInTheDocument();
-  });
-
   it("cargando", () => {
     editor({ status: "loading", draft: null, saved: null });
     render(<OrderLabelsEditor />);

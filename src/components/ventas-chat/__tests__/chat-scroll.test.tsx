@@ -33,6 +33,7 @@ jest.mock("../ClientOrderPanel", () => ({ __esModule: true, default: () => null 
 jest.mock("../WhatsAppMedia", () => ({ isWhatsAppMedia: () => false, WhatsAppMedia: () => null }));
 jest.mock("../SaveTestimonyButton", () => ({ __esModule: true, default: () => null, canSaveAsTestimony: () => false }));
 jest.mock("../SendImageButton", () => ({ SendImageButton: () => null }));
+jest.mock("../SendAudioButton", () => ({ SendAudioButton: () => null }));
 jest.mock("../ContentChatBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../Presence", () => ({ PresenceBanner: () => null }));
 jest.mock("../ChatBanners", () => ({ __esModule: true, default: () => null }));
@@ -40,6 +41,10 @@ jest.mock("../ChatSaleGuide", () => ({ QuickChips: () => null, SaleStepsBar: () 
 jest.mock("../SendLinkButton", () => ({ __esModule: true, default: () => null }));
 jest.mock("../SuggestionCard", () => ({ __esModule: true, default: () => null }));
 jest.mock("../PauChatBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../QueueReasonBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../ChatContextBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../QuickRepliesBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/hooks/useCrmContent", () => ({ useSendMaterialToChat: () => ({ mutate: jest.fn(), isPending: false }) }));
 jest.mock("../TemplateDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("../SocialParts", () => ({
   ReactButton: () => null,

@@ -41,8 +41,16 @@ describe("deliveryCodesService", () => {
     await expect(getDeliveryCodeSettings()).resolves.toMatchObject({ requireDeliveryCode: true });
     expect(get).toHaveBeenCalledWith(`${API}/delivery-codes/settings`);
     put.mockResolvedValue({ data: { requireDeliveryCode: false, updatedAt: "x", updatedByEmail: "u@test" } });
-    await expect(updateDeliveryCodeSettings(false)).resolves.toMatchObject({ requireDeliveryCode: false });
+    await expect(updateDeliveryCodeSettings({ requireDeliveryCode: false })).resolves.toMatchObject({ requireDeliveryCode: false });
     expect(put).toHaveBeenCalledWith(`${API}/delivery-codes/settings`, { requireDeliveryCode: false });
+  });
+
+  it("cambia solo el ajuste de la foto sin tocar el del código", async () => {
+    put.mockResolvedValue({ data: { requireDeliveryCode: true, requireDeliveryPhoto: false } });
+    await expect(updateDeliveryCodeSettings({ requireDeliveryPhoto: false })).resolves.toMatchObject({
+      requireDeliveryPhoto: false,
+    });
+    expect(put).toHaveBeenLastCalledWith(`${API}/delivery-codes/settings`, { requireDeliveryPhoto: false });
   });
 
   it("manda solo los filtros con valor", async () => {

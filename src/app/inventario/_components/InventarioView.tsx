@@ -40,7 +40,7 @@ import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useBusinessInventories } from "@/hooks/useBusinessInventories";
-import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
+import { fetchBusinessInventoryItems, type BusinessInventoryItem, archivedWithStock, withoutArchived } from "@/services/businessInventoryItemsService";
 import { InventoryItemForSale } from "@/interfaces/IProduct";
 import { listWarehouses } from "@/services/warehousesService";
 
@@ -51,6 +51,8 @@ import InventoryUnitsModal from "@/components/inventory/InventoryUnitsModal";
 import AdjustStockModal from "@/components/modals/AdjustStockModal";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import EditProductImageModal from "@/components/modals/EditProductImageModal";
+import { descargarXlsx } from "@/features/reportes-stock/descargar";
+import { filasStock, libroStockBuffer } from "@/features/reportes-stock/stockExcel";
 import ImportExcelModal from "@/components/modals/ImportExcelModal";
 import { Pagination } from "@/components/ui/pagination";
 import LazyFallback from "@/components/shared/LazyFallback";
@@ -152,10 +154,14 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>("all");
   const [stockMode, setStockMode] = useState<StockMode>("producto");
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingFiltrable, setIsExportingFiltrable] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [mode, setMode] = useState<"table" | "shopify">("table");
   const [includeInactive, setIncludeInactive] = useState(false);
+  // Un producto archivado no se lista; si todavía le queda stock, un aviso permite verlo.
+  const [showArchived, setShowArchived] = useState(false);
+  const listsArchived = includeInactive || showArchived;
   const companyId = auth?.company?.id ?? "";
   const stockScope = { companyId, userId: auth?.user?.id, scope, storeIds, inventories: storeInventories };
   // Solo Stock lo muestra: las demás pestañas no descargan el inventario entero para no usarlo.
@@ -191,7 +197,9 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   });
   const stockFilters = useMemo(() => ({ search: searchQuery, storeId: selectedStoreId, inventoryId: selectedInventoryId, status: statusFilter }), [searchQuery, selectedStoreId, selectedInventoryId, statusFilter]);
   // Variantes (con sus posiciones por almacén) agrupadas por producto: la paginación cuenta productos.
-  const variantRows = useMemo(() => filterStockVariants(inventoryQuery.data ?? [], stockFilters), [inventoryQuery.data, stockFilters]);
+  const stockRows = useMemo(() => (listsArchived ? inventoryQuery.data ?? [] : withoutArchived(inventoryQuery.data ?? [])), [inventoryQuery.data, listsArchived]);
+  const archivedStock = useMemo(() => archivedWithStock(inventoryQuery.data ?? []), [inventoryQuery.data]);
+  const variantRows = useMemo(() => filterStockVariants(stockRows, stockFilters), [stockRows, stockFilters]);
   const productGroups = useMemo(() => groupByProduct(variantRows), [variantRows]);
   const stores = useMemo(() => storesOf(storeInventories), [storeInventories]);
   const warehouseColumns = useMemo(() => visibleInventories(storeInventories, stockFilters), [storeInventories, stockFilters]);
@@ -239,7 +247,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   const imageTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setCurrentPage(1); }, [searchQuery, selectedInventoryId, selectedStoreId, statusFilter]);
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, selectedInventoryId, selectedStoreId, statusFilter, showArchived]);
   useEffect(() => {
     setCurrentPage((page) => Math.min(page, Math.max(totalPages, 1)));
   }, [totalPages]);
@@ -278,6 +286,24 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
       : undefined,
   };
 
+  // Excel para las vendedoras: nombre separado en columnas (raíz, modelo, largo, color, talla), filtros y matriz de tallas.
+  const handleExportExcelFiltrable = async () => {
+    if (loadError || isLoading) { toast.error("Espera a que el inventario termine de cargar correctamente."); return; }
+    setIsExportingFiltrable(true);
+    try {
+      const fresh = await fetchBusinessInventoryItems({ inventories: storeInventories, companyId, accessToken: auth.accessToken, includeInactive, excludeRemoved: true });
+      const filas = filasStock(filterStockVariants(listsArchived ? fresh : withoutArchived(fresh), stockFilters));
+      if (filas.length === 0) { toast.warning("No hay productos para exportar"); return; }
+      descargarXlsx(await libroStockBuffer(filas), `Stock_filtrable_${scope === "business" ? "Negocio" : "Tienda"}.xlsx`);
+      toast.success(`Excel filtrable listo: ${filas.length} variante(s)`);
+    } catch (err) {
+      console.error("Error al exportar el Excel filtrable de stock:", err);
+      toast.error("No se pudo generar el Excel filtrable");
+    } finally {
+      setIsExportingFiltrable(false);
+    }
+  };
+
   const handleExportExcel = async () => {
     if (loadError || isLoading) { toast.error("Espera a que el inventario termine de cargar correctamente."); return; }
 
@@ -289,7 +315,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
         fetchBusinessInventoryItems({ inventories: storeInventories, companyId, accessToken: auth.accessToken, includeInactive, excludeRemoved: true }),
         listAllPacks({ active: true }).catch(() => packsQuery.data ?? null),
       ]);
-      const items = variantPositionsFlat(filterStockVariants(fresh, stockFilters));
+      const items = variantPositionsFlat(filterStockVariants(listsArchived ? fresh : withoutArchived(fresh), stockFilters));
       const exportPacks = packStockRows(freshPacks ?? [], warehouseColumns, stockFilters);
       const packLines = packExcelRows(exportPacks, warehouseColumns);
 
@@ -591,6 +617,12 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm text-muted-foreground">
                     <p>{!isLoading && !loadError ? `${totalItems} producto(s) · ${variantRows.length} variante(s)${inventoryQuery.isFetching ? " · Actualizando…" : ""}` : ""}</p>
+                    {archivedStock.products > 0 && !includeInactive ? (
+                      <p className="text-xs" data-testid="aviso-archivados">
+                        {archivedStock.products === 1 ? "1 producto archivado todavía tiene" : `${archivedStock.products} productos archivados todavía tienen`} stock o reservas.{" "}
+                        <button type="button" className="underline" onClick={() => setShowArchived((current) => !current)}>{showArchived ? "Ocultar" : "Ver"}</button>
+                      </p>
+                    ) : null}
                     {canEdit && stockMode === "producto" && warehouseColumns.length > 1 ? (
                       <p className="text-xs" data-testid="hint-quitar-del-almacen">Para quitar un producto de un almacén, elige ese almacén en el filtro «Almacén».</p>
                     ) : null}
@@ -629,6 +661,25 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
                         <>
                           <Download className="mr-2 h-4 w-4" />
                           Exportar en Excel
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportExcelFiltrable}
+                      disabled={isExportingFiltrable || isLoading || Boolean(loadError)}
+                      title="Excel con raíz, modelo, largo, color y talla en columnas separadas, con filtros"
+                    >
+                      {isExportingFiltrable ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Exportando...
+                        </>
+                      ) : (
+                        <>
+                          <Download className="mr-2 h-4 w-4" />
+                          Excel filtrable
                         </>
                       )}
                     </Button>

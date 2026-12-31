@@ -6,6 +6,7 @@ import { CallBubble, isCallNote } from "@/components/ventas-chat/CallBubble";
 import ConversationPills from "@/components/ventas-chat/ConversationPills";
 import SendLinkButton from "@/components/ventas-chat/SendLinkButton";
 import { appendLine, quoteMessage } from "@/components/ventas-chat/quotes";
+import { isWindowOpen } from "@/components/ventas-chat/format";
 import axiosAuth from "@/lib/axiosAuth";
 import * as crm from "@/services/crmService";
 import * as content from "@/services/crmContentService";
@@ -94,6 +95,15 @@ describe("Avisos del chat", () => {
     expect(screen.getByTestId("window-banner")).toHaveTextContent("quedan 5 h");
     fireEvent.click(await screen.findByRole("button", { name: "Ofrecer" }));
     expect(onInsert).toHaveBeenCalledWith("🎁 Promo de hoy: 2x1 en polos. ¿Te separo las tuyas?");
+  });
+
+  it("WhatsApp por QR: sin límite de 24 h aunque el cliente escribió hace días", () => {
+    const qr = { lastInboundAt: at(-72), windowExpiresAt: "9999-12-31T23:59:59.000Z", windowless: true };
+    expect(isWindowOpen(qr)).toBe(true);
+    expect(isWindowOpen({ ...qr, windowless: false, windowExpiresAt: at(-48) })).toBe(false);
+    banners(qr);
+    expect(screen.getByTestId("window-banner")).toHaveTextContent("sin límite de 24 h");
+    expect(screen.getByTestId("window-banner")).not.toHaveTextContent("quedan");
   });
 
   it("ventana cerrada: plantilla, y llamar solo si el cliente aceptó", async () => {

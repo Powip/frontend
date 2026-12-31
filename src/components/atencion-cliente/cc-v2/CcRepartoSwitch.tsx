@@ -129,7 +129,7 @@ export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
                 <p data-testid="cc-reparto-aviso-apagar" className="text-amber-700 font-medium">
                   Los pedidos en gestión que tienen asesora volverán a la bolsa común (sin asesora).
                 </p>
-                <p>Los pedidos ya confirmados o que salieron de Gestión CC conservan su asesora.</p>
+                <p>Los pedidos ya confirmados o que salieron de Gestión COD conservan su asesora.</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

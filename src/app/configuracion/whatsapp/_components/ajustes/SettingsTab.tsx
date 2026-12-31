@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
 import {
   createWhatsAppOptOut,
   listWhatsAppOptOuts,
@@ -74,6 +75,8 @@ function toOptOut(dto: WhatsAppOptOutDto, storeNames: Map<string, string>): What
 export function SettingsTab({ canManage, search, onNavigate }: SettingsTabProps) {
   const { auth, selectedStoreId } = useAuth();
   const queryClient = useQueryClient();
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
+  const hasCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
   const storesSource = auth?.company?.stores;
   const stores = useMemo(
     () => (storesSource ?? []).map((store) => ({ id: store.id, name: store.name })),
@@ -300,6 +303,7 @@ export function SettingsTab({ canManage, search, onNavigate }: SettingsTabProps)
 
   return (
     <SettingsView
+      crmOptOutNote={hasCrm}
       stores={stores}
       storeContext={storeContext}
       now={new Date()}
