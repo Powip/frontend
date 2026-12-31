@@ -286,6 +286,10 @@ export interface LiquidationOrder extends OrderPickupView {
   returnCostEstimated?: boolean;
   /** Se puede escribir el costo de la entrega (si falta, no se ofrece editar). */
   costEditable?: boolean;
+  /** Caso Dealer: el cliente paga el flete al recoger en la agencia de Shalom (no es costo del negocio). */
+  fletePagaCliente?: boolean;
+  /** Se puede corregir a «lo paga el cliente» (guía de Shalom sin liquidar). Si falta, no se ofrece. */
+  fleteClienteCorregible?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -566,6 +570,15 @@ export async function changeFailedAttempts(companyId: string, guideId: string, o
 /** FEAT-39 T5 R5 — costo del courier escrito a mano (soles, 2 decimales, ≥ 0); null vuelve al calculado. */
 export async function setOrderCourierCost(companyId: string, guideId: string, orderId: string, cost: number | null) {
   return (await axiosAuth.patch<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/cost`, { cost })).data;
+}
+/** Caso Dealer — pedidos ya registrados en Shalom cuyo flete paga el cliente al recoger. Devuelve el detalle y lo omitido. */
+export async function setFleteCliente(companyId: string, guideId: string, orderIds: string[], motivo: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente`,
+      { orderIds, motivo },
+    )
+  ).data;
 }
 export async function markPickedUp(companyId: string, guideId: string, orderId: string, notes?: string) {
   return (await axiosAuth.post<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/agency/picked-up`, { notes })).data;
