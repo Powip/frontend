@@ -10,6 +10,8 @@ const STATUSES_PAST_CALL: readonly OrderStatus[] = [
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
   "ANULADO",
 ];

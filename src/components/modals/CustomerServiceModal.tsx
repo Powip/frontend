@@ -4,6 +4,7 @@ import { CambiosDeProductos, EtiquetasPedido, ItemCambio } from "@/components/gu
 import { NuevaSolicitudDialog } from "@/components/guides-v23/NuevaSolicitudDialog";
 import { SolicitudesPedido } from "@/components/guides-v23/SolicitudesPedido";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { AvisoRetorno } from "@/components/guides-v23/retornos/AvisoRetorno";
 import { faltaElegirAgencia, pedidoCerrado, yaSalio } from "@/components/guides-v23/solicitudes";
 import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCcConfirmableCod, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
 import { toWhatsAppDigits } from "@/lib/phone";
@@ -1263,6 +1264,7 @@ export default function CustomerServiceModal({
 
                   <TabsContent value="resumen" className="pt-3 space-y-4">
               {renderGestion?.({ anular: () => void handleChangeStatus("ANULADO") })}
+              {open && orderHeader?.id === orderId && orderHeader.retorno && <AvisoRetorno orderId={orderId} />}
               {orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
                 <SolicitudesPedido
                   orderId={orderId}
@@ -3463,7 +3465,11 @@ export default function CustomerServiceModal({
                   </TabsContent>
 
                   <TabsContent value="reasignacion" className="pt-3 space-y-3.5">
-                    {["EN_ENVIO", "DESPACHADO"].includes(orderHeader?.status ?? "") &&
+                    {["EN_RETORNO", "DEVUELTO_POR_RESOLVER"].includes(orderHeader?.status ?? "") ? (
+                      <div className="text-sm text-muted-foreground border rounded-lg p-4">
+                        Tiene retorno pedido. Se resuelve en Guías y envíos › Por recoger.
+                      </div>
+                    ) : ["EN_ENVIO", "DESPACHADO"].includes(orderHeader?.status ?? "") &&
                     orderHeader?.shalomStatus === "DEVUELTO" ? (
                       <div className="rounded-lg border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950 p-4">
                         <div className="flex items-center gap-2 text-red-700 dark:text-red-300 font-bold text-sm">
@@ -3490,6 +3496,7 @@ export default function CustomerServiceModal({
                           ? "default"
                           : "outline"
                       }
+                      disabled={["EN_RETORNO", "DEVUELTO_POR_RESOLVER"].includes(orderHeader?.status ?? "")}
                       onClick={() => setReassignModalOpen(true)}
                     >
                       <Repeat className="h-4 w-4 mr-1.5" />

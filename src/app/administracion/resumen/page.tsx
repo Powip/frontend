@@ -467,6 +467,15 @@ export default function ResumenAdminPage() {
             base={r.ventas}
             caption="Estado de resultados del periodo"
           />
+          {!!actual.servidor.noRecogidos?.monto && (
+            <dl className="mt-3 border-t border-pc-border pt-3">
+              <Dato
+                label="Pagos de pedidos que nadie recogió"
+                valor={formatSoles(actual.servidor.noRecogidos.monto)}
+                sub={`${plural(actual.servidor.noRecogidos.pedidos, "pedido anulado", "pedidos anulados")}. Quedó en el negocio: no es una venta y no suma arriba.`}
+              />
+            </dl>
+          )}
         </PanelCard>
 
         <div className="min-w-0 space-y-3.5">

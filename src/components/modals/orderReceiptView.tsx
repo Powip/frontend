@@ -53,6 +53,8 @@ const STATUS_STYLES: Record<
     text: "text-white",
     label: "Despachado",
   },
+  EN_RETORNO: { bg: "bg-amber-600", text: "text-white", label: "En retorno" },
+  DEVUELTO_POR_RESOLVER: { bg: "bg-amber-600", text: "text-white", label: "Devuelto, por resolver" },
   ENTREGADO: {
     bg: "bg-green-500",
     text: "text-white",

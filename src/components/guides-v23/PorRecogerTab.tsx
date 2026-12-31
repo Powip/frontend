@@ -4,9 +4,6 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -16,14 +13,21 @@ import { WhatsAppMessageModal, type WhatsAppRecipient } from "@/components/liqui
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirmarEnShalom, usePorRecoger } from "@/hooks/useGuiasT4";
+import { useRetornos } from "@/hooks/useRetornos";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
+import { cn } from "@/lib/utils";
+import type { PestanaRetornos, Retorno } from "@/services/retornosService";
 import {
   type AgencyPickupAction, type AgencyPickupOrder, liquidationErrorMessage, logWhatsapp, markAgencyPickup,
 } from "@/services/courierLiquidationsService";
 import { useMensajesClave } from "./EnviarClave";
 import { Aviso, Chip, Indicadores, Pildora, type Tono } from "./piezas";
 import { plural } from "./pickupKeys";
-import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
+import { AjustesRetornos } from "./retornos/AjustesRetornos";
+import { ConfirmarRetornoDialog, type PedidoRetorno } from "./retornos/ConfirmarRetornoDialog";
+import { PerdidoRetornoDialog } from "./retornos/PerdidoRetornoDialog";
+import { AvisoSinResolver, FiltroCourier, RetornosLista } from "./retornos/RetornosLista";
+import { dondeSePide } from "./retornos/textos";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
 
@@ -32,13 +36,10 @@ const claveCourier = (o: { courierId: string | null; courierName: string }) => o
 
 /** Qué toca hacer con el paquete hoy. */
 export function queToca(o: AgencyPickupOrder): { texto: string; tono: Tono } {
-  if (o.etapa === "retorno") {
-    const dias = plural(o.diasRetorno ?? 0, "día", "días");
-    return o.retornoDemorado
-      ? { texto: `Retorno demorado: ${dias}, reclama`, tono: "rojo" }
-      : { texto: `Retorno solicitado hace ${dias}`, tono: "verde" };
+  if (o.aviso === "paso_limite") {
+    const pasados = (o.dias ?? 0) - o.limite;
+    return { texto: pasados > 0 ? `Pasó el límite hace ${plural(pasados, "día", "días")}` : "Pasó el límite", tono: "rojoFuerte" };
   }
-  if (o.aviso === "paso_limite") return { texto: `Pasó el límite: llama hoy a ${o.courierName}`, tono: "rojoFuerte" };
   if (o.aviso === "alerta_diaria") return { texto: "Alerta diaria: pide el retorno", tono: "rojo" };
   if (o.aviso === "pide_retorno") return { texto: "Pide el retorno", tono: "naranja" };
   if (o.aviso === "llama_asesora") return { texto: "Llama la asesora", tono: "azul" };
@@ -48,9 +49,9 @@ export function queToca(o: AgencyPickupOrder): { texto: string; tono: Tono } {
 }
 
 export function porQueSigueAhi(o: AgencyPickupOrder): string {
-  if (o.etapa === "retorno") return "—";
   if (o.solicitud === "clave") return "Clave en cambio";
   if (o.solicitud === "destino") return "Destino en cambio";
+  if (o.solicitud === "retorno") return "Tiene retorno pedido";
   if (!o.clave || o.clave.estado === "no_aplica") return o.debe > 0 ? `Debe su saldo ${soles(o.debe)}` : "Pagado, no lo recoge";
   if (o.clave.estado === "enviada") return "Ya tiene la clave";
   return o.debe > 0 && o.clave.estado === "debe_saldo" ? `${o.clave.label} ${soles(o.debe)}` : o.clave.label;
@@ -85,13 +86,19 @@ export function mensajeRecordatorio(o: AgencyPickupOrder, negocio: string): stri
 const HECHO: Record<AgencyPickupAction, [string, string]> = {
   llego: ["pedido marcado en agencia", "pedidos marcados en agencia"],
   recogido: ["pedido entregado", "pedidos entregados"],
-  retorno: ["retorno anotado", "retornos anotados"],
-  recibido: ["pedido anulado; recíbelo en Recepciones", "pedidos anulados; recíbelos en Recepciones"],
-  reenviar: ["pedido listo para volver a enviar", "pedidos listos para volver a enviar"],
-  perdido: ["pedido va a Merma", "pedidos van a Merma"],
 };
 
-export function PorRecogerTab() {
+/** Las cuatro pestañas. `vista` en la dirección abre una de ellas. */
+export type VistaPorRecoger = "agencia" | "retornos" | "resolver" | "cerrados";
+const LISTA: Record<Exclude<VistaPorRecoger, "agencia">, PestanaRetornos> = { retornos: "ret", resolver: "res", cerrados: "cer" };
+type Filtro = "" | "pide" | "limite";
+
+const pedidoRetorno = (o: AgencyPickupOrder): PedidoRetorno => ({
+  orderId: o.orderId, orderNumber: o.orderNumber, cliente: o.customerName, courier: o.courierName, guia: o.guideNumber,
+  tracking: o.tracking ?? null, codigo: o.codigo ?? null, agencia: o.agencyName ?? o.district, entregado: o.entregadoAMano,
+});
+
+export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { vistaInicial?: VistaPorRecoger; buscar?: string; onVista?: (v: VistaPorRecoger) => void }) {
   const { auth } = useAuth();
   const companyId = auth?.company?.id;
   const negocio = auth?.company?.name ?? "Tu negocio";
@@ -102,8 +109,16 @@ export function PorRecogerTab() {
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const [guardando, setGuardando] = useState(false);
-  const [confirmar, setConfirmar] = useState<{ accion: "perdido" | "recibido"; pedido: AgencyPickupOrder } | null>(null);
-  const recibido = confirmar?.accion === "recibido" ? confirmar.pedido : null;
+  const [vista, setVista] = useState<VistaPorRecoger>(vistaInicial);
+  const [filtro, setFiltro] = useState<Filtro>("");
+  const [courierRetorno, setCourierRetorno] = useState("");
+  const [resaltado, setResaltado] = useState<readonly string[]>([]);
+  const [pedir, setPedir] = useState<PedidoRetorno[] | null>(null);
+  const [ajustes, setAjustes] = useState(false);
+  const [perdido, setPerdido] = useState<AgencyPickupOrder | null>(null);
+  // Contadores, couriers y permisos de las otras tres pestañas.
+  const consultaRetornos = useRetornos({ tab: "ret", page: 1 });
+  const retornos = consultaRetornos.data;
   const [ver, setVer] = useState<string | null>(null);
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
   const [destinatariosClave, setDestinatariosClave] = useState<WhatsAppRecipient[] | null>(null);
@@ -135,20 +150,29 @@ export function PorRecogerTab() {
   const pedidos = courier ? todos.filter((o) => claveCourier(o) === courier) : todos;
   const enAgencia = pedidos.filter((o) => o.etapa === "agencia");
   const porLlegar = pedidos.filter((o) => o.etapa === "por_llegar");
-  const enRetorno = pedidos.filter((o) => o.etapa === "retorno");
-  const tabla = [...enAgencia, ...enRetorno];
   const pidenRetorno = enAgencia.filter((o) => o.aviso === "pide_retorno" || o.aviso === "alerta_diaria");
-  const pasaron = enAgencia.filter((o) => o.aviso === "paso_limite").length;
+  const pasados = enAgencia.filter((o) => o.aviso === "paso_limite");
+  const pasaron = pasados.length;
+  const tabla = filtro === "pide" ? pidenRetorno : filtro === "limite" ? pasados : enAgencia;
   // El servidor no manda costos a quien solo gestiona Operaciones: sin este aviso diría «en riesgo: S/ 0».
   const conCostos = todos.some((o) => o.costoProducto !== null);
-  const demorados = enRetorno.filter((o) => o.retornoDemorado).length;
-  const elegidos = enAgencia.filter((o) => marcados.has(o.orderId)).map((o) => o.orderId);
+  const resumen = retornos?.resumen;
+  const permisos = retornos?.permisos;
+  const elegidos = tabla.filter((o) => marcados.has(o.orderId));
+  const ir = (v: VistaPorRecoger) => { setVista(v); setMarcados(new Set()); setResaltado([]); onVista?.(v); };
+  const filtrar = (f: Filtro) => { const quitar = vista === "agencia" && filtro === f; ir("agencia"); setFiltro(quitar ? "" : f); setVisibles(POR_PAGINA); };
+  /** El pedido cambió de pestaña: se abre donde quedó, resaltado. */
+  const seguir = (r: Retorno) => {
+    const destino: VistaPorRecoger = r.estado === "recibido" ? "resolver" : r.resultado ? "cerrados" : r.estado === "cancelado" || r.estado === "por_pedir" ? "agencia" : "retornos";
+    if (destino !== vista) ir(destino);
+    setResaltado([r.orderId]);
+  };
 
   const guardar = async (orderIds: string[], accion: AgencyPickupAction, fecha?: string) => {
     if (guardando || !orderIds.length) return;
     setGuardando(true);
     // Las que cambian el pedido van de a 10: cada una pasa por ms-ventas y mueve stock.
-    const lote = accion === "llego" || accion === "retorno" ? 50 : 10;
+    const lote = accion === "llego" ? 50 : 10;
     let hechos = 0;
     const motivos: string[] = [];
     try {
@@ -198,24 +222,49 @@ export function PorRecogerTab() {
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5" aria-label="Por recoger">
       <h2 className="text-xl font-extrabold">Por recoger</h2>
       <p className="text-sm text-muted-foreground">
-        Paquetes que esperan al cliente en la agencia de cualquier courier. Si nadie pide el retorno a tiempo, el courier puede destruirlos.
+        Paquetes que esperan al cliente en la agencia de cualquier courier. Salen todos, también los de más de 30 días, hasta que se cierren. El retorno se pide en Shalom Pro, en la web del courier o en su agencia. Aquí confirmas que ya lo pediste.
       </p>
 
+      <Indicadores
+        items={[
+          { titulo: "En agencia", valor: enAgencia.length, nota: "esperando al cliente", activo: vista === "agencia" && !filtro, onClick: () => { setFiltro(""); ir("agencia"); } },
+          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: conCostos ? `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` : "antes de que venza", activo: vista === "agencia" && filtro === "pide", onClick: () => filtrar("pide") },
+          { titulo: "Pasaron el límite", valor: pasaron, nota: pasaron ? "llama hoy al courier" : "ninguno", rojo: pasaron > 0, activo: vista === "agencia" && filtro === "limite", onClick: () => filtrar("limite") },
+          { titulo: "Retornos en camino", valor: resumen?.enCamino ?? "—", nota: resumen?.demorados ? `${resumen.demorados} con retorno demorado: reclama` : "falta que lleguen", rojo: !!resumen?.demorados, activo: vista === "retornos", onClick: () => ir("retornos") },
+        ]}
+      />
+
+      {consultaRetornos.isError && !retornos && (
+        <Aviso icono="⚠️" titulo="No se pudieron cargar los retornos." accion={<Button size="sm" variant="outline" onClick={() => void consultaRetornos.refetch()}>Reintentar</Button>}>
+          Mientras tanto no se puede pedir ni marcar ninguno.
+        </Aviso>
+      )}
+      <AvisoSinResolver sinResolver={vista === "resolver" ? 0 : resumen?.sinResolver ?? 0} dias={retornos?.config.diasSinResolver ?? 3} onVer={() => ir("resolver")} />
+
+      <div role="tablist" aria-label="Estado de los paquetes" className="mb-4 mt-4 flex gap-1 overflow-x-auto border-b">
+        {([["agencia", "En agencia", enAgencia.length], ["retornos", "Retornos pedidos", resumen?.enCamino], ["resolver", "De vuelta, por resolver", resumen?.porResolver], ["cerrados", "Cerrados", resumen?.cerrados]] as const).map(([id, titulo, n]) => (
+          <button key={id} type="button" role="tab" aria-selected={vista === id} onClick={() => ir(id)}
+            className={cn("whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", vista === id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            {titulo}{n !== undefined && <span className="ml-1.5 rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{n}</span>}
+          </button>
+        ))}
+      </div>
+
+      {vista !== "agencia" && (
+        <>
+          {permisos?.anular && <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => setAjustes(true)}>Ajustes</Button></div>}
+          <FiltroCourier couriers={retornos?.couriers ?? []} valor={courierRetorno} onCambio={setCourierRetorno} />
+          <RetornosLista key={vista} tab={LISTA[vista]} courier={courierRetorno} buscar={buscar} resaltado={resaltado} onVer={setVer} onCambio={seguir} />
+        </>
+      )}
+
+      {vista === "agencia" && (<>
       <div className="my-4 flex flex-wrap gap-2">
         <Chip activo={!courier} cantidad={todos.filter((o) => o.etapa === "agencia").length} onClick={() => { setCourier(""); setMarcados(new Set()); }}>Todos</Chip>
         {chips.map(([id, c]) => (
           <Chip key={id} activo={courier === id} cantidad={c.n} onClick={() => { setCourier(id); setMarcados(new Set()); setVisibles(POR_PAGINA); }}>{c.nombre}</Chip>
         ))}
       </div>
-
-      <Indicadores
-        items={[
-          { titulo: "En agencia", valor: enAgencia.length, nota: "esperando al cliente" },
-          { titulo: "Pide el retorno", valor: pidenRetorno.length, nota: conCostos ? `en riesgo: ${soles(pidenRetorno.reduce((t, o) => t + (o.costoProducto ?? 0), 0))} en producto` : "antes de que venza" },
-          { titulo: "Pasaron el límite", valor: pasaron, nota: pasaron ? "llama hoy al courier" : "ninguno", rojo: pasaron > 0 },
-          { titulo: "Retornos en camino", valor: enRetorno.length, nota: demorados ? `${demorados} con 10 días o más: reclama` : "falta que lleguen" },
-        ]}
-      />
 
       {porLlegar.length > 0 && (
         <div className="mb-4">
@@ -241,9 +290,10 @@ export function PorRecogerTab() {
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <p className="flex-[1_1_260px] text-xs text-muted-foreground">
-          El retorno se pide al courier, en su agencia o en su web. POWIP solo guarda que ya lo pediste.
+          Marca varios para confirmar juntos los retornos que ya pediste.
         </p>
-        <Button size="sm" disabled={!elegidos.length || guardando} onClick={() => void guardar(elegidos, "retorno")}>
+        {filtro && <Button size="sm" variant="outline" onClick={() => setFiltro("")}>Quitar filtro: {filtro === "limite" ? "pasaron el límite" : "pide el retorno"}</Button>}
+        <Button size="sm" disabled={!elegidos.length || elegidos.length > 50 || guardando || !permisos?.operar} title={elegidos.length > 50 ? "Hasta 50 a la vez" : undefined} onClick={() => setPedir(elegidos.map(pedidoRetorno))}>
           Ya pedí el retorno ({elegidos.length})
         </Button>
       </div>
@@ -266,12 +316,11 @@ export function PorRecogerTab() {
           <TableBody>
             {tabla.slice(0, visibles).map((o) => {
               const toca = queToca(o);
-              const espera = o.etapa === "agencia";
-              const paso = espera && o.aviso === "paso_limite";
+              const paso = o.aviso === "paso_limite";
               return (
-                <TableRow key={o.orderId} className="[&>td]:align-top">
+                <TableRow key={o.orderId} className={cn("[&>td]:align-top", resaltado.includes(o.orderId) && "bg-primary/5")}>
                   <TableCell>
-                    {espera && <Checkbox aria-label={`Marcar ${o.orderNumber}`} checked={marcados.has(o.orderId)} onCheckedChange={() => alternar(o.orderId)} />}
+                    <Checkbox aria-label={`Marcar ${o.orderNumber}`} checked={marcados.has(o.orderId)} onCheckedChange={() => alternar(o.orderId)} />
                   </TableCell>
                   <TableCell>
                     <p className="font-bold">{o.orderNumber}</p>
@@ -288,7 +337,9 @@ export function PorRecogerTab() {
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <Pildora tono={toca.tono}>{toca.texto}</Pildora>
-                    {espera && o.recordatorio !== null && !o.solicitud && (
+                    {paso && <p className="mt-1 text-xs font-semibold text-[#b42a22] dark:text-red-300">Llama hoy a {o.courierName}</p>}
+                    {o.porPedir && <p className="mt-1 text-xs font-semibold text-[#8a3f05] dark:text-amber-300">Falta pedirlo en {dondeSePide(o.courierName)}</p>}
+                    {o.recordatorio !== null && !o.solicitud && (
                       <Button size="sm" variant="link" className="h-auto px-0 pt-1 text-xs" onClick={() => recordar(o)}>
                         {o.recordatorio === 1 ? "Enviar WhatsApp" : "Enviar segundo WhatsApp"}
                       </Button>
@@ -296,7 +347,7 @@ export function PorRecogerTab() {
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     {porQueSigueAhi(o)}
-                    {!esDueno && espera && o.clave?.estado === "lista" && !o.solicitud && (
+                    {!esDueno && o.clave?.estado === "lista" && !o.solicitud && (
                       <Button size="sm" variant="link" className="block h-auto px-0 pt-1 text-xs" disabled={preparando} onClick={() => void enviarClave(o)}>
                         Enviar clave
                       </Button>
@@ -318,29 +369,20 @@ export function PorRecogerTab() {
                   </TableCell>
                   <TableCell className="min-w-[225px]">
                     <div className="flex flex-wrap gap-1.5">
-                      {espera ? (
-                        <>
-                          <Button size="sm" variant="outline" disabled={guardando} onClick={() => void guardar([o.orderId], "retorno")}>
-                            {paso ? "Sigue ahí, pedí el retorno" : "Ya pedí el retorno"}
-                          </Button>
-                          {!o.entregadoAMano && (
-                            <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setConfirmar({ accion: "perdido", pedido: o })}>
-                              {paso ? "Ya no está, a Merma" : "Dejarlo perder"}
-                            </Button>
-                          )}
-                          {!o.conApi && (
-                            <Button size="sm" variant="ghost" disabled={guardando || o.debe > 0} title={o.debe > 0 ? "Todavía debe su saldo" : undefined} onClick={() => void guardar([o.orderId], "recogido")}>
-                              Ya lo recogió
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <Button size="sm" disabled={guardando} onClick={() => setConfirmar({ accion: "recibido", pedido: o })}>Ya lo recibí</Button>
-                          {o.retornoDemorado && (
-                            <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setConfirmar({ accion: "perdido", pedido: o })}>No llegó, a Merma</Button>
-                          )}
-                        </>
+                      {permisos?.operar && (
+                        <Button size="sm" variant="outline" disabled={guardando} onClick={() => setPedir([pedidoRetorno(o)])}>
+                          {paso ? "Sigue ahí, pedir el retorno" : "Pedir el retorno"}
+                        </Button>
+                      )}
+                      {permisos?.operar && (
+                        <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setPerdido(o)}>
+                          {paso ? "Ya no está, a Merma" : "Dejarlo perder"}
+                        </Button>
+                      )}
+                      {!o.conApi && (
+                        <Button size="sm" variant="ghost" disabled={guardando || o.debe > 0} title={o.debe > 0 ? "Todavía debe su saldo" : undefined} onClick={() => void guardar([o.orderId], "recogido")}>
+                          Ya lo recogió
+                        </Button>
                       )}
                     </div>
                   </TableCell>
@@ -348,7 +390,7 @@ export function PorRecogerTab() {
               );
             })}
             {!tabla.length && (
-              <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">Nada por recoger en este courier.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">{filtro ? "Ninguno en este filtro." : "Nada por recoger en este courier."}</TableCell></TableRow>
             )}
           </TableBody>
         </Table>
@@ -392,29 +434,23 @@ export function PorRecogerTab() {
         </div>
       )}
 
-      <AlertDialog open={confirmar?.accion === "perdido"} onOpenChange={(abierto) => !abierto && setConfirmar(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>¿Dar por perdido {confirmar?.pedido.orderNumber}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (confirmar) void guardar([confirmar.pedido.orderId], confirmar.accion); }}>
-              Sí, a Merma
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <RetornoRecibidoDialog
-        orderNumber={recibido?.orderNumber ?? null}
-        nota={recibido?.entregadoAMano ? "Hoy figura como entregado." : undefined}
-        onClose={() => setConfirmar(null)}
-        onAnular={() => { if (recibido) void guardar([recibido.orderId], "recibido"); }}
-        onReenviar={() => { if (recibido) void guardar([recibido.orderId], "reenviar"); }}
-      />
+      </>)}
+
+      {pedir && (
+        <ConfirmarRetornoDialog pedidos={pedir} onClose={() => setPedir(null)}
+          onListo={(resultados, yaPedido) => {
+            setMarcados(new Set());
+            const bien = resultados.filter((x) => x.ok);
+            if (!bien.length) return;
+            if (yaPedido) ir("retornos");
+            setResaltado(bien.map((x) => x.orderId));
+          }} />
+      )}
+      {ajustes && retornos && <AjustesRetornos config={retornos.config} onClose={() => setAjustes(false)} />}
+      {perdido && (
+        <PerdidoRetornoDialog pedido={{ orderId: perdido.orderId, orderNumber: perdido.orderNumber, courier: perdido.courierName, costoProducto: perdido.costoProducto }}
+          onClose={() => setPerdido(null)} onListo={seguir} />
+      )}
       <WhatsAppMessageModal open={!!destinatarios} title="Recordatorio de recojo" recipients={destinatarios ?? []} onClose={() => setDestinatarios(null)} onSent={recordado} />
       <WhatsAppMessageModal open={!!destinatariosClave} title="Clave de recojo" recipients={destinatariosClave ?? []} onClose={() => setDestinatariosClave(null)} onSent={claveEnviada} />
       {ver && (

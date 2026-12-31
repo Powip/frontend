@@ -49,6 +49,8 @@ export type OrderStatus =
   | "ASIGNADO_A_GUIA"
   | "EN_ENVIO"
   | "DESPACHADO"
+  | "EN_RETORNO"
+  | "DEVUELTO_POR_RESOLVER"
   | "ENTREGADO"
   | "ANULADO"
   | "PAGADO";

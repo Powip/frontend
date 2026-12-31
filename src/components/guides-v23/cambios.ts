@@ -1,3 +1,4 @@
+import type { RetornoEtiqueta } from "@/services/retornosService";
 import type { BorradorCambio, CalculoCambio, Cambio, DatosDevolucion, Devolucion, EtapaDevolucion, EtiquetaCambio, ItemPedidoCambio, MomentoPago, ParteCambio, ProductoNuevo, QuePaso, ReglaPrecio, Solucion, TipoCambio } from "@/services/cambiosService";
 import { soles } from "@/components/liquidaciones-courier/liquidationFormat";
 import { agenciaParaCliente } from "./agenciaParaCliente";
@@ -35,7 +36,7 @@ export const MOTIVOS: Record<ParteCambio, string[]> = {
 export const PARTES: Record<ParteCambio, string> = { negocio: "Negocio", cliente: "Cliente" };
 
 export const cambioAbierto = (c: Pick<Cambio, "estado">) => c.estado === "abierto" || c.estado === "procesando" || c.estado === "por_definir";
-export interface PedidoConCambios { cambios?: EtiquetaCambio[] | null; parentOrderNumber?: string | null }
+export interface PedidoConCambios { cambios?: EtiquetaCambio[] | null; parentOrderNumber?: string | null; retorno?: RetornoEtiqueta | null }
 /** El caso abierto donde este pedido es el original: el menú ofrece «Ver cambio» en vez de «Faltante o cambio». */
 export const casoAbierto = (cambios?: EtiquetaCambio[] | null) => cambios?.find((c) => c.abierto && !c.esVinculado);
 const SALIO = new Set(["EN_ENVIO", "DESPACHADO", "ENTREGADO"]);

@@ -24,6 +24,8 @@ const PDF_STATUS_COLOR: Record<string, { bg: string; color: string }> = {
   ASIGNADO_A_GUIA: { bg: "#e0e7ff", color: "#3730a3" },
   EN_ENVIO: { bg: "#cffafe", color: "#155e75" },
   DESPACHADO: { bg: "#cffafe", color: "#155e75" },
+  EN_RETORNO: { bg: "#fef3c7", color: "#92400e" },
+  DEVUELTO_POR_RESOLVER: { bg: "#fef3c7", color: "#92400e" },
   ENTREGADO: { bg: "#dcfce7", color: "#166534" },
   ANULADO: { bg: "#fee2e2", color: "#991b1b" },
   PAGADO: { bg: "#ccfbf1", color: "#115e59" },

@@ -10,6 +10,7 @@ import { OrderOriginLabel } from "../../_shared/OrderOriginLabel";
 
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -63,6 +64,9 @@ import {
 
 type AtencionSubView = "trabados" | "registro-shalom" | "reprogramados" | "devoluciones";
 
+/** FEAT-48: su retorno se sigue en Guías y envíos › Por recoger, no desde aquí. */
+const enRetorno = (sale: Sale) => sale.status === "EN_RETORNO" || sale.status === "DEVUELTO_POR_RESOLVER";
+
 /**
  * Clasificación de sub-vista dentro de "Necesita Atención".
  *
@@ -75,7 +79,7 @@ type AtencionSubView = "trabados" | "registro-shalom" | "reprogramados" | "devol
  * entregas fallidas. Todo lo demás con error de courier cae en "Trabados".
  */
 function classify(sale: Sale): AtencionSubView {
-  if (sale.shalomStatus === "DEVUELTO") return "devoluciones";
+  if (enRetorno(sale) || sale.shalomStatus === "DEVUELTO") return "devoluciones";
   if (isShalomRegistrationError(sale)) return "registro-shalom";
   if (sale.callbackAt) return "reprogramados";
   return "trabados";
@@ -318,7 +322,7 @@ export function AtencionTab({
               size="sm"
               className="h-8 gap-1 text-xs"
               title="Saca los pedidos de su guía y los deja en Preparados para asignarles una guía nueva"
-              onClick={() => setReturnSales(selectedSales)}
+              onClick={() => setReturnSales(selectedSales.filter((s) => !enRetorno(s)))}
             >
               <Undo2 className="h-3.5 w-3.5" />
               Devolver a Preparado
@@ -467,7 +471,11 @@ export function AtencionTab({
                   </TableCell>
                   <TableCell className="sticky right-0 z-10 bg-gray-100 dark:bg-gray-900 border-l">
                     <div className="flex items-center justify-end gap-1">
-                      {subView === "devoluciones" ? (
+                      {enRetorno(sale) ? (
+                        <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                          <Link href={`/operaciones/guias?tab=por-recoger&vista=${sale.status === "EN_RETORNO" ? "retornos" : "resolver"}&q=${encodeURIComponent(sale.orderNumber)}`}>Ver retorno</Link>
+                        </Button>
+                      ) : subView === "devoluciones" ? (
                         <Button
                           size="sm"
                           variant="outline"

@@ -106,7 +106,7 @@ type PedidoSalida = {
   shalomAgencyId?: string | null;
   deliverySnapshot?: { type?: string | null; agency?: string | null; address?: string | null } | null;
 };
-const YA_SALIO = new Set(["ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"]);
+const YA_SALIO = new Set(["ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO"]);
 const LO_TIENE_SHALOM = new Set(["EN_ORIGEN", "EN_TRANSITO", "EN_DESTINO", "EN_REPARTO"]);
 const LO_TIENE_OLVA = new Set(["IN_TRANSIT", "OUT_FOR_DELIVERY", "READY_FOR_PICKUP", "INCIDENT"]);
 /**

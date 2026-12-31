@@ -177,7 +177,7 @@ export default function PlanificacionTab() {
 
     for (const o of orders) {
       if (!isCourierDelivery(o)) continue;
-      if (["DESPACHADO", "ENTREGADO", "ANULADO"].includes(o.status)) continue;
+      if (["DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO"].includes(o.status)) continue;
       // La preparación se gestiona en Pedidos › Pendientes.
       // La planificación de guías empieza cuando el paquete está preparado,
       // salvo las ventas con fecha comprometida: una venta recién registrada

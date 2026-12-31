@@ -18,8 +18,10 @@ export type ProfileDraft = Omit<CourierProfileInput, "paymentTermDays" | "proDef
   proNumbers: Record<ProNumberKey, string>;
   /** FEAT-43 T2: «Alerta de pedidos no recogidos», 6 días como texto. */
   noRecogido: string[];
+  reclamoRetorno: string;
 };
 
+export const DIAS_RECLAMO_RETORNO = 10;
 export const DIAS_NO_RECOGIDO = [3, 7, 15, 20, 25, 30];
 export const NO_RECOGIDO_LABELS = [
   "Primer recordatorio al cliente",
@@ -46,6 +48,7 @@ export function profileDraftFrom(card: CourierCardDetail): ProfileDraft {
     collectDifference: card.collectDifference ?? true,
     proDefaults: pro,
     proNumbers,
+    reclamoRetorno: String(pro.diasReclamoRetorno ?? DIAS_RECLAMO_RETORNO),
     noRecogido: (pro.diasNoRecogido ?? DIAS_NO_RECOGIDO).map(String),
   };
 }
@@ -65,6 +68,11 @@ export function profileInputFrom(draft: ProfileDraft): { input: CourierProfileIn
     if (dias.some((d, i) => !Number.isInteger(d) || d < 1 || d > 120 || (i > 0 && d <= dias[i - 1])))
       return { error: "Alerta de pedidos no recogidos: escribe días de 1 a 120, de menor a mayor" };
     proDefaults.diasNoRecogido = dias;
+  }
+  const reclamo = Number(draft.reclamoRetorno);
+  if (reclamo !== (draft.proDefaults.diasReclamoRetorno ?? DIAS_RECLAMO_RETORNO)) {
+    if (!Number.isInteger(reclamo) || reclamo < 1 || reclamo > 120) return { error: "Reclamar un retorno: escribe días de 1 a 120" };
+    proDefaults.diasReclamoRetorno = reclamo;
   }
   return {
     input: {

@@ -68,6 +68,8 @@ export interface ProDefaults {
   dejaEnShalom?: boolean;
   /** FEAT-43 T2: días sin recoger de cada aviso (6, de menor a mayor). */
   diasNoRecogido?: number[];
+  /** FEAT-48: días desde que se pidió un retorno para reclamarlo. Sin dato = 10. */
+  diasReclamoRetorno?: number;
 }
 
 /**

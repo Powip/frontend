@@ -19,6 +19,9 @@ export function orderLinesLockReason(order: LockableOrder | null | undefined): s
   if (order.status === "ANULADO") {
     return "Esta venta está anulada. Registra la prenda como venta nueva.";
   }
+  if (order.status === "EN_RETORNO" || order.status === "DEVUELTO_POR_RESOLVER") {
+    return "Este pedido tiene un retorno pedido. Se resuelve en Guías y envíos › Por recoger.";
+  }
   if (order.status === "DESPACHADO" || order.stockState === "dispatched") {
     return "El pedido ya fue despachado. Registra la prenda como venta nueva.";
   }

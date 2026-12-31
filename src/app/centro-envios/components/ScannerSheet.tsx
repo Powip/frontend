@@ -1,5 +1,6 @@
 "use client";
 
+import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -109,11 +110,17 @@ export default function ScannerSheet({
       return;
     }
 
+    // FEAT-48: lo resuelve Por recoger; marcarlo entregado aquí lo sacaría del retorno.
+    if (mode !== "consultar" && ["EN_RETORNO", "DEVUELTO_POR_RESOLVER"].includes(order.status)) {
+      pushLog({ kind: "error", title: order.orderNumber, detail: "Tiene retorno pedido" });
+      return;
+    }
+
     if (mode === "consultar") {
       pushLog({
         kind: "info",
         title: `${order.orderNumber} · ${order.customer.fullName}`,
-        detail: `Estado: ${order.status}${order.guideNumber ? ` · Guía ${order.guideNumber}` : ""}${order.courier ? ` · ${order.courier}` : ""}`,
+        detail: `Estado: ${getStatusLabel(order.status)}${order.guideNumber ? ` · Guía ${order.guideNumber}` : ""}${order.courier ? ` · ${order.courier}` : ""}`,
       });
       return;
     }
