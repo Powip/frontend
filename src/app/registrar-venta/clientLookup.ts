@@ -24,6 +24,26 @@ export function cleanDocumentNumber(type: string | undefined, value: string): st
   return type === "DNI" || type === "RUC" ? value.replace(/\D/g, "") : value;
 }
 
+/**
+ * Limpia lo tecleado o pegado en «N° Documento» y deja el cursor donde estaba.
+ * Se escribe en el propio input: si solo se limpia el estado, React repone el valor y manda el cursor al final.
+ */
+export function cleanDocumentInput(type: string | undefined, input: HTMLInputElement): string {
+  const cleaned = cleanDocumentNumber(type, input.value);
+  if (cleaned !== input.value) {
+    const beforeCaret = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const caret = cleanDocumentNumber(type, beforeCaret).length;
+    input.value = cleaned;
+    input.setSelectionRange(caret, caret);
+  }
+  return cleaned;
+}
+
+/** Al cambiar a DNI o RUC quita guiones y espacios. Con letras no toca nada, para no recortar un carnet o pasaporte. */
+export function cleanDocumentOnTypeChange(type: string | undefined, value: string): string {
+  return /[a-z]/i.test(value) ? value : cleanDocumentNumber(type, value);
+}
+
 export type ClientQueryIntent =
   | { kind: "empty"; message: string }
   | { kind: "invalid"; message: string }

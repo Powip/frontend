@@ -1,5 +1,5 @@
 import type { Client } from "@/interfaces/ICliente";
-import { classifyClientQuery, cleanDocumentNumber, documentFromSearchQuery, matchClientsByNameOrDocument, mergeClients } from "../clientLookup";
+import { classifyClientQuery, cleanDocumentInput, cleanDocumentNumber, cleanDocumentOnTypeChange, documentFromSearchQuery, matchClientsByNameOrDocument, mergeClients } from "../clientLookup";
 
 const client = (over: Partial<Client>): Client =>
   ({
@@ -104,6 +104,37 @@ describe("cleanDocumentNumber", () => {
     expect(cleanDocumentNumber("RUC", "20 100070970")).toBe("20100070970");
     expect(cleanDocumentNumber("CE", "AB-123456")).toBe("AB-123456");
     expect(cleanDocumentNumber(undefined, "AB 1")).toBe("AB 1");
+  });
+});
+
+describe("cleanDocumentInput", () => {
+  const input = (value: string, caret: number) => {
+    const el = document.createElement("input");
+    el.value = value;
+    el.setSelectionRange(caret, caret);
+    return el;
+  };
+
+  it("deja el cursor después de los números que tenía delante", () => {
+    const el = input("6101x778", 5);
+    expect(cleanDocumentInput("DNI", el)).toBe("6101778");
+    expect(el.value).toBe("6101778");
+    expect(el.selectionStart).toBe(4);
+  });
+
+  it("no toca el input si no hay nada que limpiar", () => {
+    const el = input("AB-12345", 2);
+    expect(cleanDocumentInput("CARNET", el)).toBe("AB-12345");
+    expect(el.selectionStart).toBe(2);
+  });
+});
+
+describe("cleanDocumentOnTypeChange", () => {
+  it("limpia separadores al pasar a DNI o RUC y respeta un valor con letras", () => {
+    expect(cleanDocumentOnTypeChange("DNI", "6101-6778")).toBe("61016778");
+    expect(cleanDocumentOnTypeChange("RUC", "\u200b20 100070970")).toBe("20100070970");
+    expect(cleanDocumentOnTypeChange("DNI", "AB-12345")).toBe("AB-12345");
+    expect(cleanDocumentOnTypeChange("PASAPORTE", "6101-6778")).toBe("6101-6778");
   });
 });
 

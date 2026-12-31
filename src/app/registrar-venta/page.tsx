@@ -147,7 +147,7 @@ import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { fetchClientByPhone } from "@/services/clients.service";
 import { getSaldoCliente, saldoQueEntra } from "@/services/saldoFavorService";
-import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
+import { classifyClientQuery, cleanDocumentInput, cleanDocumentOnTypeChange, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -3335,6 +3335,7 @@ function RegistrarVentaContent() {
                               setClientForm({
                                 ...clientForm,
                                 documentType: v as DocumentType,
+                                documentNumber: cleanDocumentOnTypeChange(v, clientForm.documentNumber),
                               });
                             }
                             if (clientErrors.documentType) {
@@ -3383,7 +3384,7 @@ function RegistrarVentaContent() {
                           onChange={(e) => {
                             setClientForm({
                               ...clientForm,
-                              documentNumber: cleanDocumentNumber(clientForm.documentType, e.target.value),
+                              documentNumber: cleanDocumentInput(clientForm.documentType, e.target),
                             });
                             if (clientErrors.documentNumber) {
                               setClientErrors({

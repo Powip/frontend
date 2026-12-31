@@ -2429,6 +2429,58 @@ describe("RegistrarVentaPage — un solo buscador de cliente", () => {
     },
   );
 
+  async function newClient() {
+    mockFetchClientByPhone.mockResolvedValue(null);
+    await search("987000111");
+    await screen.findByText(/cliente no encontrado/i);
+  }
+  const chooseType = (type: string) =>
+    userEvent.selectOptions(within(fieldByLabel(/^Tipo de documento/)).getByRole("combobox"), type);
+  const documentInput = () => screen.getByPlaceholderText("Número") as HTMLInputElement;
+  const typeAt = (position: number, text: string) =>
+    userEvent.type(documentInput(), text, { initialSelectionStart: position, initialSelectionEnd: position });
+
+  it("editar en medio del DNI: la letra se descarta y el cursor no se mueve", async () => {
+    await newClient();
+    await chooseType("DNI");
+    await userEvent.type(documentInput(), "6101778");
+    await typeAt(4, "x");
+    expect(documentInput()).toHaveValue("6101778");
+    expect(documentInput().selectionStart).toBe(4);
+    await userEvent.keyboard("6");
+    expect(documentInput()).toHaveValue("61016778");
+    expect(documentInput().selectionStart).toBe(5);
+  });
+
+  it("pegar en medio del DNI: entra solo el número y el cursor queda después de lo pegado", async () => {
+    await newClient();
+    await chooseType("DNI");
+    await userEvent.type(documentInput(), "610178");
+    await userEvent.click(documentInput());
+    documentInput().setSelectionRange(4, 4);
+    await userEvent.paste("\u200b6-7a");
+    expect(documentInput()).toHaveValue("61016778");
+    expect(documentInput().selectionStart).toBe(6);
+  });
+
+  it("escrito con guion como Carnet y cambiado a DNI: queda solo el número y Verificar se prende", async () => {
+    await newClient();
+    await chooseType("CARNET");
+    await userEvent.type(documentInput(), "6101-6778");
+    await chooseType("DNI");
+    expect(documentInput()).toHaveValue("61016778");
+    expect(screen.getByRole("button", { name: /verificar reniec/i })).toBeEnabled();
+  });
+
+  it("un carnet con letras no se recorta al pasar por DNI", async () => {
+    await newClient();
+    await chooseType("CARNET");
+    await userEvent.type(documentInput(), "AB-12345");
+    await chooseType("DNI");
+    await chooseType("CARNET");
+    expect(documentInput()).toHaveValue("AB-12345");
+  });
+
   it("celular de otro país con +: se busca tal cual y queda con su código en el formulario", async () => {
     mockFetchClientByPhone.mockResolvedValue(null);
     await search("+54 911 2233 4455");
