@@ -47,7 +47,8 @@ export default function FleteShalomNotice() {
   });
 
   const pedidos = query.data?.pedidos ?? 0;
-  if (!allowed || query.isError || pedidos <= 0) return null;
+  // Sin respuesta buena (403, caída) no se muestra nada; si falla un refresco, queda el último conteo bueno.
+  if (!allowed || pedidos <= 0) return null;
 
   return (
     <div

@@ -6,7 +6,7 @@
  *   descontando («Falta confirmar en Shalom»). Se confirma al corregir (casilla) o después; «Shalom me cobró» lo regresa.
  */
 import { randomUUID } from "node:crypto";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -258,5 +258,12 @@ describe("Liquidaciones: el cliente pagó el flete en Shalom (caso Dealer)", () 
     expect(await screen.findByText("GE-FALTA")).toBeInTheDocument();
     expect(screen.queryByText("GE-OTRA")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Falta confirmar en Shalom/ })).toHaveClass("bg-[#027778]");
+
+    // Al cambiar de pestaña se quita «?tab=flete» de la URL, para que un nuevo clic en el aviso vuelva a abrirla.
+    const replace = jest.spyOn(window.history, "replaceState");
+    fireEvent.click(screen.getByRole("button", { name: /^Todas/ }));
+    expect(replace).toHaveBeenCalledWith(null, "", window.location.pathname);
+    expect(screen.getByText("GE-OTRA")).toBeInTheDocument();
+    replace.mockRestore();
   });
 });

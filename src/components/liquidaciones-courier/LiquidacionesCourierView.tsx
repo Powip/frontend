@@ -665,7 +665,11 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
                     key={t.key}
                     type="button"
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${tab === t.key ? PILL_ON : PILL_OFF}`}
-                    onClick={() => setTab(t.key)}
+                    onClick={() => {
+                      setTab(t.key);
+                      // Se quita «?tab=flete» de la URL: así un nuevo clic en el aviso vuelve a abrir esa pestaña.
+                      if (tabParam) window.history.replaceState(null, "", window.location.pathname);
+                    }}
                   >
                     {t.label} <span className="opacity-70">{count}</span>
                   </button>
