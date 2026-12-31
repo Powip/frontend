@@ -65,6 +65,18 @@ beforeEach(() => {
 });
 
 describe("Toma de inventario", () => {
+  it("FEAT-46 T4: avisa las unidades en camino sin descontar; en un conteo ciego abierto, no", async () => {
+    jest.mocked(getCount).mockResolvedValue({ ...toValidate, lines: toValidate.lines!.map((line, index) => ({ ...line, outWithoutDispatch: index === 0 ? 3 : 0 })) });
+    const view = setup();
+    expect(await screen.findByText(/3 unidades ya salieron en pedidos en camino/)).toBeInTheDocument();
+    expect(screen.getAllByText(/en camino, sin descontar/)).toHaveLength(1);
+    view.unmount();
+    jest.mocked(getCount).mockResolvedValue({ ...blindOpen, lines: blindOpen.lines!.map((line) => ({ ...line, outWithoutDispatch: 3 })) });
+    setup();
+    await screen.findByText(/Conteo ciego:/);
+    expect(screen.queryByText(/en camino/)).not.toBeInTheDocument();
+  });
+
   it("conteo ciego en curso: sin esperado ni diferencias", async () => {
     jest.mocked(getCount).mockResolvedValue(blindOpen);
     setup();

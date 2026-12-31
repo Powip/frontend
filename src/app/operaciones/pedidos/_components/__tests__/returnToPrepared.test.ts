@@ -53,8 +53,9 @@ describe("returnToPreparedBlockReason", () => {
     expect(returnToPreparedBlockReason(sale({ status: "PREPARADO" }))).toMatch(/No está en una guía/);
   });
 
-  it("bloquea EN_ENVIO con el stock ya fuera del almacén", () => {
-    expect(returnToPreparedBlockReason(sale({ stockState: "dispatched" }))).toMatch(/stock ya salió del almacén/);
+  it("EN_ENVIO con el stock ya salido vuelve a Preparado; con el stock entregado, no", () => {
+    expect(returnToPreparedBlockReason(sale({ stockState: "dispatched" }))).toBeNull();
+    expect(returnToPreparedBlockReason(sale({ stockState: "delivered" }))).toMatch(/stock ya salió del almacén/);
   });
 
   it("avisa aparte cuando el paquete ya está en la agencia de destino de Shalom", () => {

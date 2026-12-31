@@ -9,7 +9,7 @@ describe("badge de estado de stock (FEAT-24 H2-F)", () => {
     ["sin_stock", "Stock: Sin stock"],
     ["sin_reserva", "Stock: Sin reserva"],
     ["por_vincular", "Stock: Por vincular"],
-    ["dispatched", "Stock: Despachado"],
+    ["dispatched", "Stock: Salió del almacén"],
     ["delivered", "Stock: Entregado"],
     ["released", "Stock: Liberado"],
     ["returned", "Stock: Devuelto"],
