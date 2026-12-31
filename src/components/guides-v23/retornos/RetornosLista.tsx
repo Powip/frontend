@@ -71,14 +71,14 @@ function QueSeHara({ r }: { r: Retorno }) {
 
 /** FEAT-48 — «Retornos pedidos», «De vuelta, por resolver» y «Cerrados». */
 export function RetornosLista({ tab, courier, buscar, resaltado, onVer, onCambio }: {
-  tab: PestanaRetornos; courier: string; buscar?: string; resaltado?: string | null; onVer: (orderId: string) => void;
+  tab: PestanaRetornos; courier: string; buscar?: string; resaltado?: readonly string[]; onVer: (orderId: string) => void;
   /** Un pedido pasó a otra pestaña. */
   onCambio: (r: Retorno) => void;
 }) {
   const [pagina, setPagina] = useState(1);
   const [escrito, setEscrito] = useState(buscar ?? "");
   const [q, setQ] = useState(buscar ?? "");
-  const [desde, setDesde] = useState(() => addDays(limaToday(), -29));
+  const [desde, setDesde] = useState(() => (buscar ? "" : addDays(limaToday(), -29)));
   const [hasta, setHasta] = useState(() => limaToday());
   const [resultado, setResultado] = useState("");
   const [accion, setAccion] = useState<Accion | null>(null);
@@ -138,7 +138,7 @@ export function RetornosLista({ tab, courier, buscar, resaltado, onVer, onCambio
           <TableHeader><TableRow>{textos.columnas.map((c) => <TableHead key={c}>{c}</TableHead>)}</TableRow></TableHeader>
           <TableBody>
             {data.items.map((r) => (
-              <TableRow key={r.id} data-testid={`retorno-${r.orderNumber}`} className={cn("[&>td]:whitespace-normal [&>td]:align-top", resaltado === r.orderId && "bg-primary/5")}>
+              <TableRow key={r.id} data-testid={`retorno-${r.orderNumber}`} className={cn("[&>td]:whitespace-normal [&>td]:align-top", resaltado?.includes(r.orderId) && "bg-primary/5")}>
                 <TableCell><Pedido r={r} onVer={onVer} /></TableCell>
                 {tab === "ret" ? <Pedidos r={r} {...props}
                     onAvanzar={(estado) => void hacer(() => avanzarRetorno(r.id, estado), estado === "en_camino" ? `${r.orderNumber}: en camino` : `${r.orderNumber}: llegó a tu agencia`)} />
@@ -217,13 +217,14 @@ function Pedidos({ r, permisos, ocupado, abrir, escribir, onAvanzar }: FilaProps
           {permisos.acordar && !deSolicitud && r.decision !== "anulado" && !acuerdoCerrado(r) && (
             <Button size="sm" variant="outline" disabled={ocupado} onClick={() => abrir("decidir", r)}>{r.nuevo ? "Cambiar" : "Decidir"}</Button>
           )}
-          {permisos.acordar && r.decision !== "anulado" && <Button size="sm" variant="outline" onClick={() => escribir(r, false)}>Escribirle</Button>}
+          {permisos.acordar && !deSolicitud && !r.decision && <Button size="sm" variant="outline" onClick={() => escribir(r, false)}>Escribirle</Button>}
           {r.nuevo?.monto && ["falta", "rej"].includes(r.nuevo.pago) ? <Button size="sm" variant="outline" disabled={ocupado} onClick={() => abrir("pago", r)}>Registrar pago</Button> : null}
+          {permisos.anular && r.nuevo?.pago === "ok" && <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => abrir("decidir", r)}>Anular</Button>}
         </div>
         <div className="mt-1 flex flex-wrap gap-3">
           {permisos.operar && r.puedeCancelar && <Button size="sm" variant="link" className={enlace} disabled={ocupado} onClick={() => abrir("cancelar", r)}>Cancelar retorno</Button>}
           {r.demorado && !deSolicitud && (
-            <Button size="sm" variant="link" className={cn(enlace, "text-destructive")} disabled={ocupado || !permisos.anular} title={permisos.anular ? undefined : "Solo el administrador puede hacerlo"} onClick={() => abrir("perdido", r)}>No llegó, a Merma</Button>
+            <Button size="sm" variant="link" className={cn(enlace, "text-destructive")} disabled={ocupado} onClick={() => abrir("perdido", r)}>No llegó, a Merma</Button>
           )}
         </div>
       </TableCell>

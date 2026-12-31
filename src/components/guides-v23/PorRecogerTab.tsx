@@ -95,7 +95,7 @@ type Filtro = "" | "pide" | "limite";
 
 const pedidoRetorno = (o: AgencyPickupOrder): PedidoRetorno => ({
   orderId: o.orderId, orderNumber: o.orderNumber, cliente: o.customerName, courier: o.courierName, guia: o.guideNumber,
-  codigo: o.codigo ?? null, agencia: o.agencyName ?? o.district, entregado: o.entregadoAMano,
+  tracking: o.tracking ?? null, codigo: o.codigo ?? null, agencia: o.agencyName ?? o.district, entregado: o.entregadoAMano,
 });
 
 export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { vistaInicial?: VistaPorRecoger; buscar?: string; onVista?: (v: VistaPorRecoger) => void }) {
@@ -112,12 +112,13 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
   const [vista, setVista] = useState<VistaPorRecoger>(vistaInicial);
   const [filtro, setFiltro] = useState<Filtro>("");
   const [courierRetorno, setCourierRetorno] = useState("");
-  const [resaltado, setResaltado] = useState<string | null>(null);
+  const [resaltado, setResaltado] = useState<readonly string[]>([]);
   const [pedir, setPedir] = useState<PedidoRetorno[] | null>(null);
   const [ajustes, setAjustes] = useState(false);
   const [perdido, setPerdido] = useState<AgencyPickupOrder | null>(null);
   // Contadores, couriers y permisos de las otras tres pestañas.
-  const retornos = useRetornos({ tab: "ret", page: 1 }).data;
+  const consultaRetornos = useRetornos({ tab: "ret", page: 1 });
+  const retornos = consultaRetornos.data;
   const [ver, setVer] = useState<string | null>(null);
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
   const [destinatariosClave, setDestinatariosClave] = useState<WhatsAppRecipient[] | null>(null);
@@ -158,13 +159,13 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
   const resumen = retornos?.resumen;
   const permisos = retornos?.permisos;
   const elegidos = tabla.filter((o) => marcados.has(o.orderId));
-  const ir = (v: VistaPorRecoger) => { setVista(v); setMarcados(new Set()); setResaltado(null); onVista?.(v); };
-  const filtrar = (f: Filtro) => { ir("agencia"); setFiltro((actual) => (actual === f ? "" : f)); setVisibles(POR_PAGINA); };
+  const ir = (v: VistaPorRecoger) => { setVista(v); setMarcados(new Set()); setResaltado([]); onVista?.(v); };
+  const filtrar = (f: Filtro) => { const quitar = vista === "agencia" && filtro === f; ir("agencia"); setFiltro(quitar ? "" : f); setVisibles(POR_PAGINA); };
   /** El pedido cambió de pestaña: se abre donde quedó, resaltado. */
   const seguir = (r: Retorno) => {
     const destino: VistaPorRecoger = r.estado === "recibido" ? "resolver" : r.resultado ? "cerrados" : r.estado === "cancelado" || r.estado === "por_pedir" ? "agencia" : "retornos";
     if (destino !== vista) ir(destino);
-    setResaltado(r.orderId);
+    setResaltado([r.orderId]);
   };
 
   const guardar = async (orderIds: string[], accion: AgencyPickupAction, fecha?: string) => {
@@ -233,6 +234,11 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
         ]}
       />
 
+      {consultaRetornos.isError && !retornos && (
+        <Aviso icono="⚠️" titulo="No se pudieron cargar los retornos." accion={<Button size="sm" variant="outline" onClick={() => void consultaRetornos.refetch()}>Reintentar</Button>}>
+          Mientras tanto no se puede pedir ni marcar ninguno.
+        </Aviso>
+      )}
       <AvisoSinResolver sinResolver={vista === "resolver" ? 0 : resumen?.sinResolver ?? 0} dias={retornos?.config.diasSinResolver ?? 3} onVer={() => ir("resolver")} />
 
       <div role="tablist" aria-label="Estado de los paquetes" className="mb-4 mt-4 flex gap-1 overflow-x-auto border-b">
@@ -312,7 +318,7 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
               const toca = queToca(o);
               const paso = o.aviso === "paso_limite";
               return (
-                <TableRow key={o.orderId} className={cn("[&>td]:align-top", resaltado === o.orderId && "bg-primary/5")}>
+                <TableRow key={o.orderId} className={cn("[&>td]:align-top", resaltado.includes(o.orderId) && "bg-primary/5")}>
                   <TableCell>
                     <Checkbox aria-label={`Marcar ${o.orderNumber}`} checked={marcados.has(o.orderId)} onCheckedChange={() => alternar(o.orderId)} />
                   </TableCell>
@@ -368,7 +374,7 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
                           {paso ? "Sigue ahí, pedir el retorno" : "Pedir el retorno"}
                         </Button>
                       )}
-                      {permisos?.anular && (
+                      {permisos?.operar && (
                         <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setPerdido(o)}>
                           {paso ? "Ya no está, a Merma" : "Dejarlo perder"}
                         </Button>
@@ -436,8 +442,8 @@ export function PorRecogerTab({ vistaInicial = "agencia", buscar, onVista }: { v
             setMarcados(new Set());
             const bien = resultados.filter((x) => x.ok);
             if (!bien.length) return;
-            if (yaPedido && bien.length === resultados.length) ir("retornos");
-            setResaltado(bien[0].orderId);
+            if (yaPedido) ir("retornos");
+            setResaltado(bien.map((x) => x.orderId));
           }} />
       )}
       {ajustes && retornos && <AjustesRetornos config={retornos.config} onClose={() => setAjustes(false)} />}

@@ -44,7 +44,7 @@ export function RecibirRetornoDialog({ retorno: r, onClose, onListo }: { retorno
           <legend className="text-sm font-semibold">{p.nombre}{p.cantidad > 1 ? ` × ${p.cantidad}` : ""}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             <Opcion activa={elegido[p.itemId] === true} titulo="En buen estado" nota={notaBueno} onClick={() => setElegido((v) => ({ ...v, [p.itemId]: true }))} />
-            {!soloReenvio && <Opcion activa={elegido[p.itemId] === false} titulo="Dañado o incompleto" nota="Va a Merma." onClick={() => setElegido((v) => ({ ...v, [p.itemId]: false }))} />}
+            {!soloReenvio && <Opcion activa={elegido[p.itemId] === false} titulo="Dañado o incompleto" nota={`Va a Merma${p.costo ? `: ${soles(p.costo * Math.min(p.cantidad, danados[p.itemId] ?? p.cantidad))}` : ""}.`} onClick={() => setElegido((v) => ({ ...v, [p.itemId]: false }))} />}
           </div>
           {elegido[p.itemId] === false && p.cantidad > 1 && (
             <div className="flex items-center gap-2 text-sm">

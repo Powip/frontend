@@ -57,6 +57,7 @@ export function EnviarClaveButton({ order, listo }: { order: PedidoClave; listo:
   const { preparar, preparando } = useMensajesClave();
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
   if (order.status === "ENTREGADO" || order.status === "ANULADO") return <span className="text-xs text-muted-foreground">Pedido cerrado</span>;
+  if (order.status === "EN_RETORNO" || order.status === "DEVUELTO_POR_RESOLVER") return <span className="text-xs text-muted-foreground">Vuelve a la tienda</span>;
   const abrir = async () => {
     const lista = await preparar([{
       orderId: order.id, orderNumber: order.orderNumber, customerName: order.customerName, customerPhone: order.phone,

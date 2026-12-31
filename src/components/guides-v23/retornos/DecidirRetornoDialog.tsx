@@ -31,7 +31,7 @@ export function DecidirRetornoDialog(props: Props) {
   const aMano = r.stock === "manual";
   const Paso = que === "nuevo_envio" ? NuevoEnvio : que === "anulado" ? Anular : null;
   return (
-    <Ventana titulo="¿Qué se hace con el pedido?" pedido={[r.orderNumber, r.cliente].filter(Boolean).join(" · ")} ocupado={ocupado} onClose={onClose}>
+    <Ventana titulo="¿Qué se hace con el pedido?" pedido={[r.orderNumber, r.cliente, r.dinero.saldo > 0 ? `debe ${soles(r.dinero.saldo)}` : "pagado completo"].filter(Boolean).join(" · ")} ocupado={ocupado} onClose={onClose}>
       <div className="grid gap-2 sm:grid-cols-2">
         {!aMano && !cerrado && <Opcion activa={que === "nuevo_envio"} titulo="Nuevo envío" nota="El cliente sí lo quiere. Sale con un nuevo tracking." onClick={() => setQue("nuevo_envio")} />}
         <Opcion activa={que === "anulado"} titulo="Anular" nota={permisos.anular ? "El cliente ya no lo quiere o no responde." : "Solo el administrador puede anular."} onClick={() => { if (permisos.anular) setQue("anulado"); }} />
@@ -50,8 +50,8 @@ function NuevoEnvio({ retorno: r, onClose, onListo, onOcupado }: Props & { onOcu
   const red = courierDeAgencias(courier?.name);
   const [aAgencia, setAAgencia] = useState(r.nuevo ? !!r.nuevo.agencia : !!r.agencia);
   const agencia = red === "shalom" || aAgencia;
-  const [zona, setZona] = useState(() => quotationLocation(r.nuevo?.destino));
-  const [destino, setDestino] = useState<AgenciaElegida>({ nombre: r.nuevo?.agencia ?? "", id: r.nuevo?.agenciaId ?? "" });
+  const [zona, setZona] = useState(() => quotationLocation(r.nuevo?.destino ?? (r.destinoAnterior && { department: r.destinoAnterior.department ?? "", province: r.destinoAnterior.province ?? "", district: r.destinoAnterior.district ?? "" })));
+  const [destino, setDestino] = useState<AgenciaElegida>(r.nuevo ? { nombre: r.nuevo.agencia ?? "", id: r.nuevo.agenciaId ?? "" } : { nombre: r.destinoAnterior?.agencia ?? "", id: r.destinoAnterior?.agenciaId ?? "" });
   const [direccion, setDireccion] = useState(r.nuevo?.destino?.address ?? "");
   const [referencia, setReferencia] = useState(r.nuevo?.destino?.reference ?? "");
   const [sinCatalogo, setSinCatalogo] = useState(false);

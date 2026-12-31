@@ -611,6 +611,8 @@ export interface AgencyPickupOrder {
   agencyName: string | null;
   /** Código de Shalom, para pedir el retorno. Nunca es la clave. */
   codigo?: string | null;
+  /** Número de seguimiento del courier. */
+  tracking?: string | null;
   etapa: "por_llegar" | "agencia";
   /** Se dijo «Todavía no»: falta pedir el retorno al courier. */
   porPedir?: boolean;

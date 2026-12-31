@@ -21,9 +21,10 @@ export function haceDias(r: Pick<Retorno, "dias" | "demorado">): { texto: string
 }
 
 export const PASOS = [
-  { estado: "solicitado", titulo: "Retorno pedido" },
+  { estado: "solicitado", titulo: "Solicitado" },
   { estado: "en_camino", titulo: "En camino" },
   { estado: "en_agencia_origen", titulo: "Llegó a tu agencia" },
+  { estado: "recibido", titulo: "Recibido" },
 ] as const;
 export const pasoActual = (r: Pick<Retorno, "estado">) => PASOS.findIndex((p) => p.estado === r.estado);
 
@@ -43,8 +44,8 @@ export const saldoSinEnvio = (r: Pick<Retorno, "dinero" | "nuevo">) =>
 
 export function queSeHara(r: Pick<Retorno, "decision" | "nuevo" | "motivo" | "origen">): { texto: string; tono: Tono; nota: string | null } {
   if (r.decision === "anulado") return { texto: "Anulado", tono: "gris", nota: r.motivo };
-  if (r.origen === "solicitud_destino") return { texto: "Reenvío a la agencia correcta", tono: "azul", nota: "Pedido en Solicitudes" };
-  if (r.decision !== "nuevo_envio" || !r.nuevo) return { texto: "Falta decidir", tono: "naranja", nota: null };
+  if (r.origen === "solicitud_destino") return { texto: "Se reenvía al destino correcto", tono: "azul", nota: "Pedido en Solicitudes" };
+  if (r.decision !== "nuevo_envio" || !r.nuevo) return { texto: "Falta hablar con el cliente", tono: "naranja", nota: null };
   const paga = r.nuevo.monto > 0 ? `${soles(r.nuevo.monto)} ${r.nuevo.momento === "con_saldo" ? "con su saldo" : "antes de despachar"}` : "lo asume el negocio";
   return { texto: "Nuevo envío", tono: "azul", nota: [[r.nuevo.courier, r.nuevo.agencia || r.nuevo.ciudad].filter(Boolean).join(" · "), paga].filter(Boolean).join(" · ") };
 }
@@ -115,7 +116,8 @@ const nombreCorto = (r: Pick<Retorno, "cliente">) => r.cliente?.trim().split(/\s
 /** §13 — mensajes al cliente. Se pueden editar antes de enviar y nunca llevan la clave. */
 export function mensajeEscribirle(r: Pick<Retorno, "cliente" | "nuevo" | "costos">): string {
   const nombre = nombreCorto(r);
-  const monto = r.nuevo?.monto ?? r.costos.nuevo;
+  // Sin acuerdo todavía, lo más cercano es lo que costó la ida.
+  const monto = r.nuevo?.monto ?? r.costos.nuevo ?? r.costos.ida;
   return `Hola${nombre ? ` ${nombre}` : ""}, tu pedido no se recogió a tiempo y está volviendo a nuestra tienda. ¿Quieres que te lo enviemos otra vez?${monto ? ` El nuevo envío cuesta ${soles(monto)}.` : ""} Si ya no lo deseas, dinos para cerrarlo.`;
 }
 export function mensajeCobrarle(r: Pick<Retorno, "cliente" | "nuevo">): string {
@@ -126,7 +128,7 @@ export function mensajeCobrarle(r: Pick<Retorno, "cliente" | "nuevo">): string {
 
 /** Etiqueta en las listas: en qué va el retorno, o qué se pagó por el reenvío. */
 export function etiquetaRetorno(r: RetornoEtiqueta): string | null {
-  if (r.resultado === "reenviado") return `${r.nroEnvio}.º envío${r.monto ? `: pagó ${soles(r.monto)} de envío` : ""}`;
+  if (r.resultado === "reenviado") return `${r.nroEnvio}.º envío${r.monto ? `: ${r.pagado === false ? "debe" : "pagó"} ${soles(r.monto)} de envío` : ""}`;
   if (r.resultado || r.estado === "cancelado") return null;
   if (r.estado === "por_pedir") return `Falta pedir el retorno en ${dondeSePide(r.courier)}`;
   return r.estado === "recibido" ? "Volvió a la tienda, por resolver" : "Retorno pedido";

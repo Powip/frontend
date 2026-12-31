@@ -36,7 +36,7 @@ jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), warn
 
 const pedido = (n: number, cambios: Partial<AgencyPickupOrder> = {}) => ({
   guideId: "g1", orderId: `o${n}`, orderNumber: `ORD-${n}`, customerName: "Ana Paz", customerPhone: "987654321", district: "Piura",
-  agencyName: "Piura Centro", courierId: "k1", courierName: "Shalom", conApi: true, etapa: "agencia", dias: 4, limite: 30, aviso: "recordatorio",
+  agencyName: "Piura Centro", tracking: "7001", codigo: "AB12", courierId: "k1", courierName: "Shalom", conApi: true, etapa: "agencia", dias: 4, limite: 30, aviso: "recordatorio",
   recordatorio: null, debe: 0, costoProducto: 40, costoRecuperar: 16, incluyeIda: false,
   convieneDejarlo: false, entregadoAMano: false, solicitud: null, clave: null, ...cambios,
 }) as unknown as AgencyPickupOrder;
@@ -196,4 +196,22 @@ it("el dueño sigue como hoy en Por recoger", async () => {
   mostrar([pedido(6, { clave: { estado: "lista", label: "Lista para enviar" } })]);
   expect(await screen.findByText("ORD-6")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Enviar clave" })).toBeNull();
+});
+
+it("al confirmar viene marcado que ya se pidió, con la fecha de hoy y el tracking del courier; todos quedan resaltados", async () => {
+  mostrar([pedido(1), pedido(2)]);
+  confirmarRetorno.mockResolvedValue([{ orderId: "o1", orderNumber: "ORD-1", ok: true }, { orderId: "o2", orderNumber: "ORD-2", ok: false, message: "Ya lo recogió" }]);
+  await userEvent.click(await screen.findByLabelText("Marcar ORD-1"));
+  await userEvent.click(screen.getByLabelText("Marcar ORD-2"));
+  await userEvent.click(screen.getByRole("button", { name: "Ya pedí el retorno (2)" }));
+  expect(screen.getByText("ORD-1 · Guía 7001 · Código AB12 · Piura Centro · Ana Paz")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar retorno" }));
+  expect(confirmarRetorno).toHaveBeenCalledWith({ pedido_ids: ["o1", "o2"], ya_pedido: true, pedido_en: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+  expect(await screen.findByRole("tab", { name: /Retornos pedidos/, selected: true })).toBeInTheDocument();
+});
+
+it("si no cargan los retornos, lo dice y deja reintentar", async () => {
+  getRetornos.mockRejectedValue(new Error("caído"));
+  mostrar([pedido(1)]);
+  expect(await screen.findByText("No se pudieron cargar los retornos.", {}, { timeout: 5000 })).toBeInTheDocument();
 });

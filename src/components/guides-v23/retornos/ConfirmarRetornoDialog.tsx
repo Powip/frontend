@@ -16,24 +16,24 @@ import { dondeSePide } from "./textos";
 import { Ventana } from "./Ventana";
 
 export interface PedidoRetorno {
-  orderId: string; orderNumber: string; cliente: string | null; courier: string; guia: string | null; codigo?: string | null; agencia: string | null; entregado: boolean;
+  orderId: string; orderNumber: string; cliente: string | null; courier: string; guia: string | null; tracking?: string | null; codigo?: string | null; agencia: string | null; entregado: boolean;
 }
 const linea = (p: PedidoRetorno) =>
-  [p.orderNumber, p.guia && `Guía ${p.guia}`, p.codigo && `Código ${p.codigo}`, p.agencia, p.cliente].filter(Boolean).join(" · ");
+  [p.orderNumber, (p.tracking || p.guia) && `Guía ${p.tracking || p.guia}`, p.codigo && `Código ${p.codigo}`, p.agencia, p.cliente].filter(Boolean).join(" · ");
 
 /** §4 — el retorno se pide en el courier; aquí se confirma que ya se pidió. */
 export function ConfirmarRetornoDialog({ pedidos, onClose, onListo }: { pedidos: PedidoRetorno[]; onClose: () => void; onListo: (r: ResultadoConfirmar[], yaPedido: boolean) => void }) {
-  const [ya, setYa] = useState<boolean | null>(null);
-  const [fecha, setFecha] = useState("");
+  const [ya, setYa] = useState(true);
+  const [fecha, setFecha] = useState(() => limaToday());
   const [numero, setNumero] = useState("");
   const { ocupado, hacer } = useAccionRetorno();
   const lugares = [...new Set(pedidos.map((p) => dondeSePide(p.courier)))];
   const entregados = pedidos.filter((p) => p.entregado).length;
   const hoy = limaToday();
-  const fechaMala = !!ya && (!fecha || fecha > hoy);
+  const fechaMala = ya && (!fecha || fecha > hoy);
 
   const guardar = async () => {
-    if (ya === null || fechaMala) return;
+    if (fechaMala) return;
     const resultados = await hacer(() => confirmarRetorno({
       pedido_ids: pedidos.map((p) => p.orderId), ya_pedido: ya,
       ...(ya ? { pedido_en: fecha, ...(numero.trim() ? { nro_solicitud: numero.trim() } : {}) } : {}),
@@ -62,8 +62,8 @@ export function ConfirmarRetornoDialog({ pedidos, onClose, onListo }: { pedidos:
         <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto break-words text-xs">{pedidos.map((p) => <li key={p.orderId}>{linea(p)}</li>)}</ul>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Opcion activa={ya === true} titulo="Sí, ya lo pedí" nota="Pasa a Retornos pedidos para seguirlo." onClick={() => setYa(true)} />
-        <Opcion activa={ya === false} titulo="Todavía no" nota="Se queda en la lista con el aviso de que falta pedirlo." onClick={() => setYa(false)} />
+        <Opcion activa={ya} titulo="Sí, ya lo pedí" nota="Pasa a Retornos pedidos para seguirlo." onClick={() => setYa(true)} />
+        <Opcion activa={!ya} titulo="Todavía no" nota="Se queda en la lista con el aviso de que falta pedirlo." onClick={() => setYa(false)} />
       </div>
       {ya && (
         <>
@@ -86,7 +86,7 @@ export function ConfirmarRetornoDialog({ pedidos, onClose, onListo }: { pedidos:
       )}
       <div className="flex justify-end gap-2">
         <Button variant="outline" disabled={ocupado} onClick={onClose}>Cancelar</Button>
-        <Button disabled={ya === null || fechaMala || ocupado} onClick={() => void guardar()}>{ocupado ? "Guardando..." : ya === false ? "Dejar pendiente" : "Confirmar retorno"}</Button>
+        <Button disabled={fechaMala || ocupado} onClick={() => void guardar()}>{ocupado ? "Guardando..." : !ya ? "Dejar pendiente" : "Confirmar retorno"}</Button>
       </div>
     </Ventana>
   );

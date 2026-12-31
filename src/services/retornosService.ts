@@ -20,10 +20,12 @@ export interface Retorno {
   dias: number | null; diasReclamo: number; demorado: boolean;
   recibidoEn: string | null; recibidoPor: string | null; almacenId: string | null;
   stock: "pendiente" | "procesando" | "listo" | "sin_stock" | "manual";
-  productos: Array<{ itemId: string; variantId: string | null; nombre: string; cantidad: number; sku: string | null; attributes: unknown; imageUrl: string | null }>;
+  productos: Array<{ itemId: string; variantId: string | null; nombre: string; cantidad: number; costo?: number | null; sku: string | null; attributes: unknown; imageUrl: string | null }>;
   lineas: Array<{ itemId: string; nombre: string | null; cantidad: number; recepcion: "bueno" | "danado"; reemplazo: boolean }>;
   dinero: { total: number; pagado: number; porValidar: number; saldo: number; reversas: Array<{ destino: DestinoDinero; monto: number; medio: string | null; operacion: string | null; notaCredito: boolean }> };
   costos: { ida: number; retorno: number; retornoEstimado: boolean; gastado: number; nuevo: number | null; asume: number };
+  /** A dónde se envió la vez anterior. */
+  destinoAnterior?: { department: string | null; province: string | null; district: string | null; agencia: string | null; agenciaId: string | null };
   decision: "nuevo_envio" | "anulado" | null; decididoPor: string | null; decididoEn: string | null; motivo: string | null;
   nuevo: {
     courierId: string | null; courier: string | null; ciudad: string | null; agenciaId: string | null; agencia: string | null; destino: DestinoRetorno | null;
@@ -44,7 +46,7 @@ export interface RetornosPedido {
   retornos: Retorno[]; pedido: { pagado: number; porValidar: number; gastado: number } | null; permisos: PermisosRetorno; config: ConfigRetornos;
 }
 /** El retorno en curso que traen las listas de pedidos. */
-export interface RetornoEtiqueta { id: string; estado: EstadoRetorno; nroEnvio: number; resultado: ResultadoRetorno | null; monto: number | null; courier: string | null }
+export interface RetornoEtiqueta { id: string; estado: EstadoRetorno; nroEnvio: number; resultado: ResultadoRetorno | null; monto: number | null; pagado?: boolean; courier: string | null }
 export interface FiltrosRetornos { tab: PestanaRetornos; page?: number; q?: string; courier?: string; desde?: string; hasta?: string; resultado?: string }
 export interface ResultadoConfirmar { orderId: string; orderNumber: string | null; ok: boolean; retornoId?: string; code?: string; message?: string }
 export interface NuevoEnvioInput {

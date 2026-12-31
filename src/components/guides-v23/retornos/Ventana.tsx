@@ -21,5 +21,5 @@ export function Ventana({ titulo, pedido, ocupado, onClose, children }: {
 export const campoSelect = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 export const leerMonto = (texto: string): number | null => {
   const limpio = texto.trim().replace(",", ".");
-  return /^\d{1,4}(\.\d{1,2})?$/.test(limpio) ? Number(limpio) : null;
+  return /^\d{1,6}(\.\d{1,2})?$/.test(limpio) ? Number(limpio) : null;
 };
