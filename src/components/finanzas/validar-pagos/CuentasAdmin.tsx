@@ -13,8 +13,24 @@ export function CuentasAdmin({ abierto, onCerrar, cuentas, onCambio }: { abierto
   const [metodo, setMetodo] = useState("YAPE");
   const [numero, setNumero] = useState("");
   const [alias, setAlias] = useState("");
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [nombreNuevo, setNombreNuevo] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const empezarEditar = (c: CuentaTienda) => { setEditandoId(c.id); setNombreNuevo(c.alias ?? c.entidad ?? ""); };
+  const guardarNombre = async (id: string) => {
+    setGuardando(true);
+    try {
+      await validarPagosService.editarCuenta(id, { alias: nombreNuevo.trim() });
+      setEditandoId(null); onCambio();
+    } catch (e) {
+      toast.error(mensajeError(e, "No se pudo cambiar el nombre."));
+    } finally {
+      setGuardando(false);
+    }
+  };
   const crear = async () => {
     try {
+      // Si ese número estaba desactivado, el servidor lo vuelve a activar con el nombre nuevo.
       await validarPagosService.crearCuenta({ metodo, numero, alias: alias || undefined });
       setNumero(""); setAlias(""); onCambio();
     } catch (e) {
@@ -31,9 +47,33 @@ export function CuentasAdmin({ abierto, onCerrar, cuentas, onCambio }: { abierto
         <ul className="divide-y rounded-lg border text-sm">
           {cuentas.length === 0 && <li className="px-3 py-3 text-[#6B7280]">Aún no hay cuentas.</li>}
           {cuentas.map((c) => (
-            <li key={c.id} className="flex items-center justify-between px-3 py-2">
-              <span>{c.alias ?? c.entidad} · {c.numero} {!c.activo && <em className="text-xs text-[#6B7280]">(inactiva)</em>}</span>
-              {c.activo && <Button size="sm" variant="outline" onClick={async () => { await validarPagosService.desactivarCuenta(c.id); onCambio(); }}>Desactivar</Button>}
+            <li key={c.id} className="flex items-center justify-between gap-2 px-3 py-2">
+              {editandoId === c.id ? (
+                <>
+                  <Input
+                    value={nombreNuevo}
+                    maxLength={80}
+                    onChange={(e) => setNombreNuevo(e.target.value)}
+                    aria-label={`Nombre de la cuenta ${c.numero}`}
+                    data-testid="cuenta-nombre"
+                    className="h-8"
+                  />
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" disabled={guardando || !nombreNuevo.trim()} onClick={() => guardarNombre(c.id)} data-testid="cuenta-nombre-guardar">Guardar</Button>
+                    <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setEditandoId(null)}>Cancelar</Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 break-words">{c.alias ?? c.entidad} · {c.numero} {!c.activo && <em className="text-xs text-[#6B7280]">(inactiva)</em>}</span>
+                  {c.activo && (
+                    <div className="flex shrink-0 gap-1">
+                      <Button size="sm" variant="outline" onClick={() => empezarEditar(c)} data-testid="cuenta-editar">Editar</Button>
+                      <Button size="sm" variant="outline" onClick={async () => { await validarPagosService.desactivarCuenta(c.id); onCambio(); }}>Desactivar</Button>
+                    </div>
+                  )}
+                </>
+              )}
             </li>
           ))}
         </ul>

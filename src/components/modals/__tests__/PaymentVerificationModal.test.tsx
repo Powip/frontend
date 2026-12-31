@@ -80,6 +80,13 @@ jest.mock('@/services/crmOrderPanelService', () => ({
   updateCorePaymentReceiptAmount: jest.fn(async () => undefined),
 }));
 
+// Cuentas de la tienda (Yape Chantal, etc.): por defecto la empresa no tiene ninguna y la ventana queda como siempre.
+let mockStoreAccounts: unknown[] = [];
+jest.mock('@/services/cuentasDePagoService', () => ({
+  ...jest.requireActual('@/services/cuentasDePagoService'),
+  cuentasDePagoService: { list: jest.fn(async () => mockStoreAccounts) },
+}));
+
 jest.mock('sonner', () => ({
   toast: {
     success: jest.fn(),
@@ -198,6 +205,7 @@ const mockUsePathname = usePathname as jest.Mock;
 // Default global: casi todos los tests existentes asumen /finanzas. Los tests
 // de ruta lo sobreescriben puntualmente con mockReturnValue.
 beforeEach(() => {
+  mockStoreAccounts = [];
   mockCcPermissions = null;
   mockCanLegacyRecord = true;
   mockUsePathname.mockReturnValue('/finanzas');
@@ -1205,5 +1213,97 @@ describe('PaymentVerificationModal — aviso en pagos de Shopify', () => {
     await userEvent.click(await screen.findByRole('button', { name: /completar/i }));
 
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('PaymentVerificationModal — cuenta de destino del pago', () => {
+  const cuenta = (id: string, alias: string, numero: string, metodo = 'YAPE', activo = true) => ({
+    id, metodo, entidad: metodo, alias, numero, titular: null, activo,
+  });
+  const CHANTAL = '11111111-1111-4111-8111-111111111111';
+  const CHRISTIAN = '22222222-2222-4222-8222-222222222222';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxiosAuth.get.mockResolvedValue({ data: { grandTotal: '100.00', payments: [] } });
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: 'p' } });
+  });
+
+  const llenarYRegistrar = async (metodo = 'YAPE') => {
+    await userEvent.type(await screen.findByLabelText('Monto *'), '25');
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], metodo);
+    await userEvent.type(screen.getByLabelText(/Código de operación/), 'ABC12345');
+    await userEvent.upload(screen.getByLabelText('Comprobante *'), new File(['x'], 'c.pdf', { type: 'application/pdf' }));
+  };
+
+  it('sin cuentas registradas: no aparece «Cuenta» y no se envía cuentaDestinoId', async () => {
+    renderModal();
+    await llenarYRegistrar();
+    expect(screen.queryByTestId('pago-cuenta-destino')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).has('cuentaDestinoId')).toBe(false);
+  });
+
+  it('con dos cuentas Yape: muestra «Cuenta» con alias y número y envía la elegida', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222'), cuenta(CHRISTIAN, 'Yape Christian', '999333444')];
+    renderModal();
+    await llenarYRegistrar();
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    expect(bloque).toHaveTextContent('Yape Chantal · 999111222');
+    expect(bloque).toHaveTextContent('Yape Christian · 999333444');
+    await userEvent.selectOptions(bloque.querySelector('select')!, CHRISTIAN);
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).get('cuentaDestinoId')).toBe(CHRISTIAN);
+  });
+
+  it('con una sola cuenta del método: queda elegida sola', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222')];
+    renderModal();
+    await llenarYRegistrar();
+    await screen.findByTestId('pago-cuenta-destino');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).get('cuentaDestinoId')).toBe(CHANTAL);
+  });
+
+  it('es opcional: «Sin indicar cuenta» no envía cuentaDestinoId', async () => {
+    mockStoreAccounts = [cuenta(CHANTAL, 'Yape Chantal', '999111222'), cuenta(CHRISTIAN, 'Yape Christian', '999333444')];
+    renderModal();
+    await llenarYRegistrar();
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    await userEvent.selectOptions(bloque.querySelector('select')!, '__ninguna__');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar Pago' }));
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect((mockedAxiosAuth.post.mock.calls[0][1] as FormData).has('cuentaDestinoId')).toBe(false);
+  });
+
+  it('solo ofrece cuentas activas del método elegido', async () => {
+    mockStoreAccounts = [
+      cuenta(CHANTAL, 'Yape Chantal', '999111222'),
+      cuenta(CHRISTIAN, 'Yape vieja', '999000000', 'YAPE', false),
+      cuenta('33333333-3333-4333-8333-333333333333', 'Plin Ana', '988777666', 'PLIN'),
+    ];
+    renderModal();
+    await llenarYRegistrar('TRANSFERENCIA');
+    expect(screen.queryByTestId('pago-cuenta-destino')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getAllByRole('combobox')[0], 'YAPE');
+    const bloque = await screen.findByTestId('pago-cuenta-destino');
+    expect(bloque).toHaveTextContent('Yape Chantal');
+    expect(bloque).not.toHaveTextContent('Yape vieja');
+    expect(bloque).not.toHaveTextContent('Plin Ana');
+  });
+
+  it('en el detalle del pago muestra la cuenta, aunque ya esté desactivada', async () => {
+    mockStoreAccounts = [cuenta(CHRISTIAN, 'Yape Christian', '999333444', 'YAPE', false)];
+    mockedAxiosAuth.get.mockResolvedValue({
+      data: {
+        grandTotal: '100.00',
+        payments: [{ id: 'p1', paymentMethod: 'YAPE', amount: 100, status: 'PAID', paymentDate: '2026-08-01T00:00:00.000Z', cuentaDestinoId: CHRISTIAN }],
+      },
+    });
+    renderModal();
+    expect(await screen.findByTestId('pago-cuenta')).toHaveTextContent('Cuenta: Yape Christian · 999333444');
   });
 });
