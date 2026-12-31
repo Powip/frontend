@@ -63,6 +63,8 @@ import { usePagadorShalom } from "@/components/guides-v23/usePagadorShalom";
 import type { FletePaga } from "@/components/guides-v23/pagador";
 import ShalomManualRegisterForm, { type ShalomManualExtra } from "@/components/shalom/ShalomManualRegisterForm";
 import { confirmarFleteShalom } from "@/services/courierLiquidationsService";
+import { QueryClientContext } from "@tanstack/react-query";
+import { fleteShalomNoticeKey } from "@/components/liquidaciones-courier/FleteShalomNotice";
 import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
 import ShalomAlreadyRegisteredPanel from "@/components/shalom/ShalomAlreadyRegisteredPanel";
@@ -265,6 +267,8 @@ export default function SendToShalomModal({
   conPagador = false,
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
+  // Sin provider (algunos tests) no hay caché que refrescar: se lee el contexto en vez de useQueryClient, que exige uno.
+  const queryClient = React.useContext(QueryClientContext);
   const companyId = providedCompanyId || auth?.company?.id;
   // Pedidos guardados con «Ya lo registré en Shalom» antes de enviar: salen del formulario y no se mandan.
   const [savedManually, setSavedManually] = useState<ReadonlySet<string>>(new Set());
@@ -1057,7 +1061,11 @@ export default function SendToShalomModal({
     if (fleteConfirmado && companyId) {
       const aviso = "Guía guardada. No se confirmó el pago en destino: confírmalo en Liquidaciones.";
       await confirmarFleteShalom(companyId, guideId, [orderId]).then(
-        (r) => r.fleteCliente?.omitidos?.length && toast.warning(`${aviso} ${r.fleteCliente.omitidos[0].motivo}.`),
+        (r) => {
+          // El aviso «Falta confirmar en Shalom» de arriba baja al momento.
+          void queryClient?.invalidateQueries({ queryKey: fleteShalomNoticeKey(companyId) });
+          if (r.fleteCliente?.omitidos?.length) toast.warning(`${aviso} ${r.fleteCliente.omitidos[0].motivo}.`);
+        },
         () => toast.warning(aviso),
       );
     }

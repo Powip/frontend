@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload, useReportAuthor } from "@/hooks/usePdfDownload";
+import { fleteShalomNoticeKey } from "@/components/liquidaciones-courier/FleteShalomNotice";
 import {
   getLiquidationDetail,
   getLiquidationOverview,
@@ -217,7 +218,10 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   // FEAT-39 T6 (6.10): «Liquidar →» de Guías activas llega con ?guia=<N°> y abre la tabla buscando esa guía.
   const searchParams = useSearchParams();
   const [search, setSearch] = useState(() => searchParams?.get("guia")?.trim() ?? "");
-  const [tab, setTab] = useState<TableTab>("todas");
+  // Aviso «Falta confirmar en Shalom» (en todas las pantallas) llega con ?tab=flete y abre esa pestaña.
+  const tabParam: TableTab | null = searchParams?.get("tab") === "flete" ? "flete" : null;
+  const [tab, setTab] = useState<TableTab>(tabParam ?? "todas");
+  const [seenTabParam, setSeenTabParam] = useState(tabParam);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);
   const [wa, setWa] = useState<{
@@ -232,6 +236,14 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const [batchCourier, setBatchCourier] = useState<string | null>(null);
   // Tarjeta de monto tocada: la tabla muestra las guías que la forman.
   const [card, setCard] = useState<CardKey | null>(null);
+  if (tabParam !== seenTabParam) {
+    // Ya en la página, otro clic en el aviso cambia la URL: se abre la pestaña sin filtros de tarjeta.
+    setSeenTabParam(tabParam);
+    if (tabParam) {
+      setTab(tabParam);
+      setCard(null);
+    }
+  }
   const tableRef = useRef<HTMLDivElement>(null);
 
   const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
@@ -242,7 +254,11 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
     placeholderData: (previous) => previous,
   });
   const data = query.data;
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
+  const refresh = () => {
+    // El aviso global de «Falta confirmar en Shalom» se recalcula junto con la tabla.
+    void queryClient.invalidateQueries({ queryKey: fleteShalomNoticeKey(companyId) });
+    return queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
+  };
 
   const allGuides = useMemo(() => [...(data?.guides ?? []), ...(data?.otherGuides ?? [])], [data]);
   const picked = data && card ? cardSelection(data, card) : null;
@@ -649,7 +665,11 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
                     key={t.key}
                     type="button"
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${tab === t.key ? PILL_ON : PILL_OFF}`}
-                    onClick={() => setTab(t.key)}
+                    onClick={() => {
+                      setTab(t.key);
+                      // Se quita «?tab=flete» de la URL: así un nuevo clic en el aviso vuelve a abrir esa pestaña.
+                      if (tabParam) window.history.replaceState(null, "", window.location.pathname);
+                    }}
                   >
                     {t.label} <span className="opacity-70">{count}</span>
                   </button>
