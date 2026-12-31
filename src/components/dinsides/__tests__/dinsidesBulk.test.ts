@@ -13,6 +13,7 @@ import {
   summarize,
 } from "@/components/dinsides/dinsidesBulk";
 import { PAYER_MESSAGE } from "@/components/dinsides/dinsidesCharge";
+import { packageContent } from "@/components/dinsides/dinsidesGuide";
 import { downloadMergedLabels } from "@/components/dinsides/dinsidesLabels";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import type { DinsidesDistrict, DinsidesUiError } from "@/services/dinsidesService";
@@ -30,7 +31,6 @@ const shared: BulkShared = {
   servicio: "entrega",
   tamano: "estandar",
   fechaEnvio: "2026-12-21",
-  contenido: "Pedido de la tienda",
   recojoDireccion: "",
   recojoTurno: "",
 };
@@ -55,6 +55,7 @@ const order = (id: string, extra: Record<string, unknown> = {}, customer = {}) =
 
 const baseRow = (patch: Partial<BulkRow> = {}): BulkRow => ({
   orderId: "o1",
+  contenido: "Pedido de la tienda",
   orderNumber: "P-1",
   ventaDistrito: "Miraflores",
   nombre: "Ana",
@@ -212,9 +213,36 @@ describe("revisión local (sin llamar a Dinsides)", () => {
   });
 
   it("contenido vacío y fecha pasada se avisan", () => {
-    const p = localProblems(baseRow(), { ...shared, contenido: " ", fechaEnvio: "2026-12-01" }, districts, TODAY);
+    const p = localProblems(baseRow({ contenido: " " }), { ...shared, fechaEnvio: "2026-12-01" }, districts, TODAY);
     expect(p.contenido).toBeDefined();
     expect(p.fecha).toMatch(/ya pasó/);
+  });
+});
+
+describe("qué lleva cada paquete", () => {
+  const items = (n: number, name = "Polo") =>
+    Array.from({ length: n }, (_, i) => ({ productName: `${name} ${i + 1}`, sku: "", quantity: 1, unitPrice: 1 }));
+
+  it("sale de los productos de cada venta, con variante y cantidad", () => {
+    const rows = buildBulkRows(
+      [
+        order("a", { items: [{ productName: "Polo", quantity: 2, attributes: { color: "Negro", talla: "M" } }, { productName: "Gorra", quantity: 1 }] }),
+        order("b", { items: [] }),
+      ],
+      districts,
+    );
+    expect(rows.map((r) => r.contenido)).toEqual(["Polo (Negro/M) x2, Gorra x1", "Pedido de la tienda"]);
+    expect(buildBulkInput(rows[0], shared, null).contenido).toBe("Polo (Negro/M) x2, Gorra x1");
+  });
+
+  it("nunca pasa de 200 letras y dice cuántos productos faltan", () => {
+    const many = packageContent({ items: items(40) });
+    expect(many.length).toBeLessThanOrEqual(200);
+    const [, shown, rest] = many.match(/^(.*) y (\d+) más$/)!;
+    expect(shown.split(", ").length + Number(rest)).toBe(40);
+    const long = packageContent({ items: items(3, "x".repeat(250)) });
+    expect(long).toHaveLength(200);
+    expect(long).toMatch(/… y 2 más$/);
   });
 });
 
