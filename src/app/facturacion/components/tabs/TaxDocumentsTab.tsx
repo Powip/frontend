@@ -110,6 +110,10 @@ const PIPELINE_ORDER: TaxDocumentStatus[] = [
 
 const ITEMS_PER_PAGE = 10;
 
+const ORDER_LOCK_HINT = "Elegido en «Facturar con» del pedido.";
+const PREPAYMENT_LOCK_HINT =
+  "Amarrado al RUC del anticipo emitido: la venta debe descontarlo con el mismo RUC.";
+
 interface TaxDocumentsTabProps {
   comprobantes: ReturnType<typeof useTaxDocuments>;
   onGenerarNota: (row: TaxDocumentRow) => void;
@@ -268,6 +272,36 @@ export function TaxDocumentsTab({
     );
   const billingRucOf = (row: TaxDocumentRow) => billingIssuerOf(row).profile?.ruc;
 
+  /*
+   * RUC to emit a pending sale with, and whether it can still change. The
+   * RUC is fixed when the order chose it («Facturar con») or an anticipo in
+   * force ties it (the final document must deduct it with the same RUC).
+   * Otherwise the user picks any active RUC, starting on the default one or,
+   * on a retry, on the RUC of the rejected document.
+   */
+  const emissionIssuerOf = (row: TaxDocumentRow) => {
+    const billing = billingIssuerOf(row);
+    const prepaymentRuc = row.prepayments?.find(countsAsIssued)?.rucIssuer;
+
+    if (billing.chosen) {
+      return {
+        profileId: billing.profile?.id ?? row.sale.billingSunatProfileId ?? undefined,
+        locked: true,
+        lockHint: ORDER_LOCK_HINT,
+      };
+    }
+
+    if (prepaymentRuc) {
+      return { profileId: billing.profile?.id, locked: true, lockHint: PREPAYMENT_LOCK_HINT };
+    }
+
+    const retryProfile = sunatProfiles.find(
+      (profile) => profile.isActive && profile.ruc === row.taxDocument?.rucIssuer,
+    );
+
+    return { profileId: retryProfile?.id, locked: false, lockHint: undefined };
+  };
+
   // The summary cards follow the "RUC emisor" filter, like the table below.
   // biome-ignore lint/correctness/useExhaustiveDependencies: billingRucOf only reads sunatProfiles.
   const kpis = useMemo(
@@ -372,16 +406,16 @@ export function TaxDocumentsTab({
     [selectedRows],
   );
 
-  // RUC of each selected sale to emit («Facturar con»): a batch is emitted
-  // with one RUC only. A chosen RUC that no longer exists keeps its id, so
-  // the modal says it can't be found instead of using another RUC.
-  const loteIssuerIds = [
-    ...new Set(
-      selectedPendientes.map(
-        (row) => billingIssuerOf(row).profile?.id ?? row.sale.billingSunatProfileId ?? "",
-      ),
-    ),
-  ];
+  // A batch is emitted with one RUC only. Sales that already have a RUC
+  // («Facturar con» or an anticipo) fix it for the whole batch; the rest
+  // follow whatever RUC the batch uses. A chosen RUC that no longer exists
+  // keeps its id, so the modal says it can't be found instead of using
+  // another RUC.
+  const loteLocks = selectedPendientes.map(emissionIssuerOf).filter((issuer) => issuer.locked);
+  const loteIssuerIds = [...new Set(loteLocks.map((issuer) => issuer.profileId ?? ""))];
+  const loteLockHint = loteLocks.some((issuer) => issuer.lockHint === ORDER_LOCK_HINT)
+    ? "Una de las ventas ya eligió este RUC en «Facturar con»."
+    : "Una de las ventas tiene un anticipo emitido con este RUC.";
 
   const selectedEmitidos = useMemo(
     () => selectedRows.filter((r) => r.taxDocument && isAcceptedStatus(getRowStatus(r))),
@@ -1150,18 +1184,17 @@ export function TaxDocumentsTab({
             setReissue(null);
           }}
           sale={emitirRow.sale}
-          // Re-issuing a rejected anticipo keeps its RUC; anything else is
-          // emitted only with the RUC of the order («Facturar con»).
+          // Re-issuing a rejected anticipo keeps its RUC; anything else uses
+          // the RUC the sale already has, or lets the user pick one.
           issuerProfileId={
             reissue
               ? (sunatProfiles.find(
                   (profile) => profile.ruc === reissue.rucIssuer && profile.isActive,
                 )?.id ?? selectedIssuer?.id)
-              : (billingIssuerOf(emitirRow).profile?.id ??
-                emitirRow.sale.billingSunatProfileId ??
-                undefined)
+              : emissionIssuerOf(emitirRow).profileId
           }
-          lockIssuer={!reissue}
+          lockIssuer={!reissue && emissionIssuerOf(emitirRow).locked}
+          issuerLockHint={reissue ? undefined : emissionIssuerOf(emitirRow).lockHint}
           initialPrepaymentAmount={reissue ? grandTotalOf(reissue) : undefined}
           onEmissionFinished={() => refreshListDocuments()}
         />
@@ -1238,8 +1271,11 @@ export function TaxDocumentsTab({
         isOpen={loteOpen}
         onClose={() => setLoteOpen(false)}
         sales={selectedPendientes.map((row) => row.sale)}
-        issuerProfileId={loteIssuerIds.length === 1 ? loteIssuerIds[0] || undefined : undefined}
-        lockIssuer
+        issuerProfileId={
+          loteIssuerIds.length === 1 ? loteIssuerIds[0] || undefined : selectedIssuer?.id
+        }
+        lockIssuer={loteIssuerIds.length === 1}
+        issuerLockHint={loteLockHint}
         mixedIssuers={loteIssuerIds.length > 1}
         onEmissionFinished={() => {
           clearSelection();
