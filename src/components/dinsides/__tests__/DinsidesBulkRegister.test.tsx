@@ -36,7 +36,7 @@ const account = {
     { value: "entrega", label: "Entrega" },
     { value: "agencia", label: "Agencia" },
   ],
-  sizes: [{ value: "estandar", label: "Estándar" }],
+  sizes: [{ value: "estandar", label: "Estándar" }, { value: "grande", label: "Grande" }],
   paymentMethods: [
     { value: "no_cobrar", label: "No cobrar" },
     { value: "efectivo", label: "Efectivo" },
@@ -386,24 +386,42 @@ describe("Registrar todos en Dinsides", () => {
       http(422, {
         code: "VALIDACION",
         message: "Hay 1 campo con error.",
-        fields: [{ campo: "contenido", codigo: "X", mensaje: "El contenido no es válido." }],
+        fields: [{ campo: "tamano", codigo: "X", mensaje: "El tamaño no es válido." }],
       }),
     );
     renderBulk(Array.from({ length: 30 }, (_, i) => order(`o${i}`)));
     fireEvent.click(screen.getByTestId("dins-bulk-review"));
     const banner = await screen.findByTestId("dins-bulk-common-error");
-    expect(banner).toHaveTextContent("El contenido no es válido.");
+    expect(banner).toHaveTextContent("El tamaño no es válido.");
     expect(validate.mock.calls.length).toBeLessThan(10);
-    expect(screen.getByLabelText("¿Qué lleva cada paquete?")).toHaveAttribute(
+    expect(screen.getByLabelText("Tamaño")).toHaveAttribute(
       "aria-invalid",
       "true",
     );
-    expect(screen.getAllByText(/El contenido no es válido/)).toHaveLength(1);
+    expect(screen.getAllByText(/El tamaño no es válido/)).toHaveLength(1);
 
-    fireEvent.change(screen.getByLabelText("¿Qué lleva cada paquete?"), {
-      target: { value: "Ropa" },
+    fireEvent.change(screen.getByLabelText("Tamaño"), {
+      target: { value: "grande" },
     });
     expect(screen.queryByTestId("dins-bulk-common-error")).not.toBeInTheDocument();
+  });
+
+  it("cada pedido lleva sus productos; se corrige uno o se pone lo mismo en todos", async () => {
+    const withItems = (id: string, productName: string) =>
+      ({ ...order(id), items: [{ productName, sku: "", quantity: 1, unitPrice: 1 }] }) as unknown as OrderDetail;
+    renderBulk([withItems("a", "Polo"), withItems("b", "Gorra")]);
+    expect(screen.getByLabelText("Qué lleva el pedido P-a")).toHaveValue("Polo x1");
+    fireEvent.change(screen.getByLabelText("Qué lleva el pedido P-b"), { target: { value: "Gorra roja" } });
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(validate).toHaveBeenCalledTimes(2));
+    expect(validate.mock.calls.map(([input]) => input.contenido).sort()).toEqual(["Gorra roja", "Polo x1"]);
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+
+    fireEvent.change(screen.getByLabelText("Poner lo mismo en «Qué lleva»"), { target: { value: "Ropa" } });
+    fireEvent.click(screen.getByTestId("dins-bulk-content-all"));
+    expect(screen.getByLabelText("Qué lleva el pedido P-a")).toHaveValue("Ropa");
+    expect(screen.getByLabelText("Qué lleva el pedido P-b")).toHaveValue("Ropa");
+    expect(stateOf("a")).toBe("sin-revisar");
   });
 
   it("muestra la fecha, el turno y los avisos de Dinsides, y confirma con la fecha real", async () => {

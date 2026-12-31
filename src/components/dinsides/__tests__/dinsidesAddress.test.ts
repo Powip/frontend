@@ -39,13 +39,13 @@ const shared: BulkShared = {
   servicio: "entrega",
   tamano: "estandar",
   fechaEnvio: "2026-12-21",
-  contenido: "Pedido",
   recojoDireccion: "",
   recojoTurno: "",
 };
 
 const row = (patch: Partial<BulkRow> = {}): BulkRow => ({
   orderId: "o1",
+  contenido: "Pedido de la tienda",
   orderNumber: "P-1",
   ventaDistrito: "Miraflores",
   nombre: "Ana",
