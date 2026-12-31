@@ -60,6 +60,8 @@ export interface CaptureLeadPaymentInput {
   externalReference?: string;
   paymentProofUrl?: string;
   notes?: string;
+  /** Cuenta de la empresa a la que llegó el anticipo (opcional). */
+  cuentaDestinoId?: string;
 }
 
 export interface LeadPaymentQuery {
