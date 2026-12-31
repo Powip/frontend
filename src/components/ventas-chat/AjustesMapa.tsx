@@ -61,15 +61,32 @@ interface IrA {
   label: string;
 }
 
-/** Títulos de las tarjetas de Ajustes, en el orden en que se ven. Cada tarjeta recibe un ancla si no tiene. */
+/** Contador de anclas: nunca repite un id, aunque las tarjetas aparezcan en otro orden al cargar. */
+let anchorSeq = 0;
+
+/**
+ * Títulos de las tarjetas de Ajustes, en el orden en que se ven. Cada tarjeta recibe un ancla si no tiene.
+ * Un botón por tarjeta (su primer título) y por nombre: si una tarjeta tiene dos títulos no se repite
+ * (Validación final: dos `h2` en la misma tarjeta daban la misma clave y React avisaba).
+ */
 export function ajustesIndice(root: HTMLElement): IrA[] {
-  const seen = new Set<string>();
-  return [...root.querySelectorAll<HTMLElement>("section h2")].flatMap((h, i) => {
+  const labels = new Set<string>();
+  const cards = new Set<HTMLElement>();
+  const ids = new Set<string>();
+  return [...root.querySelectorAll<HTMLElement>("section h2")].flatMap((h) => {
     const card = h.closest("section");
     const label = h.textContent?.trim() ?? "";
-    if (!card || !label || card.dataset.testid === "ajustes-ir-a" || seen.has(label)) return [];
-    seen.add(label);
-    if (!card.id) card.id = `aj-card-${i}`;
+    if (!card || !label || card.dataset.testid === "ajustes-ir-a" || cards.has(card) || labels.has(label)) return [];
+    cards.add(card);
+    labels.add(label);
+    // Sin ancla, o con una que ya usa otra tarjeta: se le da una nueva que no exista en la página.
+    if (!card.id || ids.has(card.id)) {
+      let id = "";
+      do id = `aj-card-${++anchorSeq}`;
+      while (root.ownerDocument.getElementById(id));
+      card.id = id;
+    }
+    ids.add(card.id);
     // Que el «Ir a:» fijo no tape el título al llegar.
     card.style.scrollMarginTop = "3.5rem";
     return [{ id: card.id, label }];
