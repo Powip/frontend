@@ -336,34 +336,15 @@ describe("Ficha del producto en pestañas (FEAT-24 H4-D)", () => {
       expect(await screen.findByTestId("variant-cost-t1")).toHaveTextContent("Costo promedio sin IGV:S/ 3.00");
     });
 
-    const NOTE = "Costo escrito al crear. Falta registrarlo en Inventario.";
-
-    it("Variantes: sin promedio muestra el costo escrito al crear con su nota; si parece copiado del precio, «Sin costo»", async () => {
+    it("sin promedio dice «Sin costo», aunque el producto traiga un costo escrito al crear", async () => {
       jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "v1", averageCost: null }, { variantId: "v2", averageCost: null }]);
-      jest.mocked(getProductVariants).mockResolvedValue([
-        { ...POLO_VARIANTS[0], priceBase: "36.10", priceVta: "79.00" },
-        { ...POLO_VARIANTS[1], priceBase: "79.00", priceVta: "79.00" },
-      ]);
+      jest.mocked(getProductVariants).mockResolvedValue([{ ...POLO_VARIANTS[0], priceBase: "36.10", priceVta: "79.00" }, POLO_VARIANTS[1]]);
       const user = userEvent.setup();
       renderFicha();
       await user.click(await screen.findByRole("tab", { name: "Variantes (2)" }));
       const rowS = screen.getByText("Talla: S").closest("tr")!;
-      expect(await within(rowS).findByText("S/ 36.10")).toBeInTheDocument();
-      expect(within(rowS).getByText(NOTE)).toBeInTheDocument();
-      expect(within(rowS).getByRole("button", { name: "Registrar" })).toBeInTheDocument();
-      const rowM = screen.getByText("Talla: M").closest("tr")!;
-      expect(within(rowM).getByText("Sin costo")).toBeInTheDocument();
-      expect(within(rowM).queryByText(NOTE)).not.toBeInTheDocument();
-    });
-
-    it("General: el producto simple también muestra el costo escrito al crear", async () => {
-      jest.mocked(getCatalogProduct).mockResolvedValue({ ...POLO, name: "Taza", type: "simple", externalSource: null });
-      jest.mocked(getProductVariants).mockResolvedValue([{ id: "t1", sku: "INT-T", companySku: "TAZ0001", barcode: "", attributeValues: { Title: "Default Title" }, isActive: true, priceBase: "36.10", priceVta: "79.00" }]);
-      jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "t1", averageCost: null }]);
-      renderFicha();
-      const cost = await screen.findByTestId("variant-cost-t1");
-      await waitFor(() => expect(cost).toHaveTextContent("S/ 36.10"));
-      expect(cost).toHaveTextContent(NOTE);
+      expect(await within(rowS).findByText("Sin costo")).toBeInTheDocument();
+      expect(rowS).not.toHaveTextContent("36.10");
     });
   });
 

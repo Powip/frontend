@@ -260,13 +260,12 @@ describe.each([["ADMINISTRADOR"], ["OPERACIONES"]])("%s ve y escribe el costo", 
     expect(await patchedVariant()).not.toHaveProperty("priceBase");
   });
 
-  it("muestra el costo escrito al crear si falta registrarlo en Inventario", async () => {
+  it("sin promedio dice «Sin costo», aunque el producto traiga un costo escrito al crear", async () => {
     mockEdit({ saved: { priceBase: "36.10", priceVta: "79.00" } });
     renderForm("v1");
     const cost = await screen.findByTestId("variant-cost-v1");
-    await waitFor(() => expect(cost).toHaveTextContent(/S\/\s36\.10/));
-    expect(cost).toHaveTextContent("Costo escrito al crear. Falta registrarlo en Inventario.");
-    expect(screen.queryByRole("button", { name: "Registrar" }) !== null).toBe(mockRole === "ADMINISTRADOR");
+    await waitFor(() => expect(cost).toHaveTextContent("Sin costo"));
+    expect(cost).not.toHaveTextContent("36.10");
   });
 });
 
