@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { toast } from "sonner";
 import PersonName from "./PersonName";
 import { AlertTriangle, CheckCircle2, Loader2, Phone, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -83,11 +84,23 @@ export function BoardWaiting({ board, onDone }: { board: TeamBoard; onDone: () =
   const plan = board.waiting.map((w) => ({ chat: w, to: leastLoaded(board.members, w) }));
   const doable = plan.filter((p) => p.to);
   const reassignAll = async () => {
-    for (const p of doable) {
-      // Secuencial: cada reasignación cambia la carga de la siguiente.
-      await reassign.mutateAsync({ id: p.chat.conversationId, person: { userId: p.to!.userId, userName: p.to!.userName } });
+    let done = 0;
+    try {
+      for (const p of doable) {
+        // Secuencial: cada reasignación cambia la carga de la siguiente.
+        await reassign.mutateAsync({ id: p.chat.conversationId, person: { userId: p.to!.userId, userName: p.to!.userName } });
+        done += 1;
+      }
+    } catch {
+      // El hook ya avisa el motivo del servidor; aquí se dice cuántos quedaron sin mover.
+      toast.error(
+        done
+          ? `Se reasignaron ${done} de ${doable.length} chats. Los demás siguen en espera.`
+          : "No se pudo reasignar. Los chats siguen en espera.",
+      );
+    } finally {
+      onDone();
     }
-    onDone();
   };
   return (
     <section
