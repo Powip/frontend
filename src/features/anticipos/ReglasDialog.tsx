@@ -306,6 +306,12 @@ export function ReglasDialog({
                     días
                   </Linea>
                 )}
+                {r.vence === "SALDO" && (
+                  <p className="text-xs text-muted-foreground">
+                    Si ya hay abonos no se cierra solo: se mantiene la reserva y la tienda decide si extiende, pasa a
+                    saldo a favor o devuelve.
+                  </p>
+                )}
                 <Linea>
                   Plazo máximo de un anticipo:
                   <Numero

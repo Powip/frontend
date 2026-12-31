@@ -6,6 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { FletePaga } from "@/components/guides-v23/pagador";
+import { AVISO_CLIENTE_PAGA } from "@/components/guides-v23/usePagadorShalom";
+
+/** Lo que suma el formulario extendido. `fleteConfirmado`: el negocio ya dejó el envío como pago en destino en Shalom. */
+export type ShalomManualExtra = { oficina?: string; clave?: string; fleteConfirmado?: boolean };
 
 export interface ShalomManualRegisterFormProps {
   /** Prefijo para ids y test ids (uno por pedido con error). */
@@ -27,7 +31,7 @@ export interface ShalomManualRegisterFormProps {
   onCancel?: () => void;
   openLabel?: string;
   /** Guarda la guía que el usuario creó a mano en Shalom Pro. No llama a Shalom. */
-  onSubmit: (guideNumber: string, trackingCode: string, extra?: { oficina?: string; clave?: string }) => Promise<void>;
+  onSubmit: (guideNumber: string, trackingCode: string, extra?: ShalomManualExtra) => Promise<void>;
 }
 
 /**
@@ -61,6 +65,8 @@ export default function ShalomManualRegisterForm({
   const [guideNumber, setGuideNumber] = useState(prefill);
   const [trackingCode, setTrackingCode] = useState(extended?.codigo ?? "");
   const [sending, setSending] = useState(false);
+  const [enShalom, setEnShalom] = useState(false);
+  const clientePaga = !!extended?.onFletePaga && extended.fletePaga === "cliente";
   const valid = isValidManualGuideNumber(guideNumber) && isValidManualTrackingCode(trackingCode) &&
     (!extended || (oficina.trim() !== "" && (clave === "" || clave.length === 4)));
 
@@ -68,7 +74,13 @@ export default function ShalomManualRegisterForm({
     if (!valid) return;
     setSending(true);
     try {
-      if (extended) await onSubmit(guideNumber.trim(), trackingCode.trim(), { oficina: oficina.trim(), ...(clave && { clave }) });
+      if (extended) {
+        await onSubmit(guideNumber.trim(), trackingCode.trim(), {
+          oficina: oficina.trim(),
+          ...(clave && { clave }),
+          ...(clientePaga && enShalom && { fleteConfirmado: true }),
+        });
+      }
       else await onSubmit(guideNumber.trim(), trackingCode.trim());
     } finally {
       setSending(false);
@@ -173,6 +185,24 @@ export default function ShalomManualRegisterForm({
               </div>
             )}
           </>
+        )}
+        {clientePaga && (
+          <div
+            className="basis-full space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            data-testid={`${idPrefix}-flete-shalom`}
+          >
+            <p>{AVISO_CLIENTE_PAGA}</p>
+            <label className="flex cursor-pointer items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={enShalom}
+                disabled={sending || disabled}
+                onChange={(e) => setEnShalom(e.target.checked)}
+                className="h-3.5 w-3.5 accent-amber-600"
+              />
+              Ya lo dejé como pago en destino en la página de Shalom
+            </label>
+          </div>
         )}
         <Button type="button" size="sm" disabled={!valid || sending || disabled} onClick={handleSubmit}>
           {sending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}

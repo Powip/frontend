@@ -18,7 +18,7 @@ import {
   findActiveTaxDocument,
   findCancelledTaxDocuments,
 } from "@/features/sunat/sunat-document/utils/find-active-tax-document";
-import { isPrepaymentDocument } from "@/features/sunat/sunat-document/utils/prepayments";
+import { findOpenPrepayments, isPrepaymentDocument } from "@/features/sunat/sunat-document/utils/prepayments";
 import { computeTaxDocumentKpis } from "@/features/sunat/sunat-document/utils/tax-document-kpis";
 
 const isNoteDocument = (document: SunatDocument) =>
@@ -140,6 +140,25 @@ export function useTaxDocuments() {
       .sort((a, b) => new Date(b.sale.createdAt).getTime() - new Date(a.sale.createdAt).getTime());
   }, [sales, documentByOrderId, prepaymentsByOrderId, cancelledByOrderId, error]);
 
+  /**
+   * Ventas con comprobante que admiten nota de crédito, en cualquier estado: una venta ANULADA sale
+   * de `rows` y es justo la que suele necesitarla. Sin comprobante final, cuenta su anticipo.
+   */
+  const creditRows = useMemo<TaxDocumentRow[]>(() => {
+    if (error) return [];
+    return sales
+      .map((sale) => ({
+        sale,
+        taxDocument:
+          documentByOrderId.get(sale.id) ??
+          (sale.status === "ANULADO"
+            ? findOpenPrepayments(prepaymentsByOrderId.get(sale.id) ?? [])[0]
+            : undefined),
+      }))
+      .filter((row) => row.taxDocument)
+      .sort((a, b) => new Date(b.sale.createdAt).getTime() - new Date(a.sale.createdAt).getTime());
+  }, [sales, documentByOrderId, prepaymentsByOrderId, error]);
+
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   // The selection belongs to one business scope: clear it whenever the scope changes. `scopeKey`
@@ -195,6 +214,7 @@ export function useTaxDocuments() {
 
   return {
     rows,
+    creditRows,
     /** Every SUNAT document of the company (comprobantes and notes). */
     documents,
     creditNotes,

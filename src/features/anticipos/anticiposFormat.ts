@@ -162,7 +162,7 @@ export function reglaTexto(r: ReglasAnticipo) {
       r.vence === "EXTENDER"
         ? `Si vence: se extiende ${r.ext_dias} días automáticamente`
         : r.vence === "SALDO"
-          ? "Si vence: pasa a saldo a favor"
+          ? "Si vence: sin abonos se cierra; con abonos decide la tienda y se mantiene la reserva"
           : r.vence === "DEVOLVER"
             ? "Si vence: se devuelve lo abonado"
             : "Si vence: decide la tienda",

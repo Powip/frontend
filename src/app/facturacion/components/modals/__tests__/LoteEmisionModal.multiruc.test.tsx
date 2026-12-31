@@ -131,6 +131,21 @@ describe("LoteEmisionModal — multi-RUC", () => {
     expect(screen.getByRole("button", { name: /Emitir 1 comprobantes/i })).toBeDisabled();
   });
 
+  it("bloquea si la serie predeterminada es una que SUNAT rechaza (EB01)", () => {
+    given([principal, segunda], {
+      p1: [boletaSequence("20111111111", "B001")],
+      p2: [boletaSequence("20222222222", "EB01")],
+    });
+
+    render(<LoteEmisionModal isOpen onClose={jest.fn()} sales={[sale]} issuerProfileId="p2" />);
+
+    expect(screen.getByTestId("serie-invalida")).toHaveTextContent(
+      /La serie EB01 no sirve para emitir boletas desde Powip/,
+    );
+    expect(screen.getByRole("button", { name: /Emitir 1 comprobantes/i })).toBeDisabled();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
   it("bloquea un RUC con certificado vencido", () => {
     const vencido = profile({
       ...segunda,
@@ -173,7 +188,13 @@ describe("LoteEmisionModal — RUC elegido en «Facturar con»", () => {
 
   it("emite el lote con el RUC de sus pedidos y no deja cambiarlo", async () => {
     render(
-      <LoteEmisionModal isOpen onClose={jest.fn()} sales={[sale]} issuerProfileId="p2" lockIssuer />,
+      <LoteEmisionModal
+        isOpen
+        onClose={jest.fn()}
+        sales={[sale]}
+        issuerProfileId="p2"
+        lockIssuer
+      />,
     );
 
     expect(screen.queryByRole("combobox", { name: "Emisor (RUC)" })).not.toBeInTheDocument();

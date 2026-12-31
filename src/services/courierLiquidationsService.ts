@@ -116,6 +116,8 @@ export interface GuideLiquidation {
   clientesDeben?: number | null;
   fletesListos?: ReadyFreights;
   fletesCubiertos?: number;
+  /** Caso Dealer: pedidos de Shalom «paga el cliente» que faltan confirmar en la página de Shalom (su flete aún se descuenta). */
+  fleteSinConfirmar?: number;
 }
 
 /** FEAT-43 T3 — fletes de Shalom con el saldo ya validado, que el negocio puede pagar. */
@@ -286,6 +288,18 @@ export interface LiquidationOrder extends OrderPickupView {
   returnCostEstimated?: boolean;
   /** Se puede escribir el costo de la entrega (si falta, no se ofrece editar). */
   costEditable?: boolean;
+  /** Caso Dealer: el cliente paga el flete al recoger en la agencia de Shalom (no es costo del negocio). */
+  fletePagaCliente?: boolean;
+  /** Se puede corregir a «lo paga el cliente» (guía de Shalom sin liquidar). Si falta, no se ofrece. */
+  fleteClienteCorregible?: boolean;
+  /** Se puede deshacer esa corrección (se hizo en esta liquidación y la guía sigue abierta). Si falta, no se ofrece. */
+  fleteClienteDeshacible?: boolean;
+  /** En Shalom: figura «paga el cliente» pero falta confirmar que en la página de Shalom quedó así; su flete sigue descontándose. */
+  fleteSinConfirmar?: boolean;
+  /** Se puede confirmar ahora (guía abierta). Si falta, no se ofrece. */
+  fleteConfirmable?: boolean;
+  /** Se puede marcar «Shalom me cobró el flete»: vuelve a «paga el negocio». Si falta, no se ofrece. */
+  fleteCobrableAlNegocio?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -304,6 +318,17 @@ export interface LiquidationPayment {
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
+  /** Solo en pagos conjuntos: lo que suma el lote completo (cobros − fletes). */
+  batch?: {
+    guides: number;
+    net: number;
+    collections: number;
+    freight: number;
+    /** El lote mezcla cobros y fletes (pago conjunto neto). */
+    isNet: boolean;
+    /** Esta fila va en dirección contraria al método con que se pagó el lote: se compensa, no mueve dinero propio. */
+    compensation: boolean;
+  } | null;
 }
 export interface LiquidationCharge {
   id: string;
@@ -485,6 +510,15 @@ export async function getLiquidationDetail(companyId: string, guideId: string, s
     throw new Error("No se pudo verificar la liquidación de la guía.");
   return data;
 }
+/** Aviso global «Falta confirmar en Shalom»: pedidos con guía abierta de Shalom que esperan confirmar que el flete lo paga el cliente. */
+export interface FleteSinConfirmar {
+  pedidos: number;
+  guias: Array<{ guideId: string; guideNumber: string; courierName: string; pedidos: number }>;
+}
+export async function getFleteSinConfirmar(companyId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<FleteSinConfirmar>(`${base(companyId)}/flete-cliente/sin-confirmar`, { signal });
+  return { pedidos: Number(data?.pedidos) || 0, guias: Array.isArray(data?.guias) ? data.guias : [] };
+}
 export async function getAgencyPending(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<{ today: string; orders: AgencyPendingOrder[] }>(`${base(companyId)}/agency/pending`, { signal })).data;
 }
@@ -527,7 +561,7 @@ export async function createPayment(companyId: string, guideId: string, input: P
 }
 export async function createBatchPayment(
   companyId: string,
-  input: Omit<PaymentInput, "amount"> & { allocations: Array<{ guideId: string; amount: string }> },
+  input: Omit<PaymentInput, "amount" | "method"> & { method?: PaymentMethod; allocations: Array<{ guideId: string; amount: string }> },
   file?: File | null,
 ) {
   const { allocations, ...rest } = input;
@@ -542,6 +576,19 @@ export async function reviewPayment(
 ) {
   return (
     await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/payments/${encodeURIComponent(paymentId)}`, body)
+  ).data;
+}
+/** Aprobar, rechazar o anular un pago conjunto completo: todas sus guías juntas o ninguna. */
+export async function reviewBatchPayment(
+  companyId: string,
+  batchId: string,
+  body: { action: "approve" | "reject" | "void"; notes?: string },
+) {
+  return (
+    await axiosAuth.patch<{ batchId: string; status: PaymentStatus; guides: number }>(
+      `${base(companyId)}/payments/batch/${encodeURIComponent(batchId)}`,
+      body,
+    )
   ).data;
 }
 export async function getPaymentProofUrl(companyId: string, paymentId: string) {
@@ -566,6 +613,45 @@ export async function changeFailedAttempts(companyId: string, guideId: string, o
 /** FEAT-39 T5 R5 — costo del courier escrito a mano (soles, 2 decimales, ≥ 0); null vuelve al calculado. */
 export async function setOrderCourierCost(companyId: string, guideId: string, orderId: string, cost: number | null) {
   return (await axiosAuth.patch<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/cost`, { cost })).data;
+}
+/** Caso Dealer — pedidos ya registrados en Shalom cuyo flete paga el cliente al recoger. Devuelve el detalle y lo omitido. */
+export async function setFleteCliente(companyId: string, guideId: string, orderIds: string[], motivo: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente`,
+      { orderIds, motivo },
+    )
+  ).data;
+}
+/** Deshace la corrección: el pedido vuelve a «paga el negocio» y su flete vuelve a descontarse. Devuelve el detalle y lo omitido. */
+export async function undoFleteCliente(companyId: string, guideId: string, orderIds: string[], motivo: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/deshacer`,
+      { orderIds, motivo },
+    )
+  ).data;
+}
+/**
+ * Caso Dealer — confirma que en la página de Shalom el envío quedó como pago en destino: el flete deja de descontarse.
+ * Queda quién y cuándo en el historial del pedido. Devuelve el detalle y lo omitido.
+ */
+export async function confirmarFleteShalom(companyId: string, guideId: string, orderIds: string[]) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/confirmar`,
+      { orderIds },
+    )
+  ).data;
+}
+/** «Shalom me cobró el flete»: el pedido vuelve a «paga el negocio» y su flete se descuenta. Devuelve el detalle y lo omitido. */
+export async function fleteCobradoAlNegocio(companyId: string, guideId: string, orderIds: string[], motivo?: string) {
+  return (
+    await axiosAuth.post<LiquidationDetail & { fleteCliente?: { omitidos: Array<{ id: string; orderNumber: string | null; motivo: string }> } }>(
+      `${guidePath(companyId, guideId)}/flete-cliente/cobrado-al-negocio`,
+      { orderIds, ...(motivo ? { motivo } : {}) },
+    )
+  ).data;
 }
 export async function markPickedUp(companyId: string, guideId: string, orderId: string, notes?: string) {
   return (await axiosAuth.post<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/agency/picked-up`, { notes })).data;

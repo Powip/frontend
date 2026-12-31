@@ -120,6 +120,33 @@ export function dinsidesPhone(phone: string | null | undefined): string {
   return digits.length > 9 && digits.startsWith("51") ? digits.slice(-9) : digits;
 }
 
+/** Largo máximo que acepta Dinsides para «qué lleva el paquete». */
+export const MAX_CONTENT = 200;
+export const DEFAULT_CONTENT = "Pedido de la tienda";
+
+/**
+ * Qué lleva el paquete, según los productos de la venta: «Polo (Negro/M) x2, Gorra x1». Si no entran todos, corta entre
+ * productos y dice cuántos faltan. Sin productos (p. ej. un recojo) queda el texto genérico.
+ */
+export function packageContent(order: Pick<OrderDetail, "items">): string {
+  const products = (order.items ?? [])
+    .filter((item) => item.productName?.trim())
+    .map((item) => {
+      const attrs = Object.values(item.attributes ?? {}).filter(Boolean).join("/");
+      return `${item.productName.trim()}${attrs ? ` (${attrs})` : ""} x${item.quantity}`;
+    });
+  if (!products.length) return DEFAULT_CONTENT;
+  const full = products.join(", ");
+  if (full.length <= MAX_CONTENT) return full;
+  for (let shown = products.length - 1; shown > 0; shown--) {
+    const text = `${products.slice(0, shown).join(", ")} y ${products.length - shown} más`;
+    if (text.length <= MAX_CONTENT) return text;
+  }
+  // Ni el primero entra: se recorta su nombre, pero se conserva cuántos productos más van.
+  const rest = products.length > 1 ? ` y ${products.length - 1} más` : "";
+  return `${products[0].slice(0, MAX_CONTENT - rest.length - 1)}…${rest}`;
+}
+
 /** FEAT-44 §5: un cambio con recojo va con el servicio de Dinsides para eso y la indicación en observaciones. */
 export function recojoDinsides(order: Pick<OrderDetail, "cambios">): Pick<DinsidesDraft, "servicio" | "observaciones"> {
   const r = recojoDe(order.cambios);
@@ -144,6 +171,7 @@ export function buildDinsidesDraft(
     envioEnVenta: Number(order.totals?.shippingTotal ?? 0) || 0,
     fletePaga: order.totals?.fletePaga ?? null,
     esLima: isGenericLima(order.customer?.district),
+    contenido: packageContent(order),
     ...recojoDinsides(order),
   };
 }

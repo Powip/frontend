@@ -114,3 +114,18 @@ it("una nota de crédito no reemplaza la factura de la venta y se lista aparte",
   expect(result.current.creditNotes[0].id).toBe("nc");
   expect(result.current.documents).toHaveLength(2);
 });
+
+it("una venta anulada con boleta no se puede facturar, pero sí admite su nota de crédito", async () => {
+  const boleta = {
+    id: "bol",
+    orderId: "cancelled",
+    taxDocumentType: "03",
+    cdrStatus: "ACCEPTED",
+    taxDocumentPayload: { totals: { grandTotal: 100 } },
+  };
+  get.mockResolvedValue({ data: { items: [boleta], total: 1 } });
+  const { result } = renderHook(() => useTaxDocuments(), { wrapper });
+  await waitFor(() => expect(result.current.creditRows).toHaveLength(1));
+  expect(result.current.creditRows[0]).toMatchObject({ sale: { id: "cancelled" }, taxDocument: { id: "bol" } });
+  expect(result.current.rows.map((row) => row.sale.id)).not.toContain("cancelled");
+});

@@ -41,6 +41,7 @@ import {
 import { errorTexto, Kpi, Seccion, SubTabs, Vacio } from "../EquipoUi";
 import { formatPeriodo } from "../equipoFormat";
 import { COMP_KEYS, useCompOpciones } from "./CompColaboradores";
+import { CompRetornos } from "./CompRetornos";
 import { Cumpl, Desglose, Monto, Nota, selectClase, TablaKpis } from "./CompUi";
 import { AJUSTE_TIPOS, AREAS, dinero, ESTADO_LIQ, soles } from "./compFormat";
 
@@ -172,6 +173,8 @@ export function CompLiquidacion({
           }
         />
       </div>
+
+      {puedeAprobar && <CompRetornos periodo={periodo} />}
 
       {abierto ? (
         <Seccion titulo={`${formatPeriodo(periodo)} en curso`}>
@@ -984,7 +987,7 @@ function Detalle({
           >
             <span>
               <b className={cn(a.v < 0 && "text-red-700 dark:text-red-300")}>
-                {a.v < 0 ? "−" : "+"}
+                {a.v < 0 ? "−" : a.v > 0 ? "+" : ""}
                 {dinero(Math.abs(a.v), m)}
               </b>{" "}
               {a.l}

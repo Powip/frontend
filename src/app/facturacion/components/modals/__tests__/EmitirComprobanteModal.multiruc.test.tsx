@@ -205,6 +205,56 @@ describe("EmitirComprobanteModal — RUC elegido en «Facturar con» del pedido"
   });
 });
 
+describe("EmitirComprobanteModal — pedido sin RUC elegido", () => {
+  it("deja elegir entre los RUC activos, partiendo del predeterminado", async () => {
+    renderModal();
+
+    expect(await screen.findByText("B001-00000005")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Emisor (RUC)" })).toBeInTheDocument();
+  });
+
+  it("si un anticipo amarra el RUC, lo bloquea y dice por qué", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EmitirComprobanteModal
+          isOpen
+          onClose={jest.fn()}
+          sale={sale}
+          issuerProfileId="p2"
+          lockIssuer
+          issuerLockHint="Amarrado al RUC del anticipo emitido."
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("B002-00000041")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Emisor (RUC)" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Amarrado al RUC del anticipo emitido\./)).toBeInTheDocument();
+  });
+});
+
+describe("EmitirComprobanteModal — serie que SUNAT rechaza", () => {
+  it("con la boleta predeterminada EB01 avisa claro y no envía nada", async () => {
+    (useSunatDocumentSequences as jest.Mock).mockImplementation((profileId?: string) => ({
+      data:
+        profileId === "p2"
+          ? [boleta("20222222222", "EB01", 3)]
+          : [boleta("20111111111", "B001", 5)],
+      isLoading: false,
+    }));
+    renderModal("p2");
+
+    const alert = await screen.findByTestId("serie-invalida");
+
+    expect(alert).toHaveTextContent("La serie EB01 no sirve para emitir boletas desde Powip");
+    expect(alert).toHaveTextContent("debe empezar con B");
+    expect(alert).toHaveTextContent("RUC 20222222222");
+    expect(alert).toHaveTextContent("No se envió nada a SUNAT.");
+    expect(screen.getByRole("button", { name: /Emitir a SUNAT/i })).toBeDisabled();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
 describe("EmitirComprobanteModal — validar antes de enviar a SUNAT", () => {
   const withItems = (items: unknown[], extra: Record<string, unknown> = {}) =>
     ({ ...sale, items, ...extra }) as unknown as Order;

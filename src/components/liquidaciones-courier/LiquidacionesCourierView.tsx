@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload, useReportAuthor } from "@/hooks/usePdfDownload";
+import { fleteShalomNoticeKey } from "@/components/liquidaciones-courier/FleteShalomNotice";
 import {
   getLiquidationDetail,
   getLiquidationOverview,
@@ -50,7 +51,7 @@ const PRESETS: Array<{ key: Preset; label: string }> = [
   { key: "ultimo_mes", label: "Último mes" },
   { key: "custom", label: "Personalizado" },
 ];
-type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables";
+type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables" | "flete";
 const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidation) => boolean }> = [
   { key: "todas", label: "Todas", match: () => true },
   { key: "agencia", label: "En agencia", match: (g) => g.counts.en_agencia > 0 },
@@ -58,6 +59,8 @@ const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidat
   { key: "vencidas", label: "Vencidas", match: (g) => g.status === "vencido" },
   { key: "liquidadas", label: "Liquidadas", match: (g) => g.status === "liquidado" || g.status === "sin_cod" },
   { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
+  // Caso Dealer: guías con pedidos «paga el cliente» que faltan confirmar en la página de Shalom.
+  { key: "flete", label: "Falta confirmar en Shalom", match: (g) => (g.fleteSinConfirmar ?? 0) > 0 },
 ];
 const CLOSED_STATUSES = ["liquidado", "sin_cod", "incobrable"];
 /** Máximo de guías por pago conjunto que acepta ms-courier. */
@@ -126,11 +129,21 @@ function Kpi({ label, value, sub, formula, accent, tone, active, onClick, extra 
 }
 
 /** Alertas internas de la spec (§3 y §5.1): rechazados para reasignar y pedidos por vencer en agencia, con acceso a su guía. */
-function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected") => void }) {
+function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected" | "flete") => void }) {
   const open = guides.filter((g) => !CLOSED_STATUSES.includes(g.status));
   const rejected = open.filter((g) => g.counts.fallido > 0);
   const expiring = guides.filter((g) => g.agencyExpiringSoon > 0 && g.status !== "incobrable").sort((a, b) => (b.maxAgencyDays ?? 0) - (a.maxAgencyDays ?? 0));
+  const fleteSinConfirmar = guides.filter((g) => (g.fleteSinConfirmar ?? 0) > 0);
   const rows = [
+    {
+      key: "flete" as const,
+      icon: "📦",
+      tone: "border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
+      guides: fleteSinConfirmar,
+      count: (g: GuideLiquidation) => g.fleteSinConfirmar ?? 0,
+      text: (n: number) =>
+        `${plural(n, "pedido «paga el cliente» falta confirmar en Shalom", "pedidos «paga el cliente» faltan confirmar en Shalom")}: su flete se sigue descontando`,
+    },
     {
       key: "rejected" as const,
       icon: "⚠",
@@ -205,7 +218,10 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   // FEAT-39 T6 (6.10): «Liquidar →» de Guías activas llega con ?guia=<N°> y abre la tabla buscando esa guía.
   const searchParams = useSearchParams();
   const [search, setSearch] = useState(() => searchParams?.get("guia")?.trim() ?? "");
-  const [tab, setTab] = useState<TableTab>("todas");
+  // Aviso «Falta confirmar en Shalom» (en todas las pantallas) llega con ?tab=flete y abre esa pestaña.
+  const tabParam: TableTab | null = searchParams?.get("tab") === "flete" ? "flete" : null;
+  const [tab, setTab] = useState<TableTab>(tabParam ?? "todas");
+  const [seenTabParam, setSeenTabParam] = useState(tabParam);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);
   const [wa, setWa] = useState<{
@@ -220,6 +236,14 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const [batchCourier, setBatchCourier] = useState<string | null>(null);
   // Tarjeta de monto tocada: la tabla muestra las guías que la forman.
   const [card, setCard] = useState<CardKey | null>(null);
+  if (tabParam !== seenTabParam) {
+    // Ya en la página, otro clic en el aviso cambia la URL: se abre la pestaña sin filtros de tarjeta.
+    setSeenTabParam(tabParam);
+    if (tabParam) {
+      setTab(tabParam);
+      setCard(null);
+    }
+  }
   const tableRef = useRef<HTMLDivElement>(null);
 
   const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
@@ -230,7 +254,11 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
     placeholderData: (previous) => previous,
   });
   const data = query.data;
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
+  const refresh = () => {
+    // El aviso global de «Falta confirmar en Shalom» se recalcula junto con la tabla.
+    void queryClient.invalidateQueries({ queryKey: fleteShalomNoticeKey(companyId) });
+    return queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
+  };
 
   const allGuides = useMemo(() => [...(data?.guides ?? []), ...(data?.otherGuides ?? [])], [data]);
   const picked = data && card ? cardSelection(data, card) : null;
@@ -277,6 +305,19 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status)).map((g) => g.guideId))
         : new Set(),
     );
+
+  // Pago conjunto neto: desde lo marcado, suma todas las guías de ese courier y esa fecha (cobros y fletes juntos).
+  const sameDayKeys = new Set(selectedGuides.map((g) => `${g.courierKey}|${g.dispatchDate}`));
+  const sameDayGuides = allGuides.filter(
+    (g) => g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status) && sameDayKeys.has(`${g.courierKey}|${g.dispatchDate}`),
+  );
+  const pickSameDay = () =>
+    setSelected((current) => {
+      // Lo ya marcado va primero; se completa con las del día hasta el máximo del pago conjunto.
+      const next = new Set(current);
+      for (const g of sameDayGuides) if (next.size < MAX_BATCH_GUIDES) next.add(g.guideId);
+      return next;
+    });
 
   const chargeCourier = (c: CourierSummary) =>
     setWa({
@@ -618,19 +659,28 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
             <div className="flex flex-wrap gap-[3px]">
               {TABLE_TABS.map((t) => {
                 const count = filtered.filter(t.match).length;
-                if (t.key === "incobrables" && !count && tab !== t.key) return null;
+                if ((t.key === "incobrables" || t.key === "flete") && !count && tab !== t.key) return null;
                 return (
                   <button
                     key={t.key}
                     type="button"
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${tab === t.key ? PILL_ON : PILL_OFF}`}
-                    onClick={() => setTab(t.key)}
+                    onClick={() => {
+                      setTab(t.key);
+                      // Se quita «?tab=flete» de la URL: así un nuevo clic en el aviso vuelve a abrir esa pestaña.
+                      if (tabParam) window.history.replaceState(null, "", window.location.pathname);
+                    }}
                   >
                     {t.label} <span className="opacity-70">{count}</span>
                   </button>
                 );
               })}
             </div>
+            {selectedGuides.length > 0 && sameDayGuides.length > selectedGuides.length && (
+              <button type="button" className={BTN_EXPORT} onClick={pickSameDay}>
+                Elegir todas las del courier y día ({sameDayGuides.length})
+              </button>
+            )}
             {selectedGuides.length > 0 && (
               <button
                 type="button"

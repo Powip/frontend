@@ -161,7 +161,7 @@ function NuevoEnvio({ retorno: r, onClose, onListo, onOcupado }: Props & { onOcu
 
 function Anular({ retorno: r, config, onClose, onListo, onOcupado }: Props & { onOcupado: (v: boolean) => void }) {
   const [motivo, setMotivo] = useState("");
-  const datos: DatosDinero = { pagado: r.dinero.pagado, porValidar: r.dinero.porValidar, gastado: r.costos.gastado, config };
+  const datos: DatosDinero = { orderId: r.orderId, pagado: r.dinero.pagado, porValidar: r.dinero.porValidar, gastado: r.costos.gastado, config };
   const dinero = useDineroRetorno(datos);
   const { ocupado, hacer } = useAccionRetorno();
   const falta = dinero.falta ?? (motivo.trim().length < 3 ? "Escribe el motivo." : null);

@@ -22,9 +22,14 @@ import {
   liquidationErrorMessage,
   logWhatsapp,
   markPickedUp,
+  reviewBatchPayment,
   reviewPayment,
   setChargeType,
   setLiquidationStatus,
+  setFleteCliente,
+  undoFleteCliente,
+  confirmarFleteShalom,
+  fleteCobradoAlNegocio,
   setOrderCourierCost,
   startAgencyReturn,
   validateProof,
@@ -34,6 +39,7 @@ import {
   type CodSubtype,
   type CostCollection,
   type LiquidationDetail,
+  type LiquidationEvent,
   type LiquidationOrder,
   type OrderBucket,
   type PaymentMethod,
@@ -73,6 +79,7 @@ import {
   toCents,
 } from "./liquidationFormat";
 import { guideStatementPdfSpec } from "./liquidationExports";
+import { FleteClienteDialog, type FleteClienteConfig, type FleteClienteModo } from "./FleteClienteDialog";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
@@ -95,6 +102,10 @@ const BAR_COLOR = { green: "bg-[#22c55e]", amber: "bg-[#f59e0b]", red: "bg-[#ef4
 const BAR_TEXT = { green: "text-[#15803d] dark:text-emerald-400", amber: "text-[#d97706] dark:text-amber-400", red: "text-[#dc2626] dark:text-red-400" };
 const EVENT_LABEL: Record<string, string> = {
   CHARGE_TYPE_CHANGED: "Cambió el tipo de cobro",
+  FLETE_CLIENTE_CORREGIDO: "Flete corregido: lo paga el cliente en la agencia",
+  FLETE_CLIENTE_DESHECHO: "Corrección deshecha: el flete vuelve a pagarlo el negocio",
+  FLETE_CLIENTE_CONFIRMADO: "Confirmado en Shalom: pago en destino",
+  FLETE_CLIENTE_COBRADO_AL_NEGOCIO: "Shalom le cobró el flete al negocio",
   STATUS_INCOBRABLE: "Declarada incobrable",
   STATUS_REABRIR: "Reabierta",
   STATUS_CONFIRMAR_COSTOS: "Costos confirmados",
@@ -115,10 +126,19 @@ const EVENT_LABEL: Record<string, string> = {
   SHALOM_FREIGHT_PAID: "Flete de Shalom pagado",
   SHALOM_FREIGHT_UNPAID: "Flete de Shalom marcado como no pagado",
 };
+/** Caso Dealer: qué pedidos tocó la corrección del flete y por qué; vacío en los demás eventos. */
+function eventDetail(e: LiquidationEvent): string {
+  if (!e.eventType.startsWith("FLETE_CLIENTE_")) return "";
+  const orders = Array.isArray(e.data?.orders) ? (e.data.orders as Array<{ orderNumber?: unknown }>) : [];
+  const numbers = orders.map((o) => (typeof o.orderNumber === "string" ? o.orderNumber : "")).filter(Boolean).join(", ");
+  const motivo = typeof e.data?.motivo === "string" ? e.data.motivo : "";
+  const por = typeof e.data?.por === "string" ? e.data.por : "";
+  return [numbers, motivo && `«${motivo}»`, por && `· por ${por}`].filter(Boolean).join(" ");
+}
 /** FEAT-43 T3 — el estado de la clave de Shalom lo decide ms-courier; Olva y las respuestas sin `clave` siguen con la regla de siempre. */
 const hasKeyState = (o: LiquidationOrder) => !!o.clave && o.clave.estado !== "no_aplica";
 const FREIGHT_BUCKETS: ReadonlySet<OrderBucket> = new Set(["pendiente", "en_envio", "en_agencia", "entregado"]);
-export type LiquidationFocus = "agency" | "rejected" | "payment";
+export type LiquidationFocus = "agency" | "rejected" | "payment" | "flete";
 /** Opción «Según la ficha» de «Cómo cobra su tarifa»: manda `costCollection: null`. */
 const FROM_PROFILE = "FICHA";
 const SECTION = "border-b border-border/60 px-5 py-2.5";
@@ -193,6 +213,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const [showEvents, setShowEvents] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<NotePromptConfig | null>(null);
+  const [fleteCliente, setFleteClienteDialog] = useState<FleteClienteConfig | null>(null);
   const [reassigning, setReassigning] = useState<LiquidationOrder | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [wa, setWa] = useState<{ title: string; kind: "cobro_courier" | "recordatorio_agencia" | "clave_recojo"; recipients: WhatsAppRecipient[] } | null>(null);
@@ -232,6 +253,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     setLoadedFor(g.guideId);
     setViewing(null);
     setTab(focus === "agency" ? "en_agencia" : focus === "rejected" ? "rechazados" : "todos");
+    if (focus === "flete") requestAnimationFrame(() => ordersRef.current?.scrollIntoView({ block: "start" }));
     setAmount(autoAmount);
     setSyncedAmount(autoAmount);
     setMethod(methods[0] ?? "");
@@ -269,6 +291,12 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     }
   };
   const quiet = (label: string, action: () => Promise<LiquidationDetail | void>, success?: string) => run(label, action, success).catch(() => undefined);
+  /** Pago conjunto neto: se revisa completo (todas sus guías o ninguna) y se vuelve a leer esta guía y las demás abiertas. */
+  const reviewLot = (batchId: string, body: { action: "approve" | "reject" | "void"; notes?: string }) => async () => {
+    await reviewBatchPayment(companyId, batchId, body);
+    await queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "detail"] });
+    return getLiquidationDetail(companyId, guideId!);
+  };
 
   const orders = useMemo(() => detail?.orders ?? [], [detail]);
   const tabOrders = useMemo(() => {
@@ -289,6 +317,11 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   // Fletes de Shalom que se pagan al validar el saldo y siguen sin pagar.
   const pendingFreights = orders.filter((o) => o.flete?.momento === "saldo" && !o.flete.pagado && FREIGHT_BUCKETS.has(o.bucket));
   const readyFreights = g?.fletesListos?.orderIds ?? [];
+  // Caso Dealer: registrados en Shalom con «paga el negocio» cuyo cliente pagó el flete en la agencia (ms-courier decide cuáles).
+  const fleteCorregibles = orders.filter((o) => o.fleteClienteCorregible);
+  // Caso Dealer: «paga el cliente» que falta confirmar en la página de Shalom; su flete sigue descontándose.
+  const fleteSinConfirmar = orders.filter((o) => o.fleteSinConfirmar);
+  const fleteConfirmables = fleteSinConfirmar.filter((o) => o.fleteConfirmable);
 
   if (!guideId) return null;
   const close = () => {
@@ -346,6 +379,57 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       delta === 1 ? `${o.orderNumber}: intento fallido sumado` : `${o.orderNumber}: intento fallido quitado`,
     );
 
+  // Caso Dealer: «El cliente pagó el flete», uno o varios, y deshacerlo. Los que ms-courier omite se avisan con su motivo.
+  const askFleteCliente = (list: LiquidationOrder[], modo: FleteClienteModo = "corregir") =>
+    setFleteClienteDialog({
+      orders: list,
+      modo,
+      onConfirm: (orderIds, motivo, confirmado) =>
+        run("flete-cliente", async () => {
+          let next =
+            modo === "confirmar"
+              ? await confirmarFleteShalom(companyId, guideId, orderIds)
+              : modo === "cobrado"
+                ? await fleteCobradoAlNegocio(companyId, guideId, orderIds, motivo || undefined)
+                : await (modo === "deshacer" ? undoFleteCliente : setFleteCliente)(companyId, guideId, orderIds, motivo);
+          const omitidos = [...(next.fleteCliente?.omitidos ?? [])];
+          // Corrigiendo con «Ya lo dejé como pago en destino»: se confirma en el mismo momento lo que sí cambió.
+          let confirmados = 0;
+          if (modo === "corregir" && confirmado) {
+            const cambiados = orderIds.filter((id) => !omitidos.some((om) => om.id === id));
+            if (cambiados.length) {
+              next = await confirmarFleteShalom(companyId, guideId, cambiados);
+              const noConfirmados = next.fleteCliente?.omitidos ?? [];
+              confirmados = cambiados.length - noConfirmados.length;
+              omitidos.push(...noConfirmados);
+            }
+          }
+          const n = modo === "corregir" && confirmado ? confirmados : orderIds.length - omitidos.length;
+          const one = n === 1 && orderIds.length === 1;
+          const plural = (x: number, uno: string, varios: string) => `${x} ${x === 1 ? uno : varios}`;
+          if (n > 0)
+            toast.success(
+              modo === "deshacer"
+                ? one
+                  ? "Listo: el flete vuelve a descontarse"
+                  : plural(n, "corrección deshecha", "correcciones deshechas")
+                : modo === "confirmar" || (modo === "corregir" && confirmado)
+                  ? one
+                    ? "Listo: confirmado en Shalom, el flete ya no se descuenta"
+                    : plural(n, "pedido confirmado en Shalom", "pedidos confirmados en Shalom")
+                  : modo === "cobrado"
+                    ? one
+                      ? "Listo: el flete vuelve a pagarlo el negocio"
+                      : plural(n, "pedido vuelve a paga el negocio", "pedidos vuelven a paga el negocio")
+                    : one
+                      ? "Listo: falta confirmar en Shalom"
+                      : `${plural(n, "pedido corregido", "pedidos corregidos")}: falta confirmar en Shalom`,
+            );
+          for (const om of omitidos) toast.warning(`${om.orderNumber ?? "Pedido"}: ${om.motivo}`);
+          return next;
+        }),
+    });
+
   // FEAT-43 T3: «Ya pagué» de los fletes de Shalom con el saldo validado.
   const payFreight = async (orderIds: string[]) => {
     setBusy("freight");
@@ -356,7 +440,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     setBusy(null);
   };
 
-  const submitPayment = async () => {
+  const submitPayment = async (aunSinConfirmar = false) => {
     if (!g || !method) return;
     const value = amount.trim();
     if (!/^\d{1,10}(\.\d{1,2})?$/.test(value) || Number(value) <= 0) {
@@ -374,6 +458,19 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
         toast.error((error as Error).message);
         return;
       }
+    }
+    // Caso Dealer: antes de liquidar, avisar que hay fletes «paga el cliente» sin confirmar en Shalom (se cobran al negocio).
+    const sinConfirmar = g.fleteSinConfirmar ?? 0;
+    if (sinConfirmar > 0 && !aunSinConfirmar) {
+      setPrompt({
+        title: "Falta confirmar en Shalom",
+        description: `${sinConfirmar === 1 ? "1 pedido figura" : `${sinConfirmar} pedidos figuran`} «paga el cliente», pero falta confirmar que en la página de Shalom quedó así. Por eso su flete se cuenta como costo del negocio. ¿Registrar el pago igual?`,
+        confirmLabel: "Registrar igual",
+        minLength: 0,
+        sinNota: true,
+        onConfirm: () => submitPayment(true),
+      });
+      return;
     }
     await quiet(
       "payment",
@@ -842,6 +939,41 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       })}
                     </div>
                   </div>
+                  {fleteSinConfirmar.length > 0 && (
+                    <div
+                      role="status"
+                      className="mb-[7px] flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#fde68a] bg-[#fffbeb] px-2.5 py-1.5 text-[11px] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                    >
+                      <span>
+                        <strong>Falta confirmar en Shalom:</strong>{" "}
+                        {fleteSinConfirmar.length === 1 ? "1 pedido figura" : `${fleteSinConfirmar.length} pedidos figuran`} «paga el cliente».
+                        Mientras no lo confirmes, su flete se sigue descontando.
+                      </span>
+                      {fleteConfirmables.length > 0 && (
+                        <button
+                          type="button"
+                          className={`${MINI_BTN} border-[#027778] bg-[#027778] text-white`}
+                          disabled={busy === "flete-cliente"}
+                          onClick={() => askFleteCliente(fleteConfirmables, "confirmar")}
+                        >
+                          Confirmar en Shalom
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {fleteCorregibles.length > 1 && (
+                    <div className="mb-[7px] flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#99d6d6] bg-[#e6f4f4] px-2.5 py-1.5 text-[11px] text-[#025e5f] dark:border-teal-500/30 dark:bg-teal-500/10 dark:text-teal-200">
+                      <span>{fleteCorregibles.length} pedidos de Shalom descuentan el flete. ¿El cliente lo pagó en la agencia?</span>
+                      <button
+                        type="button"
+                        className={`${MINI_BTN} border-[#027778] bg-[#027778] text-white`}
+                        disabled={busy === "flete-cliente"}
+                        onClick={() => askFleteCliente(fleteCorregibles)}
+                      >
+                        Corregir varios
+                      </button>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1">
                     {tabOrders.map((o) => (
                       <OrderRowView
@@ -885,6 +1017,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         }
                         onRemind={() => sendWa("recordatorio_agencia", "Recordatorio de agencia", reminderRecipients([o]))}
                         onKey={() => void sendKeys([o])}
+                        onFleteCliente={() => askFleteCliente([o])}
+                        onUndoFleteCliente={() => askFleteCliente([o], "deshacer")}
+                        onConfirmarFlete={() => askFleteCliente([o], "confirmar")}
+                        onCobradoFlete={() => askFleteCliente([o], "cobrado")}
                       />
                     ))}
                     {!tabOrders.length && <p className="py-5 text-center text-xs text-muted-foreground">Sin pedidos en esta pestaña.</p>}
@@ -1063,8 +1199,14 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                   🔗 comp.
                                 </button>
                               )}
-                              {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Pago conjunto</span>}
+                              {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{p.batch?.isNet ? "Pago conjunto neto" : "Pago conjunto"}</span>}
+                              {p.batch?.isNet && p.batch.compensation && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] text-sky-700">Se compensa</span>}
                             </div>
+                            {p.batch?.isNet && (
+                              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                Neto {soles(p.batch.net)} = cobros {soles(p.batch.collections)} − fletes {soles(p.batch.freight)} · {p.batch.guides} guías. Se revisa completo.
+                              </div>
+                            )}
                           </div>
                           <span className={`rounded px-[7px] py-0.5 text-[10px] font-semibold ${st.badge}`}>{st.label}</span>
                         </div>
@@ -1085,7 +1227,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                       confirmLabel: "Rechazar",
                                       minLength: 5,
                                       destructive: true,
-                                      onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note }), "Pago rechazado"),
+                                      onConfirm: (note) => run("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "reject", notes: note })() : reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note })), p.batch?.isNet ? "Pago rechazado (todas las guías del pago conjunto)" : "Pago rechazado"),
                                     })
                                   }
                                 >
@@ -1095,7 +1237,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                   type="button"
                                   className={`${MINI_BTN} border-[#15803d] bg-[#15803d] text-white`}
                                   disabled={busy === "review"}
-                                  onClick={() => quiet("review", () => reviewPayment(companyId, guideId, p.id, { action: "approve" }), "Pago aprobado")}
+                                  onClick={() => quiet("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "approve" })() : reviewPayment(companyId, guideId, p.id, { action: "approve" })), p.batch?.isNet ? "Pago aprobado (todas las guías del pago conjunto)" : "Pago aprobado")}
                                 >
                                   Aprobar
                                 </button>
@@ -1111,7 +1253,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                                     confirmLabel: "Anular pago",
                                     minLength: 5,
                                     destructive: true,
-                                    onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "void", notes: note }), "Pago anulado"),
+                                    onConfirm: (note) => run("review", () => (p.batch?.isNet ? reviewLot(p.batchId!, { action: "void", notes: note })() : reviewPayment(companyId, guideId, p.id, { action: "void", notes: note })), p.batch?.isNet ? "Pago anulado (todas las guías del pago conjunto)" : "Pago anulado"),
                                   })
                                 }
                               >
@@ -1128,6 +1270,15 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
 
                 {/* 12. Nuevo pago */}
                 <div ref={attachForm} className="scroll-mt-2 px-5 py-[13px]">
+                  {(g.fleteSinConfirmar ?? 0) > 0 && (
+                    <p
+                      role="alert"
+                      className="mb-[9px] rounded-[7px] border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 text-[11px] leading-snug text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                    >
+                      <strong>Falta confirmar en Shalom ({g.fleteSinConfirmar}).</strong> Su flete se cuenta como costo del negocio. Confírmalo antes de
+                      liquidar.
+                    </p>
+                  )}
                   <p className="mb-[9px] text-xs font-semibold">
                     {g.chargeType === "C" ? "Confirmar costos de la guía" : direction === "negocio" ? (overpaid ? "Registrar devolución al courier" : "Registrar pago de flete al courier") : overpaid ? "Registrar devolución del courier" : "Registrar nuevo pago del courier"}
                   </p>
@@ -1352,7 +1503,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   <ul className="mx-5 mb-3 space-y-1 rounded-lg border p-3 text-[11px]">
                     {detail.events.map((e) => (
                       <li key={e.id} className="flex justify-between gap-2">
-                        <span>{EVENT_LABEL[e.eventType] ?? e.eventType}</span>
+                        <span>
+                          {EVENT_LABEL[e.eventType] ?? e.eventType}
+                          {eventDetail(e) && <span className="text-muted-foreground"> · {eventDetail(e)}</span>}
+                        </span>
                         <span className="text-muted-foreground">{dateTimeLabel(e.createdAt)}</span>
                       </li>
                     ))}
@@ -1393,7 +1547,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   type="button"
                   className="inline-flex items-center gap-[5px] rounded-[7px] bg-[#027778] px-4 py-[7px] text-xs font-semibold text-white hover:bg-[#026263] disabled:opacity-50"
                   disabled={!g || !method || payable <= 0 || g.status === "incobrable" || busy === "payment"}
-                  onClick={submitPayment}
+                  onClick={() => void submitPayment()}
                 >
                   {busy === "payment" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
                   {overpaid ? "Registrar devolución" : direction === "negocio" ? "Registrar pago de flete" : "Registrar Pago"}
@@ -1405,6 +1559,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       </Dialog>
 
       <NotePrompt config={prompt} onClose={() => setPrompt(null)} />
+      <FleteClienteDialog config={fleteCliente} onClose={() => setFleteClienteDialog(null)} />
       {g && (
         <ReassignModal
           companyId={companyId}
@@ -1478,6 +1633,10 @@ function OrderRowView({
   onReturned,
   onRemind,
   onKey,
+  onFleteCliente,
+  onUndoFleteCliente,
+  onConfirmarFlete,
+  onCobradoFlete,
 }: {
   o: LiquidationOrder;
   chargeType: ChargeType;
@@ -1491,6 +1650,10 @@ function OrderRowView({
   onReturned: () => void;
   onRemind: () => void;
   onKey: () => void;
+  onFleteCliente: () => void;
+  onUndoFleteCliente: () => void;
+  onConfirmarFlete: () => void;
+  onCobradoFlete: () => void;
 }) {
   const bucket = orderBucketInfo(o);
   const agencyDays = o.agency?.days ?? null;
@@ -1538,6 +1701,11 @@ function OrderRowView({
         )}
         {o.reassignedFrom && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 desde {o.reassignedFrom.orderNumber}</p>}
         {o.otherGuide && <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">↪ Se liquida en la guía {o.otherGuide}</p>}
+        {o.fleteSinConfirmar && (
+          <p className="mt-0.5 text-[10px] font-semibold text-[#b45309] dark:text-amber-300">
+            ⚠ Falta confirmar en Shalom · su flete se descuenta
+          </p>
+        )}
         {o.reassignedTo && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 reasignado a {o.reassignedTo.orderNumber}</p>}
         {hasKeyState(o) && o.clave!.estado !== "enviada" ? (
           <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ {o.clave!.label}</p>
@@ -1545,6 +1713,7 @@ function OrderRowView({
           (o.bucket === "en_envio" || o.bucket === "pendiente") && <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ Actualizar estado desde Operaciones</p>
         )}
         {o.deliveryCostSource === "sin_tarifa" && <p className="mt-0.5 text-[10px] text-[#d97706]">Sin tarifa para esta entrega</p>}
+        {o.fletePagaCliente && <p className="mt-0.5 text-[10px] font-medium text-[#027778] dark:text-teal-300">Flete: lo paga el cliente en la agencia</p>}
       </div>
       {o.paidToBusiness > 0 && <span className="w-[72px] shrink-0 text-right text-[10px] font-semibold text-[#15803d] dark:text-emerald-400">Adel: {soles(o.paidToBusiness)}</span>}
       <span className="flex w-[78px] shrink-0 flex-col items-end text-right">
@@ -1623,6 +1792,53 @@ function OrderRowView({
         {!hasKeyState(o) && keyReady && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
           <button type="button" className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`} onClick={onKey}>
             🔑 Clave
+          </button>
+        )}
+        {o.fleteClienteCorregible && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-[#99d6d6] bg-[#e6f4f4] text-[#025e5f] dark:border-teal-500/30 dark:bg-teal-500/10 dark:text-teal-200`}
+            disabled={busy === "flete-cliente"}
+            aria-label={`El cliente pagó el flete de ${o.orderNumber}`}
+            onClick={onFleteCliente}
+          >
+            Cliente pagó flete
+          </button>
+        )}
+        {o.fleteClienteDeshacible && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-border bg-card text-foreground/80`}
+            disabled={busy === "flete-cliente"}
+            aria-label={`Volver a flete del negocio en ${o.orderNumber}`}
+            title="Deshace la corrección: el flete vuelve a descontarse"
+            onClick={onUndoFleteCliente}
+          >
+            Deshacer flete cliente
+          </button>
+        )}
+        {o.fleteConfirmable && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-[#027778] bg-[#027778] text-white`}
+            disabled={busy === "flete-cliente"}
+            aria-label={`Confirmar en Shalom ${o.orderNumber}`}
+            title="En la página de Shalom quedó como pago en destino"
+            onClick={onConfirmarFlete}
+          >
+            Confirmar en Shalom
+          </button>
+        )}
+        {o.fleteCobrableAlNegocio && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-border bg-card text-foreground/80`}
+            disabled={busy === "flete-cliente"}
+            aria-label={`Shalom me cobró el flete de ${o.orderNumber}`}
+            title="Vuelve a «el flete lo paga el negocio»"
+            onClick={onCobradoFlete}
+          >
+            Shalom me cobró
           </button>
         )}
       </div>
