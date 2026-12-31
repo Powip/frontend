@@ -59,7 +59,7 @@ import {
   shippingUnknown,
   withQuotedShipping,
 } from "./dinsidesCharge";
-import { isGenericLima, limaSuggestion } from "./dinsidesGuide";
+import { isGenericLima, limaSuggestion, MAX_CONTENT } from "./dinsidesGuide";
 import { downloadMergedLabels, type LabelFailure } from "./dinsidesLabels";
 import {
   defaultPickup,
@@ -148,7 +148,6 @@ export default function DinsidesBulkRegister({
       account.sizes[0]?.value ??
       "estandar") as DinsidesSize,
     fechaEnvio: firstShippingDay(today),
-    contenido: "Pedido de la tienda",
     recojoDireccion: defaultPickup(brandInfo?.pickupAddresses ?? []),
     recojoTurno: "",
   }));
@@ -163,6 +162,7 @@ export default function DinsidesBulkRegister({
   const [filter, setFilter] = useState<Filter>("todos");
   const [labelBusy, setLabelBusy] = useState<{ done: number; total: number } | null>(null);
   const [labelFailed, setLabelFailed] = useState<LabelFailure[]>([]);
+  const [contentForAll, setContentForAll] = useState("");
   const [labelNote, setLabelNote] = useState<string | null>(null);
 
   const stopRef = useRef(false);
@@ -237,6 +237,7 @@ export default function DinsidesBulkRegister({
         telefono: "900000000",
         distrito: districts.find((item) => item.hasCoverage)?.name ?? "",
         linea: "",
+        contenido: "x",
         ...initialCharge(0),
         ventaLinea: "",
         ventaProvincia: "",
@@ -247,14 +248,13 @@ export default function DinsidesBulkRegister({
       today,
     );
     return {
-      contenido: probe.contenido,
       fecha: probe.fecha,
       recojo:
         pickupProblem(brandInfo?.pickupAddresses ?? [], shared.recojoDireccion, shared.servicio) ??
         undefined,
     };
   }, [shared, districts, today, brandInfo]);
-  const sharedMessage = sharedProblems.contenido ?? sharedProblems.fecha ?? sharedProblems.recojo;
+  const sharedMessage = sharedProblems.fecha ?? sharedProblems.recojo;
   const sharedOk = !sharedMessage;
   /** Marca en rojo el dato de arriba que falta o que Dinsides rechazó. */
   const sharedInvalid = (field: BulkField) =>
@@ -301,6 +301,14 @@ export default function DinsidesBulkRegister({
     !row.pagaEnvio && resultOf(row.orderId)?.state !== "registrado";
   const setPayerForAll = (payer: ShippingPayer) => {
     for (const row of rows) if (pendingPayer(row)) editRow(row.orderId, { pagaEnvio: payer });
+  };
+
+  /** Mismo «qué lleva» en todos los pedidos que todavía no están en Dinsides. */
+  const applyContentToAll = () => {
+    const contenido = contentForAll.trim();
+    if (!contenido) return;
+    for (const row of rows)
+      if (resultOf(row.orderId)?.state !== "registrado") editRow(row.orderId, { contenido });
   };
 
   const reviewOne = async (row: BulkRow) => {
@@ -622,18 +630,30 @@ export default function DinsidesBulkRegister({
             onChange={(e) => changeShared("fechaEnvio", e.target.value)}
           />
         </label>
-        <label className="text-xs font-medium" htmlFor="dins-bulk-content">
-          ¿Qué lleva cada paquete?
-          <Input
-            id="dins-bulk-content"
-            value={shared.contenido}
-            maxLength={200}
-            disabled={running}
-            className="mt-1 h-8"
-            aria-invalid={sharedInvalid("contenido")}
-            onChange={(e) => changeShared("contenido", e.target.value)}
-          />
-        </label>
+        <div className="text-xs font-medium">
+          <label htmlFor="dins-bulk-content">Poner lo mismo en «Qué lleva»</label>
+          <div className="mt-1 flex gap-1">
+            <Input
+              id="dins-bulk-content"
+              value={contentForAll}
+              maxLength={MAX_CONTENT}
+              placeholder="Opcional: ya van los productos"
+              disabled={running}
+              className="h-8 min-w-0"
+              onChange={(e) => setContentForAll(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              disabled={running || !contentForAll.trim()}
+              onClick={applyContentToAll}
+              data-testid="dins-bulk-content-all"
+            >
+              Poner en todos
+            </Button>
+          </div>
+        </div>
         <label className="text-xs font-medium" htmlFor="dins-bulk-service">
           Servicio
           <FieldSelect
@@ -983,7 +1003,7 @@ export default function DinsidesBulkRegister({
 
       {/* Tabla */}
       <div className="min-h-[180px] flex-1 overflow-auto rounded-lg border dark:border-slate-700">
-        <table className="w-full min-w-[1290px] table-fixed text-sm" data-testid="dins-bulk-table">
+        <table className="w-full min-w-[1530px] table-fixed text-sm" data-testid="dins-bulk-table">
           <thead className="sticky top-0 z-10 bg-gray-50 text-left text-xs text-gray-500 dark:bg-slate-800 dark:text-slate-400">
             <tr>
               <th className="w-[88px] px-2 py-2 font-medium">Pedido</th>
@@ -991,6 +1011,7 @@ export default function DinsidesBulkRegister({
               <th className="w-[112px] px-2 py-2 font-medium">Celular</th>
               <th className="w-[170px] px-2 py-2 font-medium">Distrito</th>
               <th className="w-[240px] px-2 py-2 font-medium">Dirección</th>
+              <th className="w-[240px] px-2 py-2 font-medium">Qué lleva</th>
               <th className="w-[150px] px-2 py-2 font-medium">¿Quién paga el envío?</th>
               <th
                 className="w-[210px] px-2 py-2 font-medium"
@@ -1018,7 +1039,7 @@ export default function DinsidesBulkRegister({
             ))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={9} className="px-3 py-8 text-center text-sm text-muted-foreground">
                   No hay pedidos en esta lista.
                 </td>
               </tr>
@@ -1168,6 +1189,19 @@ const BulkTableRow = memo(function BulkTableRow({
           )}
         </td>
         <td className="px-2 py-1">
+          <Input
+            aria-label={`Qué lleva el pedido ${row.orderNumber}`}
+            title={row.contenido}
+            value={row.contenido}
+            maxLength={MAX_CONTENT}
+            placeholder="Ejemplo: 2 polos"
+            disabled={disabled}
+            aria-invalid={!!fieldError("contenido")}
+            className={cn("h-8 px-2 text-xs", invalid("contenido"))}
+            onChange={(e) => onEdit(row.orderId, { contenido: e.target.value })}
+          />
+        </td>
+        <td className="px-2 py-1">
           <FieldSelect
             aria-label={`Quién paga el envío del pedido ${row.orderNumber}`}
             value={row.pagaEnvio}
@@ -1301,7 +1335,7 @@ const BulkTableRow = memo(function BulkTableRow({
           data-testid={`dins-bulk-error-${row.orderId}`}
         >
           <td />
-          <td colSpan={7} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
+          <td colSpan={8} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
             {result.common ? "Mira el aviso rojo de arriba: es el mismo dato para todos." : result.message}
             {result.duplicate && (
               <span className="mt-1 block">

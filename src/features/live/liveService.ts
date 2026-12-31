@@ -406,6 +406,8 @@ export function liveOrderLabel(status?: string | null): string | null {
     ASIGNADO_A_GUIA: "Pedido listo para envío",
     EN_ENVIO: "Pedido en envío",
     DESPACHADO: "Pedido despachado",
+    EN_RETORNO: "Tu pedido está volviendo a la tienda",
+    DEVUELTO_POR_RESOLVER: "Tu pedido volvió a la tienda",
     ENTREGADO: "Pedido entregado",
     ANULADO: "Pedido anulado",
     PAGADO: "Pedido pagado",

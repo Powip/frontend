@@ -29,6 +29,7 @@ import {
 } from "@/features/sunat/sunat-document/utils/find-lines-without-value";
 import { getEmissionErrorMessage } from "@/features/sunat/sunat-document/utils/get-emission-error-message";
 import { useSunatDocumentSequences } from "@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences";
+import { seriesPrefixProblem } from "@/features/sunat/sunat-document-sequence/utils/series-prefix";
 import { useIssuerSelection } from "@/features/sunat/sunat-profile/hooks/use-issuer-selection";
 import { isNuevoRus } from "@/features/sunat/sunat-profile/utils/tax-regime";
 
@@ -47,10 +48,13 @@ interface LoteEmisionModalProps {
   /** Multi-RUC: RUC preselected in the facturación bar. Default profile otherwise. */
   issuerProfileId?: string;
   /**
-   * `issuerProfileId` is the RUC every selected order bills with («Facturar
-   * con»): the batch is emitted only with it.
+   * `issuerProfileId` is the RUC a selected order already bills with
+   * («Facturar con» or an anticipo): the batch is emitted only with it.
+   * Without it, the user picks the RUC for the whole batch.
    */
   lockIssuer?: boolean;
+  /** Why the RUC can't be changed, shown under it when `lockIssuer`. */
+  issuerLockHint?: string;
   /** The selected orders bill with different RUCs: the batch can't be emitted. */
   mixedIssuers?: boolean;
 }
@@ -64,6 +68,7 @@ export default function LoteEmisionModal({
   onEmissionFinished,
   issuerProfileId,
   lockIssuer = false,
+  issuerLockHint,
   mixedIssuers = false,
 }: LoteEmisionModalProps) {
   const createSunatDocuments = useCreateSunatDocuments();
@@ -144,6 +149,15 @@ export default function LoteEmisionModal({
       )
     : [];
   const isMissingSeries = !isLoadingSequences && missingSeriesTypes.length > 0;
+  // A default series SUNAT rejects (e.g. EB01 for boletas) blocks the batch.
+  const seriesProblems = [
+    ...new Set(
+      documents.flatMap((document) => {
+        const problem = seriesPrefixProblem(document.taxDocumentType, document.series);
+        return problem ? [problem] : [];
+      }),
+    ),
+  ];
   const isIssuerBlocked =
     issuer.blockReason !== null || mixedIssuers || (lockIssuer && !issuer.selected);
 
@@ -196,7 +210,7 @@ export default function LoteEmisionModal({
 
   async function handleSubmit() {
     // Never fall back to another RUC: the backend would use the default one.
-    if (isIssuerBlocked) {
+    if (isIssuerBlocked || seriesProblems.length > 0) {
       return;
     }
 
@@ -325,6 +339,7 @@ export default function LoteEmisionModal({
                   <IssuerSelectField
                     selection={issuer}
                     disabled={isPending}
+                    lockedHint={issuerLockHint}
                     hint={
                       issuer.isMultiRuc
                         ? "Todos los comprobantes del lote se emitirán con este RUC."
@@ -364,6 +379,27 @@ export default function LoteEmisionModal({
                     El RUC {issuer.selected?.ruc} está en el Nuevo RUS: todas las ventas se emiten
                     como boleta y sin IGV, también las de clientes con RUC. Cada cliente paga lo
                     mismo.
+                  </div>
+                )}
+
+                {seriesProblems.length > 0 && (
+                  <div
+                    role="alert"
+                    data-testid="serie-invalida"
+                    className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm dark:border-red-900 dark:bg-red-950/40"
+                  >
+                    {seriesProblems.map((problem) => (
+                      <p key={problem} className="font-semibold">
+                        {problem}
+                      </p>
+                    ))}
+                    <p className="mt-1">
+                      Marca como predeterminada una serie válida
+                      {issuer.isMultiRuc && issuer.selected
+                        ? ` para el RUC ${issuer.selected.ruc}`
+                        : ""}{" "}
+                      en la pestaña &quot;Series y Correlativos&quot;. No se envió nada a SUNAT.
+                    </p>
                   </div>
                 )}
 
@@ -467,6 +503,7 @@ export default function LoteEmisionModal({
                   isPending ||
                   documents.length === 0 ||
                   isMissingSeries ||
+                  seriesProblems.length > 0 ||
                   isIssuerBlocked ||
                   (nuevoRus && invoiceCount > 0)
                 }

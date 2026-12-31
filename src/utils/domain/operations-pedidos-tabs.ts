@@ -9,6 +9,8 @@ export const SHIPPING_STATUSES: OrderStatus[] = [
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
 ];
 
@@ -97,9 +99,13 @@ export function isPreFulfillmentScheduled(order: OrderHeader): boolean {
   );
 }
 
+/** FEAT-48: nadie lo recogió y vuelve a la tienda. Se resuelve en Guías y envíos › Por recoger. */
+const EN_RETORNO = new Set<OrderStatus>(["EN_RETORNO", "DEVUELTO_POR_RESOLVER"]);
+
 export function getPedidosTab(order: OrderHeader): PedidosTabKey {
   if (order.status === "ANULADO") return "anulados";
   if (order.status === "ENTREGADO") return "historial";
+  if (EN_RETORNO.has(order.status)) return "atencion";
   if (operationalStatus(order.status) === "PENDIENTE" || (order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED")) return "pendientes";
 
   if (["EN_ENVIO", "DESPACHADO"].includes(order.status)) {
@@ -270,7 +276,7 @@ export function resolveOperationsTab(
 }
 
 const OPERATIONS_VISIBLE_STATUSES = new Set<OrderStatus>([
-  "PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO",
+  "PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO",
 ]);
 
 /**
@@ -282,6 +288,7 @@ export function getOperationsTab(order: OrderHeader): OperationsTabKey | null {
   if (isCommercialLeadOrder(order) || !OPERATIONS_VISIBLE_STATUSES.has(order.status)) return null;
   if (order.status === "ENTREGADO") return "entregados";
   if (order.status === "ANULADO") return "anulados";
+  if (EN_RETORNO.has(order.status)) return "atencion";
   if (order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED") return null;
   if (["EN_ENVIO", "DESPACHADO"].includes(order.status) && (isFailedDelivery(order) || hasCourierSyncError(order))) {
     return "atencion";

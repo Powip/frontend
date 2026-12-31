@@ -49,9 +49,8 @@ interface Props {
 const money = (value: number) => formatMoney(value, 4);
 
 /**
- * Precio costo en el listado de /productos (solo Administrador): el costo promedio de Inventario, sin IGV. Si falta,
- * muestra el costo escrito al crear el producto y avisa que no está registrado. Un clic (o Enter) abre el editor con
- * el costo de cada variante, tenga costo o no; guardar pide doble confirmación (paso 1: qué cambia, de cuánto a
+ * Precio costo en el listado de /productos (solo Administrador): el costo promedio de Inventario, sin IGV; si
+ * falta, «Sin costo». Un clic (o Enter) abre el editor con el costo de cada variante, tenga costo o no; guardar pide doble confirmación (paso 1: qué cambia, de cuánto a
  * cuánto; paso 2: «Confirmar y guardar») y registra en Inventario solo las variantes que cambiaron.
  * Un pack no guarda costo (se calcula con el de sus componentes): el clic explica dónde se cambia.
  */
@@ -93,22 +92,16 @@ export default function ProductCostCell({ product, averageCosts, onSaved }: Prop
 
   if (averageCosts === undefined) return <Skeleton role="img" aria-label="Cargando costo" className="ml-auto h-4 w-16" />;
 
+  if (averageCosts === "error") {
+    return <span className="text-xs text-muted-foreground" title="No se pudo leer el costo de Inventario. Recarga la página para verlo.">No se pudo leer</span>;
+  }
+
   const summary = productCostSummary(product, averageCosts);
   const hasCost = summary.kind === "single" || summary.kind === "range";
   const text =
     summary.kind === "range" ? `${money(summary.min)} – ${money(summary.max)}`
       : summary.kind === "single" ? money(summary.value) : "Sin costo";
 
-  if (averageCosts === "error") {
-    return <span className="tabular-nums text-muted-foreground" title="No se pudo leer el costo de Inventario. Recarga la página para editarlo.">{text}</span>;
-  }
-
-  // Si falta en todo el producto alcanza la frase; si es en algunas variantes, dice en cuántas.
-  const notes = hasCost ? [
-    summary.unregistered === variants.length ? "Sin registrar en Inventario"
-      : summary.unregistered > 0 ? `${summary.unregistered} sin registrar en Inventario` : "",
-    summary.missing > 0 ? `${summary.missing} sin costo` : "",
-  ].filter(Boolean) : [];
   const { changes, invalid } = costChanges(variants, drafts, averageCosts);
 
   const openEditor = () => {
@@ -164,7 +157,7 @@ export default function ProductCostCell({ product, averageCosts, onSaved }: Prop
             <Pencil aria-hidden className={pencilClass} />
           </button>
         </PopoverTrigger>
-        {notes.map((note) => <p key={note} className="text-xs text-amber-700 dark:text-amber-400">{note}</p>)}
+        {hasCost && summary.missing > 0 ? <p className="text-xs text-amber-700 dark:text-amber-400">{summary.missing} sin costo</p> : null}
         <PopoverContent align="end" className="w-80">
           <form onSubmit={review} className="space-y-3" aria-label={`Editar precio costo de ${product.name}`}>
             <div>
@@ -197,12 +190,6 @@ export default function ProductCostCell({ product, averageCosts, onSaved }: Prop
               })}
             </div>
             {invalid.length > 0 ? <p className="text-xs text-destructive">Escribe un número mayor a 0, con hasta 4 decimales.</p> : null}
-            {hasCost && summary.unregistered > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                El costo escrito al crear puede incluir IGV. Escríbelo aquí sin IGV, o{" "}
-                <Link href={`/productos/${encodeURIComponent(product.id)}`} className="font-medium text-primary hover:underline">regístralo desde la ficha</Link>.
-              </p>
-            ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="ghost" onClick={close}>Cancelar</Button>
               <Button type="submit" size="sm" disabled={changes.length === 0 || invalid.length > 0}>Guardar</Button>

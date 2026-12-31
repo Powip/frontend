@@ -386,6 +386,8 @@ const STEP_LABELS: Record<string, string> = {
   PREPARADO: "En preparación",
   EN_ENVIO: "En camino",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "Volviendo a la tienda",
+  DEVUELTO_POR_RESOLVER: "Volvió a la tienda",
   ENTREGADO: "Entregado",
   ANULADO: "Pedido anulado",
 };

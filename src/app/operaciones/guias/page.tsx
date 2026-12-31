@@ -14,7 +14,7 @@ import NuevaGuiaDialog from "./_components/NuevaGuiaDialog";
 import { GlobalScanner } from "../_shared/GlobalScanner";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { AvisosGuias } from "@/components/guides-v23/AvisosGuias";
-import { PorRecogerTab } from "@/components/guides-v23/PorRecogerTab";
+import { PorRecogerTab, type VistaPorRecoger } from "@/components/guides-v23/PorRecogerTab";
 import { SolicitudesTab } from "@/components/guides-v23/SolicitudesTab";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { ShalomDisconnectedBanner } from "@/components/shalom/ShalomDisconnectedBanner";
@@ -63,6 +63,9 @@ function GuiasPageInner() {
 
   const ver = searchParams.get("ver") === "devoluciones" ? "devoluciones" : "abiertas";
 
+  const vistaParam = searchParams.get("vista");
+  const vista: VistaPorRecoger = vistaParam === "retornos" || vistaParam === "resolver" || vistaParam === "cerrados" ? vistaParam : "agencia";
+
   const handleTabChange = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
@@ -72,6 +75,8 @@ function GuiasPageInner() {
       params.delete("qf");
       params.delete("pedido");
       params.delete("ver");
+      params.delete("vista");
+      params.delete("q");
     }
     router.push(`${pathname}?${params.toString()}`);
   };
@@ -132,7 +137,7 @@ function GuiasPageInner() {
         {v23 && (
           <>
             <TabsContent value="por-recoger" className="mt-4">
-              <PorRecogerTab />
+              <PorRecogerTab key={`${vista}-${searchParams.get("q") ?? ""}`} vistaInicial={vista} buscar={searchParams.get("q") ?? undefined} />
             </TabsContent>
             <TabsContent value="solicitudes" className="mt-4">
               <SolicitudesTab key={ver} vistaInicial={ver} />

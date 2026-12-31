@@ -42,6 +42,7 @@ import {
   type InitializeSunatDocumentSequenceFormValues,
   initializeSunatDocumentSequenceSchema,
 } from "@/features/sunat/sunat-document-sequence/schemas/initialize-sunat-document-sequence.schema";
+import { seriesPrefixProblem } from "@/features/sunat/sunat-document-sequence/utils/series-prefix";
 import { suggestNextSeriesCode } from "@/features/sunat/sunat-document-sequence/utils/suggest-next-series.util";
 
 interface ManageSunatDocumentSequenceModalProps {
@@ -111,6 +112,12 @@ export function ManageSunatDocumentSequenceModal({
 
   const watchedTaxDocumentType = form.watch("taxDocumentType");
   const watchedSeries = form.watch("series");
+
+  // An existing series SUNAT rejects (e.g. EB01 for boletas) can't be set
+  // up again; the schema blocks it, this says why.
+  const definitionProblem = definition
+    ? seriesPrefixProblem(definition.taxDocumentType, definition.series)
+    : null;
 
   // Once the user picks a document type (and hasn't typed a series yet),
   // suggest the next one in sequence for that type so they don't have to
@@ -212,6 +219,16 @@ export function ManageSunatDocumentSequenceModal({
                     {definition.series}
                   </p>
                 </div>
+
+                {definitionProblem && (
+                  <p
+                    role="alert"
+                    data-testid="serie-invalida"
+                    className="col-span-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800"
+                  >
+                    {definitionProblem} No se puede inicializar ni usar para emitir.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4">
@@ -330,7 +347,10 @@ export function ManageSunatDocumentSequenceModal({
                 Cancelar
               </Button>
 
-              <Button type="submit" disabled={initializeSequence.isPending}>
+              <Button
+                type="submit"
+                disabled={initializeSequence.isPending || definitionProblem !== null}
+              >
                 {initializeSequence.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />

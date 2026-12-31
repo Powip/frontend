@@ -36,6 +36,8 @@ const STATUS_LABEL: Record<string, string> = {
   ASIGNADO_A_GUIA: "En preparación de envío",
   EN_ENVIO: "En camino",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "En retorno",
+  DEVUELTO_POR_RESOLVER: "Devuelto, por resolver",
 };
 
 export const orderStatusLabel = (s: string) => STATUS_LABEL[s] ?? s.toLowerCase();

@@ -137,7 +137,7 @@ export function GuiaRegistros({ guideId, order, registros, vencido = false, venc
       <ul className="divide-y rounded-[10px] border bg-background">
         {registros.map((r) => {
           const estado = r === vigente && yaVencio ? REGISTRO_VENCIDO : ESTADO_REGISTRO[r.estado];
-          const vieja = r.estado === "anulado" || r.estado === "eliminado";
+          const vieja = ["anulado", "eliminado", "cerrado_retorno"].includes(r.estado);
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
               <span className={vieja ? "text-muted-foreground line-through" : "font-medium"}>

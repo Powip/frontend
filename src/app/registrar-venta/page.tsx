@@ -199,6 +199,7 @@ import { nroOperacionValido } from "@/lib/validarPagos";
 import ProofDropzone from "@/components/modals/ProofDropzone";
 import { usePaymentProofPolicy } from "@/hooks/usePaymentProofPolicy";
 import { orderMethodLabel } from "@/utils/paymentMethodLabel";
+import { cuentaLabel, cuentasActivasDe, cuentasDePagoService } from "@/services/cuentasDePagoService";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -575,7 +576,7 @@ function RegistrarVentaContent() {
   /* ---------------- Modal ---------------- */
   const [orderData, setOrderData] = useState<OrderHeader | null>(null);
   const [orderPayments, setOrderPayments] = useState<OrderHeader["payments"]>([]);
-  const unitSelectionLocked = Boolean(orderData && ["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"].includes(orderData.status));
+  const unitSelectionLocked = Boolean(orderData && ["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO"].includes(orderData.status));
   const activeProofPayments = orderPayments.filter(
     (payment) => payment.status !== "LOST",
   );
@@ -641,6 +642,21 @@ function RegistrarVentaContent() {
   });
   const stores = saleContext.data?.stores ?? [];
   const inventories = saleContext.data?.inventories ?? [];
+  // Medios de pago de la empresa (Configuración › Medios de pago). Sin ninguno, la venta queda como siempre.
+  const storeAccounts = useQuery({
+    queryKey: ["sale-store-accounts", companyId],
+    queryFn: () => cuentasDePagoService.list(false),
+    enabled: Boolean(auth?.accessToken && companyId && !orderId),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const [cuentaDestinoId, setCuentaDestinoId] = useState("");
+  const cuentasDelMetodo = !orderId && !usesLeadPayments ? cuentasActivasDe(storeAccounts.data, paymentMethod) : [];
+  // "__ninguna__" = la persona eligió no indicarla. Con una sola cuenta del método se elige sola.
+  const cuentaElegida =
+    cuentaDestinoId === "__ninguna__"
+      ? ""
+      : cuentasDelMetodo.find((c) => c.id === cuentaDestinoId)?.id ?? (cuentasDelMetodo.length === 1 ? cuentasDelMetodo[0].id : "");
   const origin = useSaleOrigin({
     scope: `${auth?.user.id ?? ""}:${companyId ?? ""}:${orderId ?? "new"}`,
     editing: Boolean(orderId),
@@ -1424,6 +1440,7 @@ function RegistrarVentaContent() {
 
     // Pagos
     setPaymentMethod("");
+    setCuentaDestinoId("");
     setShippingTotal(0);
     setShippingTotalDisplay("");
     setShippingManual(false);
@@ -1901,6 +1918,7 @@ function RegistrarVentaContent() {
                   amount: advancePayment,
                   paymentDate: new Date().toISOString(),
                   ...(paymentOperationNo.trim() ? { externalReference: paymentOperationNo.trim() } : {}),
+                  ...(cuentaElegida ? { cuentaDestinoId: cuentaElegida } : {}),
                 },
               ],
             }
@@ -3976,7 +3994,10 @@ function RegistrarVentaContent() {
                     <Select
                       disabled={isSubmitting}
                       value={paymentMethod}
-                      onValueChange={setPaymentMethod}
+                      onValueChange={(v) => {
+                        setPaymentMethod(v);
+                        setCuentaDestinoId("");
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Seleccionar método de pago">
@@ -3997,6 +4018,25 @@ function RegistrarVentaContent() {
                       </SelectContent>
                     </Select>
                   </div>
+
+                  {cuentasDelMetodo.length > 0 && (
+                    <div className="space-y-1" data-testid="sale-cuenta-destino">
+                      <Label htmlFor="sale-cuenta-destino">Cuenta</Label>
+                      <Select disabled={isSubmitting} value={cuentaElegida || "__ninguna__"} onValueChange={setCuentaDestinoId}>
+                        <SelectTrigger id="sale-cuenta-destino">
+                          <SelectValue placeholder="Seleccionar..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__ninguna__">Sin indicar cuenta</SelectItem>
+                          {cuentasDelMetodo.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {cuentaLabel(c)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   </div>
 

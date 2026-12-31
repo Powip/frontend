@@ -202,7 +202,7 @@ export function orderStockAccess(hasPermission: (permission: string) => boolean)
 --------------------------------------------------------------------------- */
 
 /** El servidor rechaza el cambio desde En envío (el pedido ya salió del almacén). */
-const SHIPPED_STATUSES = ["EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"];
+const SHIPPED_STATUSES = ["EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO"];
 
 export interface WarehouseChangeOrder {
   status?: string | null;

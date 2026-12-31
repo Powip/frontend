@@ -12,7 +12,7 @@ export interface RegistroGuia {
   orderId: string;
   intento: number;
   origen: "api" | "manual";
-  estado: "en_proceso" | "vigente" | "fallo" | "por_verificar" | "anulado" | "eliminado";
+  estado: "en_proceso" | "vigente" | "fallo" | "por_verificar" | "anulado" | "eliminado" | "cerrado_retorno";
   numeroGuia: string | null;
   codigo: string | null;
   oficina: string | null;
@@ -200,4 +200,5 @@ export const ESTADO_REGISTRO: Record<RegistroGuia["estado"], { texto: string; cl
   fallo: { texto: "Falló registro", clase: ROJO },
   anulado: { texto: "Anulada", clase: GRIS },
   eliminado: { texto: "Eliminada", clase: GRIS },
+  cerrado_retorno: { texto: "Cerrada: volvió sin recogerse", clase: GRIS },
 };

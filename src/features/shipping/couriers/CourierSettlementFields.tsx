@@ -334,6 +334,12 @@ export default function CourierSettlementFields({
                 />
               </div>
             ))}
+            <div className="space-y-1.5">
+              <Label htmlFor="reclamo-retorno">Reclamar un retorno que no llega</Label>
+              <Input id="reclamo-retorno" inputMode="numeric" autoComplete="off" value={draft.reclamoRetorno} disabled={disabled}
+                onChange={(event) => set("reclamoRetorno", event.target.value.replace(/\D/g, ""))} />
+              <p className="text-xs text-muted-foreground">Días desde que se pidió.</p>
+            </div>
           </div>
         </Section>
       )}

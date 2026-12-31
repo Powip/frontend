@@ -28,7 +28,6 @@ export interface BulkShared {
   servicio: DinsidesService;
   tamano: DinsidesSize;
   fechaEnvio: string;
-  contenido: string;
   recojoDireccion: string;
   recojoTurno: "" | "manana" | "tarde";
 }
@@ -51,6 +50,8 @@ export interface BulkRow extends DinsidesCharge {
   autoAddress: boolean;
   /** DNI de la venta. Solo se manda si el destino es una agencia, que es donde Dinsides lo exige. */
   documento?: string;
+  /** Qué lleva el paquete: sale de los productos de la venta y se puede corregir. */
+  contenido: string;
   /** FEAT-44: este pedido es un cambio o un recojo; manda sobre el servicio de arriba. */
   servicio?: "cambio" | "recojo";
   observaciones?: string;
@@ -59,7 +60,7 @@ export interface BulkRow extends DinsidesCharge {
 }
 
 /** Datos de arriba, iguales para todos los pedidos. */
-export type BulkSharedField = "contenido" | "fecha" | "servicio" | "tamano" | "recojo" | "turno";
+export type BulkSharedField = "fecha" | "servicio" | "tamano" | "recojo" | "turno";
 export type BulkField =
   | "nombre"
   | "telefono"
@@ -68,10 +69,10 @@ export type BulkField =
   | "linea"
   | "paga"
   | "monto"
+  | "contenido"
   | BulkSharedField;
 
 const SHARED_FIELDS: readonly string[] = [
-  "contenido",
   "fecha",
   "servicio",
   "tamano",
@@ -133,6 +134,7 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
       nombre: draft.nombre ?? "",
       telefono: draft.telefono ?? "",
       documento: draft.documento ?? "",
+      contenido: draft.contenido ?? "",
       distrito,
       linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
       ...initialCharge(draft.saldo ?? null, draft.envioEnVenta, draft.fletePaga),
@@ -243,7 +245,7 @@ export function localProblems(
     if ((row.servicio ?? shared.servicio) === "entrega" && row.metodoCobro !== "no_cobrar")
       problems.monto = agencyChargeMessage(row.distrito);
   }
-  if (!shared.contenido.trim()) problems.contenido = "Escribe qué lleva el paquete (arriba).";
+  if (!row.contenido.trim()) problems.contenido = "Escribe qué lleva el paquete.";
   if (!shared.fechaEnvio) problems.fecha = "Elige la fecha de envío (arriba).";
   else if (shared.fechaEnvio < today) problems.fecha = "La fecha de envío ya pasó.";
   else if (isSunday(shared.fechaEnvio)) problems.fecha = SUNDAY_MESSAGE;
@@ -262,7 +264,7 @@ export function buildBulkInput(
     telefono: dinsidesPhone(row.telefono),
     servicio: row.servicio ?? shared.servicio,
     tamano: shared.tamano,
-    contenido: shared.contenido.trim(),
+    contenido: row.contenido.trim(),
     ...chargeInput(row),
     fechaEnvio: shared.fechaEnvio,
     direccion: {

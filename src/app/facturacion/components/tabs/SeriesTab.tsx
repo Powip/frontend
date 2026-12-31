@@ -23,6 +23,7 @@ import {
 import { POS_KEYS } from "@/features/pos/PosUi";
 import { SUNAT_DOCUMENT_TYPES } from "@/features/sunat/sunat-document/enums/sunat-document.enums";
 import { useAssignPosPoint } from "@/features/sunat/sunat-document-sequence/hooks/use-assign-pos-point";
+import { seriesPrefixProblem } from "@/features/sunat/sunat-document-sequence/utils/series-prefix";
 import { getSunatDocumentSequenceErrorMessage } from "@/features/sunat/sunat-document-sequence/utils/sunat-document-sequence-error.util";
 import { posApi } from "@/services/posService";
 import { useSetDefaultSunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/hooks/use-set-default-sunat-document-sequence";
@@ -122,6 +123,13 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
 
   const rows = buildRows(sequences);
 
+  // Default series SUNAT rejects (e.g. EB01 for boletas): nothing can be
+  // emitted with them until another series is marked as default.
+  const invalidDefaults = sequences.filter(
+    (sequence) =>
+      sequence.isDefault && seriesPrefixProblem(sequence.taxDocumentType, sequence.series),
+  );
+
   const selectedSequence: SunatDocumentSequence | null = selectedDefinition
     ? (rows.find(
         ({ definition }) =>
@@ -159,6 +167,24 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
         Si emites comprobantes fuera de Powip, debes actualizar manualmente el último correlativo
         utilizado.
       </BetaBanner>
+
+      {invalidDefaults.length > 0 && (
+        <div
+          role="alert"
+          data-testid="series-predeterminadas-invalidas"
+          className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          {invalidDefaults.map((sequence) => (
+            <p key={`${sequence.taxDocumentType}-${sequence.series}`}>
+              {seriesPrefixProblem(sequence.taxDocumentType, sequence.series)}
+            </p>
+          ))}
+          <p className="mt-1">
+            Mientras sea la predeterminada no se podrá emitir ese comprobante. Agrega una serie
+            válida y márcala como predeterminada.
+          </p>
+        </div>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -205,6 +231,11 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
                         definition.taxDocumentType &&
                       setDefaultSequence.variables?.series === definition.series;
 
+                    const seriesProblem = seriesPrefixProblem(
+                      definition.taxDocumentType,
+                      definition.series,
+                    );
+
                     return (
                       <TableRow key={`${definition.taxDocumentType}-${definition.series}`}>
                         <TableCell className="font-bold">{definition.series}</TableCell>
@@ -230,8 +261,16 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
                         </TableCell>
 
                         <TableCell>
-                          {sequence?.isDefault ? (
+                          {sequence?.isDefault && seriesProblem ? (
+                            <Badge variant="error" title={seriesProblem}>
+                              Predeterminada · SUNAT la rechaza
+                            </Badge>
+                          ) : sequence?.isDefault ? (
                             <Badge variant="secondary">Predeterminada</Badge>
+                          ) : sequence && seriesProblem ? (
+                            <span className="text-xs text-red-700" title={seriesProblem}>
+                              No sirve para emitir
+                            </span>
                           ) : sequence ? (
                             <Button
                               variant="ghost"

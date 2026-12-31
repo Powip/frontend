@@ -310,6 +310,17 @@ export interface LiquidationPayment {
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
+  /** Solo en pagos conjuntos: lo que suma el lote completo (cobros − fletes). */
+  batch?: {
+    guides: number;
+    net: number;
+    collections: number;
+    freight: number;
+    /** El lote mezcla cobros y fletes (pago conjunto neto). */
+    isNet: boolean;
+    /** Esta fila va en dirección contraria al método con que se pagó el lote: se compensa, no mueve dinero propio. */
+    compensation: boolean;
+  } | null;
 }
 export interface LiquidationCharge {
   id: string;
@@ -533,7 +544,7 @@ export async function createPayment(companyId: string, guideId: string, input: P
 }
 export async function createBatchPayment(
   companyId: string,
-  input: Omit<PaymentInput, "amount"> & { allocations: Array<{ guideId: string; amount: string }> },
+  input: Omit<PaymentInput, "amount" | "method"> & { method?: PaymentMethod; allocations: Array<{ guideId: string; amount: string }> },
   file?: File | null,
 ) {
   const { allocations, ...rest } = input;
@@ -548,6 +559,19 @@ export async function reviewPayment(
 ) {
   return (
     await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/payments/${encodeURIComponent(paymentId)}`, body)
+  ).data;
+}
+/** Aprobar, rechazar o anular un pago conjunto completo: todas sus guías juntas o ninguna. */
+export async function reviewBatchPayment(
+  companyId: string,
+  batchId: string,
+  body: { action: "approve" | "reject" | "void"; notes?: string },
+) {
+  return (
+    await axiosAuth.patch<{ batchId: string; status: PaymentStatus; guides: number }>(
+      `${base(companyId)}/payments/batch/${encodeURIComponent(batchId)}`,
+      body,
+    )
   ).data;
 }
 export async function getPaymentProofUrl(companyId: string, paymentId: string) {
@@ -621,7 +645,7 @@ export async function logWhatsapp(
 export async function getPickupKeys(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<{ listas: number; orders: PickupKeyOrder[] }>(`${base(companyId)}/pickup-keys`, { signal })).data;
 }
-/** FEAT-43 T4 — un paquete que espera en agencia, vuelve a la tienda o (sin API) falta marcar como llegado. Soles. */
+/** FEAT-43 T4 — un paquete que espera en agencia o (sin API) falta marcar como llegado. Los retornos: `retornosService`. Soles. */
 export interface AgencyPickupOrder {
   guideId: string;
   guideNumber: string;
@@ -633,7 +657,13 @@ export interface AgencyPickupOrder {
   customerPhone: string | null;
   district: string | null;
   agencyName: string | null;
-  etapa: "por_llegar" | "agencia" | "retorno";
+  /** Código de Shalom, para pedir el retorno. Nunca es la clave. */
+  codigo?: string | null;
+  /** Número de seguimiento del courier. */
+  tracking?: string | null;
+  etapa: "por_llegar" | "agencia";
+  /** Se dijo «Todavía no»: falta pedir el retorno al courier. */
+  porPedir?: boolean;
   /** El courier informa por API cuándo llegó y si se entregó. */
   conApi: boolean;
   /** Alguien lo marcó entregado a mano, pero el courier dice que sigue en agencia. */
@@ -645,10 +675,8 @@ export interface AgencyPickupOrder {
   aviso: "recien_llego" | "recordatorio" | "llama_asesora" | "pide_retorno" | "alerta_diaria" | "paso_limite" | null;
   /** WhatsApp que toca enviar ahora (primero o segundo). */
   recordatorio: 1 | 2 | null;
-  diasRetorno: number | null;
-  retornoDemorado: boolean;
   clave: { estado: PickupKeyState; label: string } | null;
-  solicitud: "destino" | "clave" | null;
+  solicitud: "destino" | "clave" | "retorno" | null;
   debe: number;
   costoProducto: number | null;
   costoRecuperar: number | null;
@@ -657,14 +685,14 @@ export interface AgencyPickupOrder {
 }
 export interface AgencyPickupResponse {
   today: string;
-  resumen: { pasaronLimite: number; pidenRetorno: number; retornosDemorados: number; couriers: string[] };
+  resumen: { pasaronLimite: number; pidenRetorno: number; couriers: string[] };
   /** Días de cada courier: 1.er WhatsApp, 2.º, asesora, pide retorno, aviso diario y límite. */
-  couriers: Array<{ courierId: string; name: string; dias: number[] }>;
+  couriers: Array<{ courierId: string; name: string; dias: number[]; diasReclamo?: number }>;
   pedidos: AgencyPickupOrder[];
   /** Guías de Shalom que figuran entregadas y Shalom todavía no cierra: se consultan al abrir la pestaña. */
   porConfirmar?: Array<{ orderNumber: string; orderCode: string }>;
 }
-export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "reenviar" | "perdido";
+export type AgencyPickupAction = "llego" | "recogido";
 /** FEAT-43 T4 — «Por recoger» (404 sin la versión 2.3). */
 export async function getAgencyPickup(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<AgencyPickupResponse>(`${base(companyId)}/agency/pickup`, { signal })).data;

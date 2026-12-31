@@ -7,6 +7,10 @@ import type { SunatDocumentBulkErrorResponseDto } from "../dto/sunat-documents-r
  */
 const EMISSION_ERROR_MESSAGES: Record<string, string> = {
   SUNAT_ORDER_ALREADY_HAS_DOCUMENT: "Esta venta ya tiene un comprobante emitido.",
+  SUNAT_ORDER_ISSUER_MISMATCH:
+    "Esta venta ya tiene anticipos emitidos con otro RUC; emite con ese mismo RUC. No se usó ningún número.",
+  SUNAT_DOCUMENT_SERIES_PREFIX_INVALID:
+    "La serie no sirve para este comprobante: una boleta debe ir con serie B y una factura con serie F. Cámbiala en Series y Correlativos. No se usó ningún número.",
   SUNAT_DOCUMENT_LINE_WITHOUT_VALUE:
     "Una línea del comprobante queda en S/ 0.00 y SUNAT lo rechazaría (error 3105). No se usó ningún número.",
   SUNAT_DOCUMENT_TAX_TYPE_NOT_SUPPORTED:

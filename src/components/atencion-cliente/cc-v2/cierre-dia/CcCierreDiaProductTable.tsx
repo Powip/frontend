@@ -148,7 +148,7 @@ export function CcCierreDiaProductTable({ rows, totals, isLoading, isError, subt
                 {missing.productos === 1 ? "1 producto vendido" : `${missing.productos} productos vendidos`}
                 {missing.noLeido ? "" : " sin costo o con costo promedio 0"} ({formatCurrency(missing.ingreso)}): no entra en el margen total.{" "}
                 {missing.noLeido
-                  ? "Vuelve a cargar la página en unos minutos."
+                  ? "Vuelve a cargar la página en unos minutos; si sigue igual, tu rol no puede ver los costos."
                   : "Registra su costo en la ficha del producto. Si es un pack, su costo todavía no se calcula aquí."}
               </p>
             ) : null}

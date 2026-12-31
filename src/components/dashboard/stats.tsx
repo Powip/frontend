@@ -105,6 +105,8 @@ const DISTRIBUTION_STATUS_ORDER = [
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
   "PAGADO",
 ];
@@ -116,6 +118,8 @@ const DISTRIBUTION_STATUS_LABELS: Record<string, string> = {
   ASIGNADO_A_GUIA: "Con Guía",
   EN_ENVIO: "En Envío",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "En retorno",
+  DEVUELTO_POR_RESOLVER: "Devuelto, por resolver",
   ENTREGADO: "Entregado",
   PAGADO: "Pagado",
 };
@@ -127,6 +131,8 @@ const DISTRIBUTION_STATUS_COLORS: Record<string, string> = {
   ASIGNADO_A_GUIA: "#3b82f6", // Blue 500
   EN_ENVIO: "#f97316",      // Orange 500
   DESPACHADO: "#f97316",
+  EN_RETORNO: "#d97706",
+  DEVUELTO_POR_RESOLVER: "#b45309",
   ENTREGADO: "#00f2ad",     // Custom Green
   PAGADO: "#10b981",        // Emerald 500
 };

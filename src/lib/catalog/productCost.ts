@@ -1,6 +1,7 @@
 /**
- * Precio costo en el listado de /productos: el promedio de Inventario (sin IGV) y, si falta, el costo escrito al
- * crear el producto (`priceBase` en ms-products). Lógica pura: qué se muestra, qué se puede editar y qué cambió.
+ * Precio costo en el listado de /productos: el promedio de Inventario (sin IGV). Lógica pura: qué se muestra, qué se
+ * puede editar y qué cambió. El `priceBase` de ms-products no se muestra ni se propone: en productos viejos puede ser
+ * el precio de venta copiado por el canal y no se sabe si incluye IGV. Sin promedio, «Sin costo».
  */
 import { parseAmount } from "@/lib/purchaseOrders";
 import { roundCost } from "@/lib/purchaseCosts";
@@ -10,38 +11,12 @@ import { liveVariants, productKind, type CatalogProductLike, type CatalogVariant
 /** Costo promedio por variante; `null` o ausente = sin promedio. */
 export type AverageCosts = ReadonlyMap<string, number | null>;
 
-/** Las columnas `decimal` llegan como texto; sin valor o inválido = 0 («Sin costo»). */
-export function variantCost(variant: Pick<CatalogVariantLike, "priceBase">): number {
-  const value = Number(variant.priceBase);
-  return Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-/**
- * Costo escrito al crear que todavía no está en Inventario. Igual o mayor que el precio de venta no cuenta: Shopify
- * copiaba ahí el precio.
- */
-export function writtenCost(variant: Pick<CatalogVariantLike, "priceBase" | "priceVta">): number | null {
-  const cost = variantCost(variant);
-  return cost > 0 && cost < Number(variant.priceVta) ? cost : null;
-}
-
-/** El costo que se muestra de una variante, y si ya está registrado en Inventario. */
-function shownCost(variant: CatalogVariantLike, averages: AverageCosts): { value: number | null; registered: boolean } {
-  const average = averages.get(variant.id) ?? null;
-  return average !== null ? { value: average, registered: true } : { value: writtenCost(variant), registered: false };
-}
-
-/** `missing`: variantes sin costo. `unregistered`: variantes con el costo escrito, sin registrar en Inventario. */
-interface CostCounts {
-  missing: number;
-  unregistered: number;
-}
-
 export type ProductCostSummary =
   | { kind: "none" }
   | { kind: "missing" }
-  | ({ kind: "single"; value: number } & CostCounts)
-  | ({ kind: "range"; min: number; max: number } & CostCounts);
+  /** `missing`: variantes sin costo. */
+  | { kind: "single"; value: number; missing: number }
+  | { kind: "range"; min: number; max: number; missing: number };
 
 /**
  * Variantes cuyo costo se muestra y se edita: las vivas; si no queda ninguna (todas desactivadas), las desactivadas
@@ -52,25 +27,16 @@ export function costVariants<T extends CatalogVariantLike>(variants: T[] | null 
   return live.length > 0 ? live : (variants ?? []).filter((variant) => !variant.mergedInto);
 }
 
-/**
- * Costo del producto según sus variantes (`costVariants`): uno solo si coinciden, si no el rango. Con `"error"` (no se
- * pudo leer Inventario) usa lo escrito en el producto, tal cual.
- */
-export function productCostSummary(product: CatalogProductLike, averages: AverageCosts | "error"): ProductCostSummary {
+/** Costo del producto según sus variantes (`costVariants`): uno solo si coinciden, si no el rango. */
+export function productCostSummary(product: CatalogProductLike, averages: AverageCosts): ProductCostSummary {
   const variants = costVariants(product.variants);
   if (variants.length === 0) return { kind: "none" };
-  const shown = variants.map((variant) =>
-    averages === "error" ? { value: variantCost(variant) || null, registered: true } : shownCost(variant, averages),
-  );
-  const values = shown.flatMap(({ value }) => (value === null ? [] : [value]));
+  const values = variants.flatMap(({ id }) => averages.get(id) ?? []);
   if (values.length === 0) return { kind: "missing" };
-  const counts = {
-    missing: shown.length - values.length,
-    unregistered: shown.filter(({ value, registered }) => value !== null && !registered).length,
-  };
+  const missing = variants.length - values.length;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  return roundCost(min) === roundCost(max) ? { kind: "single", value: min, ...counts } : { kind: "range", min, max, ...counts };
+  return roundCost(min) === roundCost(max) ? { kind: "single", value: min, missing } : { kind: "range", min, max, missing };
 }
 
 /**
@@ -94,9 +60,9 @@ export function costFieldText(cost: number): string {
   return Number(value.toFixed(2)) === value ? value.toFixed(2) : String(value);
 }
 
-/** Valor inicial del campo: el costo que se muestra, o vacío si no tiene. */
+/** Valor inicial del campo: el promedio, o vacío si no tiene. */
 export function costDraft(variant: CatalogVariantLike, averages: AverageCosts): string {
-  const { value } = shownCost(variant, averages);
+  const value = averages.get(variant.id) ?? null;
   return value === null ? "" : costFieldText(value);
 }
 
@@ -128,7 +94,7 @@ export function costChanges(
       invalid.push(variant.id);
       return;
     }
-    const previous = shownCost(variant, averages).value;
+    const previous = averages.get(variant.id) ?? null;
     if (previous === null || roundCost(next) !== roundCost(previous)) {
       changes.push({ variantId: variant.id, label: costVariantLabel(variant, index, variants.length), previous, next });
     }
