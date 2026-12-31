@@ -103,6 +103,12 @@ jest.mock("@/services/commercialLeadsService", () => ({
   confirmCommercialLead: jest.fn(), getCommercialLead: jest.fn(), getCommercialLeadCapabilities: jest.fn(), getCommercialLeadConfirmationCapabilities: jest.fn(), getCommercialLeadContext: jest.fn(), commercialLeadError: (error: unknown) => error instanceof Error ? error.message : "Acción rechazada",
 }));
 jest.mock("@/services/leadPaymentsService", () => ({ getLeadPayments: jest.fn() }));
+// Medios de pago de la empresa: por defecto ninguno (la venta queda como siempre).
+let mockStoreAccounts: unknown[] = [];
+jest.mock("@/services/cuentasDePagoService", () => ({
+  ...jest.requireActual("@/services/cuentasDePagoService"),
+  cuentasDePagoService: { list: jest.fn(async () => mockStoreAccounts) },
+}));
 
 jest.mock("sonner", () => ({
   toast: {
@@ -461,6 +467,7 @@ const MOCK_AUTH = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStoreAccounts = [];
   mockUseRouter.mockReturnValue({
     push: mockRouterPush,
     replace: mockRouterReplace,
@@ -992,6 +999,41 @@ describe("RegistrarVentaPage — creación de venta con adelanto (FIX aprobacion
           payments: [
             expect.objectContaining({ paymentMethod: "YAPE", amount: 50, externalReference: "ABC12345" }),
           ],
+        }),
+      ),
+    );
+  });
+
+  it("con medios de pago creados: elige «Yape Christian» por su nombre y manda cuentaDestinoId; sin medios no aparece", async () => {
+    mockStoreAccounts = [
+      { id: "cta-1", metodo: "YAPE", entidad: "YAPE", alias: "Yape Chantal", numero: "900000001", titular: null, activo: true },
+      { id: "cta-2", metodo: "YAPE", entidad: "YAPE", alias: "Yape Christian", numero: "900000002", titular: null, activo: true },
+      { id: "cta-3", metodo: "BCP", entidad: "BCP", alias: "BCP Soles", numero: "194", titular: null, activo: true },
+    ];
+    mockedAxiosAuth.post.mockImplementation(async (url: string) =>
+      /check-op/.test(String(url))
+        ? { data: { available: true } }
+        : { data: { id: "order-cta", payments: [{ id: "payment-cta" }] } },
+    );
+    mockedAxiosAuth.patch.mockResolvedValue({ data: {} });
+    const { container } = renderPage();
+    await fillCommonRequiredFields();
+    // Efectivo no tiene cuentas: no se muestra el selector.
+    expect(screen.queryByTestId("sale-cuenta-destino")).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(fieldByLabel(/método de pago/i)).getByRole("combobox"), "YAPE");
+    const cuenta = await screen.findByTestId("sale-cuenta-destino");
+    await userEvent.selectOptions(within(cuenta).getByRole("combobox"), "cta-2");
+    await userEvent.type(within(fieldByLabel(/adelanto de pago/i)).getByRole("textbox"), "50");
+    await userEvent.type(screen.getByTestId("sale-payment-operation"), "ABC12345");
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["x"], "captura.png", { type: "image/png" })] },
+    });
+    await userEvent.click(screen.getByRole("button", { name: /registrar pedido/i }));
+    await waitFor(() =>
+      expect(mockedAxiosAuth.post).toHaveBeenCalledWith(
+        expect.stringMatching(/\/order-header\/manual$/),
+        expect.objectContaining({
+          payments: [expect.objectContaining({ paymentMethod: "YAPE", amount: 50, cuentaDestinoId: "cta-2" })],
         }),
       ),
     );
