@@ -20,6 +20,8 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   SUNAT_DOCUMENT_SEQUENCE_CANNOT_MOVE_BACKWARDS:
     "El correlativo ingresado es menor al que ya se utilizó para esta serie.",
   INVALID_LAST_CORRELATIVE: "El último correlativo no puede ser negativo.",
+  SUNAT_DOCUMENT_SERIES_PREFIX_INVALID:
+    "SUNAT rechaza esa serie: una serie de boleta debe empezar con B y una de factura con F.",
 };
 
 const FALLBACK_MESSAGE = "Ocurrió un error. Intenta de nuevo en unos momentos.";
