@@ -7,7 +7,7 @@
  */
 
 import type ExcelJS from "exceljs";
-import { alertCounts, alertLotVariantIds, alertRows } from "../alerts";
+import { alertGroups, alertLotVariantIds, alertRows } from "../alerts";
 import { expiryFilterRows, expiryLabel, expiryPdfSpec, expiryTone, expiryWorkbook, lostByMonthText, lostTotal } from "../expiry";
 import type { InventoryAlerts } from "@/services/inventoryReportsService";
 import type { ExpiringLots } from "@/services/lotsService";
@@ -42,9 +42,9 @@ describe("alertas de lotes", () => {
       ["Lotes por vencer", "amber", "Y 1 más.", "/inventario/alertas#vencimiento", "Ver vencimientos"],
       ["Lote vencido con stock", "red", "Crema Centella · 50 ml · lote A117 en Breña: 3 und vencidas hace 18 días. No se despachan: registra la merma.", "/inventario/alertas#vencimiento", "Ver vencimientos"],
     ]);
-    expect(alertCounts(ALERTS)).toEqual([
-      { type: "lotes_por_vencer", title: "Lotes por vencer", tone: "amber", count: 3 },
+    expect(alertGroups(ALERTS)).toMatchObject([
       { type: "lotes_vencidos_con_stock", title: "Lote vencido con stock", tone: "red", count: 1 },
+      { type: "lotes_por_vencer", title: "Lotes por vencer", tone: "amber", count: 3 },
     ]);
   });
 

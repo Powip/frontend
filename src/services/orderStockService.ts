@@ -64,6 +64,12 @@ export async function handleOutOfStockOrder(orderId: string, action: StockHandli
   return data;
 }
 
+/** FEAT-46 T2: vuelve a mandar a inventario los movimientos del pedido que no se aplicaron (0 = nada pendiente). */
+export async function retryOrderStock(orderId: string): Promise<{ retried: number }> {
+  const { data } = await axiosAuth.post<{ retried: number }>(orderUrl(orderId, "stock-retry"));
+  return data;
+}
+
 export async function releaseReservation(orderId: string, reason: string): Promise<{ stockState: string | null }> {
   const { data } = await axiosAuth.post<{ stockState: string | null }>(orderUrl(orderId, "release-reservation"), { reason });
   return data;

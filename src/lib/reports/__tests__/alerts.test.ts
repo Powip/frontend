@@ -1,4 +1,4 @@
-import { alertBadgeText, alertCounts, alertHref, alertOrderIds, alertRows, upcomingAlerts } from "../alerts";
+import { alertBadgeText, alertGroups, alertHref, alertOrderIds, alertRows, upcomingAlerts } from "../alerts";
 import type { InventoryAlerts } from "@/services/inventoryReportsService";
 
 const DATA: InventoryAlerts = {
@@ -46,9 +46,9 @@ describe("alertas de inventario (FEAT-24 H10-D8)", () => {
   });
 
   it("cuenta por tipo, lista las apagadas y los pedidos a numerar", () => {
-    expect(alertCounts(DATA).map((item) => `${item.title}: ${item.count}`)).toEqual([
-      "Bajo mínimo: 3",
+    expect(alertGroups(DATA).map((item) => `${item.title}: ${item.count}`)).toEqual([
       "Pedido sin stock: 1",
+      "Bajo mínimo: 3",
       "Reserva vieja: 1",
       "Devolución sin recibir: 1",
       "SKU por vincular: 3",
@@ -57,6 +57,37 @@ describe("alertas de inventario (FEAT-24 H10-D8)", () => {
     expect(alertOrderIds(DATA)).toEqual(["o1", "o2"]);
     expect(alertBadgeText(7)).toBe("7");
     expect(alertBadgeText(140)).toBe("99+");
+  });
+});
+
+describe("alertas de FEAT-46 T2", () => {
+  const variant = { inventoryId: "w1", inventoryName: "Central", variantId: "v1", productId: "p1", productName: "Polo", sku: "POL-M", attributes: { Talla: "M" } };
+  const data: InventoryAlerts = {
+    generatedAt: "2026-12-31T12:00:00Z",
+    total: 5,
+    alerts: [
+      { type: "sin_costo", enabled: true, informative: true, count: 1, items: [{ ...variant, quantity: 10 }] },
+      { type: "sku_repetido", enabled: true, informative: true, count: 9, items: [] },
+      { type: "archivados_con_stock", enabled: true, count: 1, items: [{ ...variant, physical: 6, reserved: 0, available: 6 }] },
+      { type: "stock_negativo", enabled: true, count: 1, items: [{ ...variant, physical: -2, reserved: 0, available: -2 }] },
+      { type: "vendido_sin_stock", enabled: true, count: 1, items: [{ ...variant, physical: 1, reserved: 4, available: -3 }] },
+      { type: "pedidos_trabados", enabled: true, count: 1, items: [{ orderId: "o9", orderNumber: "ORD-9", orderStatus: "ENTREGADO", inventoryId: "w1", since: null, ageDays: 3 }] },
+    ],
+  };
+
+  it("dicen qué pasa y llevan a donde se corrige; lo urgente primero y los avisos al final", () => {
+    const groups = alertGroups(data, { warehouseName: (id) => names[id] });
+    expect(groups.map((group) => group.type)).toEqual(["stock_negativo", "vendido_sin_stock", "pedidos_trabados", "archivados_con_stock", "sin_costo", "sku_repetido"]);
+    expect(groups.map((group) => [group.rows[0].description, group.rows[0].href])).toEqual([
+      ["Polo · Talla: M (POL-M) en Central: -2 en el almacén.", "/inventario/movimientos?variantId=v1&q=Polo"],
+      ["Polo · Talla: M (POL-M) en Central: 4 reservadas y 1 en el almacén: faltan 3.", "/inventario/movimientos?variantId=v1&q=Polo"],
+      ["ORD-9 en Central: movimiento de stock sin aplicar hace 3 días.", "/ventas?search=ORD-9"],
+      ["Polo · Talla: M (POL-M) en Central: 6 en el almacén.", "/productos/p1"],
+      ["Polo · Talla: M (POL-M): 10 und en stock sin costo.", "/productos/p1?tab=variantes"],
+      ["9 variantes tienen un SKU que ya usa otra.", "/inventario/unificacion"],
+    ]);
+    expect(groups[2].rows[0].retryOrderId).toBe("o9");
+    expect(groups[5].rows).toHaveLength(1);
   });
 });
 
