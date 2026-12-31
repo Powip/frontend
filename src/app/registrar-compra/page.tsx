@@ -4,7 +4,6 @@ import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needs
 import { attributeTexts, matchesSearch } from "@/lib/productSearch";
 import { IGV_RATE, previewOrder } from "@/lib/purchaseOrders";
 import { roundCost } from "@/lib/purchaseCosts";
-import { writtenCost } from "@/lib/catalog/productCost";
 import { getInventoryRules } from "@/services/warehousesService";
 import { getVariantCosts } from "@/services/purchasesService";
 import { formatVariantLabel } from "@/lib/variantAttributes";
@@ -108,7 +107,7 @@ interface CartItem {
   quantity: number;
   /** `null` = falta escribirlo. */
   unitCost: number | null;
-  /** Promedio (sin IGV) del que salió `unitCost`. Falta si se escribió a mano o vino del costo escrito al crear. */
+  /** Promedio (sin IGV) del que salió `unitCost`. Falta si se escribió a mano. */
   sourceAverage?: number;
   supplierId: string;
   supplierName: string;
@@ -321,7 +320,7 @@ function RegistrarCompraForm() {
       );
 
       const found: ProductVariant[] = res.data.data;
-      // Si no se pueden leer los promedios, se propone el costo escrito al crear.
+      // Si no se pueden leer los promedios, el costo queda vacío y se escribe a mano.
       const averages = new Map(
         (await getVariantCosts(found.map((product) => product.variantId)).catch(() => [])).map((row) => [row.variantId, row.averageCost]),
       );
@@ -351,11 +350,11 @@ function RegistrarCompraForm() {
 
   const includesIgv = igvAffected && pricesIncludeIgv;
   const igvFactor = includesIgv ? 1 + IGV_RATE : 1;
-  /** El promedio (sin IGV: se le suma si los precios se escriben con IGV); si no, el escrito al crear; si no, vacío. */
+  /** El promedio (sin IGV: se le suma si los precios se escriben con IGV); si no hay, vacío. */
   const proposedCost = (product: ProductVariant): Pick<CartItem, "unitCost" | "sourceAverage"> =>
     typeof product.averageCost === "number" && product.averageCost > 0
       ? { unitCost: roundCost(product.averageCost * igvFactor), sourceAverage: product.averageCost }
-      : { unitCost: writtenCost(product) };
+      : { unitCost: null };
 
   useEffect(() => {
     // Al cambiar «Con IGV / Sin IGV» se recalculan solo las líneas que siguen con el promedio propuesto. Una compra

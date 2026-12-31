@@ -40,7 +40,6 @@ import VariantCodes from "@/components/products/VariantCodes";
 import VariantCostField from "@/components/products/VariantCostField";
 import { isCompanyAdminRole, MAX_PURCHASE_FACTOR, MAX_PURCHASE_UNIT_LENGTH, parseWhole } from "@/lib/purchaseOrders";
 import { getStockByVariants, minStockInWarehouse } from "@/services/inventoryItems.service";
-import { writtenCost } from "@/lib/catalog/productCost";
 import { getVariantCosts } from "@/services/purchasesService";
 import { PrintLabelsDialog } from "@/components/labels/PrintLabelsDialog";
 import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needsQuantityConfirmation } from "@/lib/stockLimits";
@@ -220,8 +219,6 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
   const loadedPurchase = useRef<{ unit: string; factor: string }>({ unit: "", factor: "1" });
   // FEAT-24 H3 (H3-D17): costo promedio de las variantes guardadas (Map) o "error" si no se pudo leer.
   const [variantCosts, setCostsByVariant] = useState<Map<string, number | null> | "error" | undefined>(undefined);
-  /** Costo escrito al crear de cada variante guardada: se muestra si todavía no hay promedio. */
-  const [writtenCosts, setWrittenCosts] = useState<Map<string, number | null>>(new Map());
   // Stock mínimo guardado en el almacén del producto (la variante que falta no se pudo leer) y lo escrito.
   const [savedMinStocks, setSavedMinStocks] = useState<Map<string, number> | undefined>(undefined);
   const [minStockDrafts, setMinStockDrafts] = useState<Record<string, string>>({});
@@ -383,7 +380,6 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
           originalBarcode: v.barcode ?? "",
         }));
         setVariants(variantForms);
-        setWrittenCosts(new Map(allVariants.map((v: any) => [v.id, writtenCost(v)])));
 
         // Llenar los valores de atributos de forma agregada para permitir "regenerar" o ver qué valores existen
         const attrVals: Record<string, string[]> = {};
@@ -1597,7 +1593,6 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
                           <VariantCostField
                             variantId={variant.id}
                             cost={variantCosts === undefined ? undefined : (variantCosts.get(variant.id) ?? null)}
-                            writtenCost={writtenCosts.get(variant.id) ?? null}
                             canEdit={canEditCosts}
                             onSaved={(cost) =>
                               setCostsByVariant((current) => {

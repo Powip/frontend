@@ -40,8 +40,8 @@ const PRODUCTS: BusinessProduct[] = [
   { id: "p4", companyId: "c1", name: "Pack verano", sku: "PCK-1", status: true, priceVta: 60, type: "pack", variants: [{ id: "v6", attributeValues: {}, priceBase: "0.00" }] },
   { id: "p5", companyId: "c1", name: "Vaso desactivado", sku: "VAS-1", status: true, priceVta: 9, type: "simple", variants: [{ id: "v7", attributeValues: {}, priceBase: "3.00", priceVta: "9.00", isActive: false }] },
 ];
-/** Promedios de Inventario: el Polo ya lo tiene; el resto no. */
-const COSTS: Record<string, number> = { v1: 10, v2: 12 };
+/** Promedios de Inventario: Polo y Gorra; el resto no. */
+const COSTS: Record<string, number> = { v1: 10, v2: 12, v4: 8.5 };
 
 function renderCatalog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,16 +68,14 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     renderCatalog();
     expect(await screen.findByRole("columnheader", { name: "Precio costo" })).toBeInTheDocument();
     expect(await costReady("Polo básico")).toHaveTextContent(/S\/\s*10\.00\s*–\s*S\/\s*12\.00/);
-    expect(await rowOf("Polo básico")).not.toHaveTextContent("Sin registrar en Inventario");
-    // Sin promedio: el costo escrito al crear, con su nota.
     expect(costButton(await rowOf("Gorra"))).toHaveTextContent(/S\/\s*8\.50/);
-    expect(await rowOf("Gorra")).toHaveTextContent("Sin registrar en Inventario");
     expect(await rowOf("Taza sin costo")).not.toHaveTextContent(/S\/\s*0\.00/);
     // Una sola llamada con las variantes de la página; los packs no se piden.
     expect(getVariantCosts).toHaveBeenCalledTimes(1);
     expect(jest.mocked(getVariantCosts).mock.calls[0][0]).toEqual(["v1", "v2", "v4", "v5", "v7"]);
     expect(costButton(await rowOf("Taza sin costo"))).toHaveTextContent("Sin costo");
-    expect(costButton(await rowOf("Vaso desactivado"))).toHaveTextContent(/S\/\s*3\.00/);
+    // Con costo escrito al crear pero sin promedio: no se muestra un número que nadie confirmó.
+    expect(costButton(await rowOf("Vaso desactivado"))).toHaveTextContent("Sin costo");
     // Se ve que es un campo para hacer clic, no texto para seleccionar.
     expect(costButton(await rowOf("Gorra"))).toHaveClass("cursor-pointer");
     expect(costButton(await rowOf("Gorra"))).not.toHaveClass("cursor-text");
@@ -102,16 +100,15 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     expect(screen.queryByRole("columnheader", { name: "Precio costo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Precio costo de/ })).not.toBeInTheDocument();
     expect(getVariantCosts).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Sin registrar en Inventario/)).not.toBeInTheDocument();
   });
 
-  it("si no se pueden leer los costos, muestra lo escrito en el producto sin dejar editar", async () => {
+  it("si no se pueden leer los costos lo dice, sin número y sin dejar editar", async () => {
     jest.mocked(getVariantCosts).mockRejectedValue(new Error("503"));
     renderCatalog();
     const row = await rowOf("Gorra");
-    await waitFor(() => expect(row).toHaveTextContent(/S\/\s*8\.50/));
+    expect(await within(row).findByText("No se pudo leer")).toBeInTheDocument();
+    expect(row).not.toHaveTextContent(/8\.50/);
     expect(within(row).queryByRole("button", { name: /^Precio costo de/ })).not.toBeInTheDocument();
-    expect(await rowOf("Taza sin costo")).toHaveTextContent("Sin costo");
     expect(costButton(await rowOf("Pack verano"))).toHaveTextContent("Calculado");
   });
 
@@ -153,7 +150,6 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     invalidate.mockRestore();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(costButton(await rowOf("Gorra"))).toHaveTextContent(/S\/\s*9\.90/);
-    expect(await rowOf("Gorra")).not.toHaveTextContent("Sin registrar en Inventario");
   });
 
   it("con variantes edita cada una y manda solo las que cambiaron", async () => {
@@ -221,7 +217,7 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     renderCatalog();
     await user.click(await costReady("Vaso desactivado"));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Vaso desactivado" });
-    expect(within(editor).getByLabelText("Costo sin IGV")).toHaveValue("3.00");
+    expect(within(editor).getByLabelText("Costo sin IGV")).toHaveValue("");
   });
 
   it("si el servidor rechaza, muestra el motivo en el diálogo y deja reintentar", async () => {

@@ -75,7 +75,6 @@ const variants = Array.from({ length: 12 }, (_, i) => ({
   sku: `SKU${i + 1}`,
   trackingMode: "NONE",
   attributes: {},
-  priceBase: 10,
   priceVta: 25,
   physicalStock: 0,
   availableStock: 0,
@@ -92,6 +91,8 @@ beforeEach(() => {
       ? [{ id: "s1", name: "Proveedor A", isActive: true }]
       : { data: variants, meta: { total: 12, totalPages: 1 } },
   }));
+  // El costo propuesto sale del promedio de Inventario.
+  jest.mocked(axiosAuth.post).mockResolvedValue({ data: variants.map(({ variantId }) => ({ variantId, averageCost: 10 })) });
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     configurable: true,
     value: jest.fn(() => `uuid-${++uuid}`),
