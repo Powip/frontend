@@ -191,6 +191,11 @@ export default function ProductRemovalActions({
               <Loader2 className="h-4 w-4 animate-spin" /> Revisando...
             </p>
           ) : null}
+          {step.kind === "ready" && step.check.mode === "delete" && step.check.externalSource === "shopify" ? (
+            <p className="rounded-lg border bg-muted/40 p-3 text-sm">
+              Sigue publicado en Shopify: allá no se borra nada. POWIP deja de traerlo, y solo vuelve al catálogo si llega una venta suya.
+            </p>
+          ) : null}
           {step.kind === "ready" && step.check.mode === "archive" ? (
             <div className="space-y-3">
               {step.notice ? (

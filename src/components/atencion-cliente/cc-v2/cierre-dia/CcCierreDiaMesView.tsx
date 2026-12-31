@@ -1,5 +1,6 @@
 "use client";
 import { CcCierreDiaMoneyNotice } from "./CcCierreDiaMoneyNotice";
+import { CcCierreDiaCostNotice } from "./CcCierreDiaCostNotice";
 
 import { useMemo, useState } from "react";
 import { CcCierreDiaAdvertisingScope } from "./CcCierreDiaAdvertisingScope";
@@ -179,6 +180,7 @@ export function CcCierreDiaMesView({
         error={closingError}
         hasSaved={manualRecords.length > 0}
       />
+      <CcCierreDiaCostNotice records={records} />
       <h3 className="text-base font-extrabold">
         Resumen Mensual ·{" "}
         <span className="text-teal-600 dark:text-teal-400">{mesLabel}</span>

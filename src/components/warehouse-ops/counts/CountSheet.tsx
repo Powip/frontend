@@ -265,6 +265,7 @@ export default function CountSheet({ companyId, countId, warehouseName, courierW
   const inProgress = count.status === "en_curso";
   const validating = count.status === "por_validar";
   const showDifference = !hideSystem && !inProgress;
+  const outUnits = hideSystem ? 0 : lines.reduce((sum, line) => sum + (line.outWithoutDispatch ?? 0), 0);
 
   return (
     <section className="space-y-4 rounded-md border p-4" aria-label={`Conteo ${count.number}`}>
@@ -357,6 +358,14 @@ export default function CountSheet({ companyId, countId, warehouseName, courierW
         <p className="text-xs text-muted-foreground">Conteo ciego: el stock del sistema y las diferencias se ven al cerrar el conteo.</p>
       ) : null}
 
+      {outUnits > 0 ? (
+        <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          {outUnits === 1 ? "1 unidad ya salió" : `${outUnits} unidades ya salieron`} en pedidos en camino, pero el sistema todavía{" "}
+          {outUnits === 1 ? "la cuenta" : "las cuenta"} en el almacén. No {outUnits === 1 ? "la registres" : "las registres"} como pérdida: se{" "}
+          {outUnits === 1 ? "descuenta sola" : "descuentan solas"} al entregar el pedido.
+        </p>
+      ) : null}
+
       <ErrorBox>{actionError}</ErrorBox>
 
       <div className="overflow-x-auto rounded-md border">
@@ -407,9 +416,14 @@ export default function CountSheet({ companyId, countId, warehouseName, courierW
                       ) : null}
                     </td>
                   ) : null}
-                  <td className="px-3 py-2">
+                  <td className="min-w-44 px-3 py-2">
                     <p>{lineLabel(line)}</p>
                     <p className="font-mono text-xs text-muted-foreground">{line.sku}</p>
+                    {!hideSystem && line.outWithoutDispatch ? (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
+                        {line.outWithoutDispatch} en camino, sin descontar
+                      </p>
+                    ) : null}
                   </td>
                   {hideSystem ? null : (
                     <>

@@ -33,6 +33,8 @@ export interface CatalogVariantLike {
   skuConflict?: boolean;
   /** Precio costo de la variante (`decimal`: puede llegar como texto). */
   priceBase?: number | string | null;
+  /** Precio de venta de la variante (`decimal`: puede llegar como texto). */
+  priceVta?: number | string | null;
 }
 
 export interface CatalogProductLike {

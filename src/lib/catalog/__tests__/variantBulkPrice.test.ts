@@ -37,6 +37,12 @@ describe("applyPriceToVariants", () => {
     expect(next.map((v) => v.priceVta)).toEqual([0, 70, 60]);
   });
 
+  it("el costo solo va a las variantes nuevas: el de una guardada no se toca", () => {
+    const { variants: next, applied } = applyPriceToVariants([{ id: "v1", priceBase: 12, priceVta: 30 }, { priceBase: 0, priceVta: 0 }], "priceBase", 40);
+    expect(applied).toBe(1);
+    expect(next.map((v) => v.priceBase)).toEqual([12, 40]);
+  });
+
   it("no cambia la lista original", () => {
     applyPriceToVariants(variants, "priceVta", 10);
     expect(variants[0].priceVta).toBe(0);

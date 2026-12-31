@@ -48,6 +48,16 @@ export interface CierreDiaFormInput extends CierreDiaFunnel {
   upsells: number;
 }
 
+/** Lo vendido sin costo conocido o con costo promedio 0: el margen que se muestra no lo tiene en cuenta. */
+export interface CierreDiaSinCosto {
+  /** Productos (variantes) vendidos sin costo o con promedio 0. */
+  productos: number;
+  /** Lo que se cobró por ellos. */
+  ingreso: number;
+  /** Falló la lectura de costos: no se sabe si falta el costo. */
+  noLeido?: boolean;
+}
+
 /**
  * Fila de rendimiento por producto — se calcula en vivo a partir de los
  * pedidos reales del día (getPedidosCC + costo por variante + upsell-records),
@@ -59,9 +69,12 @@ export interface CierreDiaProductoRow extends CierreDiaFunnel {
   sku: string;
   upsell: number;
   ingreso: number;
-  costo: number;
-  margen: number;
-  pctMargen: number;
+  /** Con IGV, igual que el ingreso. `null` = sin costo. Sin costo o con costo 0 no se calcula margen. */
+  costo: number | null;
+  margen: number | null;
+  pctMargen: number | null;
+  /** Solo en la fila TOTAL. */
+  sinCosto?: CierreDiaSinCosto;
 }
 
 /** Métricas derivadas — se recalculan siempre a partir del record, nunca se guardan. */

@@ -177,7 +177,7 @@ describe("AdResultsCard", () => {
     renderWith(<AdResultsCard />);
     await screen.findByTestId("ad-results-table");
     m.getAdResults.mockClear();
-    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-12-31" } });
+    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2999-12-31" } });
     expect(screen.getByText(/debe ser anterior/)).toBeInTheDocument();
     expect(m.getAdResults).not.toHaveBeenCalled();
   });

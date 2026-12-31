@@ -1,14 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AlertsTab from "../AlertsTab";
 import { InventoryAlertsBadge } from "../InventoryAlertsBadge";
 import { getInventoryAlerts, type InventoryAlerts } from "@/services/inventoryReportsService";
 import { resolveOrderNumbers } from "@/services/orderNumbersService";
 
+import { retryOrderStock } from "@/services/orderStockService";
+
 // FEAT-24 H10-D8 — Alertas: contador, lista por tipo y enlace a la pantalla que la resuelve.
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", company: { id: "c1" }, user: { id: "u1", role: "VENTAS" } } }) }));
 jest.mock("@/services/inventoryReportsService", () => ({ getInventoryAlerts: jest.fn() }));
+jest.mock("@/services/orderStockService", () => ({ retryOrderStock: jest.fn() }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/services/orderNumbersService", () => ({ resolveOrderNumbers: jest.fn() }));
 jest.mock("@/hooks/useCompanyWarehouses", () => ({ useCompanyWarehouses: () => ({ warehouses: [], nameOf: (id: string) => ({ w1: "Central", w2: "Olva" })[id] ?? "Almacén" }) }));
 // FEAT-24 H5-L: «Vencimiento en dinero» tiene su propio test.
@@ -41,13 +46,14 @@ it("lista cada alerta con su tipo, detalle y el enlace que la resuelve", async (
   renderWith(<AlertsTab />);
   const items = await screen.findAllByRole("listitem");
   expect(items).toHaveLength(3);
-  expect(within(items[0]).getByText("Agotado")).toBeInTheDocument();
-  expect(within(items[0]).getByRole("link", { name: "Crear compra" })).toHaveAttribute("href", "/compras");
-  expect(await within(items[1]).findByText("ORD-150300 en Olva espera 1 und hace 2 días.")).toBeInTheDocument();
-  expect(within(items[1]).getByRole("link", { name: "Gestionar" })).toHaveAttribute("href", "/inventario/pedidos-sin-stock");
+  // Lo urgente (rojo) va primero.
+  expect(await within(items[0]).findByText("ORD-150300 en Olva espera 1 und hace 2 días.")).toBeInTheDocument();
+  expect(within(items[1]).getByText(/Agotado/)).toBeInTheDocument();
+  expect(within(items[1]).getByRole("link", { name: "Crear compra" })).toHaveAttribute("href", "/compras");
+  expect(within(items[0]).getByRole("link", { name: "Gestionar" })).toHaveAttribute("href", "/inventario/pedidos-sin-stock");
   expect(within(items[2]).getByRole("link", { name: "Vincular" })).toHaveAttribute("href", "/inventario/unificacion");
-  expect(screen.getByText("4 alertas")).toBeInTheDocument();
-  expect(screen.getByText("SKU por vincular: 2")).toBeInTheDocument();
+  expect(screen.getByText(/^4 alertas/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "SKU por vincular 2" })).toBeInTheDocument();
   expect(screen.getByText(/Llegan con próximas versiones: Lotes por vencer/)).toBeInTheDocument();
   expect(getInventoryAlerts).toHaveBeenCalledWith(20, expect.anything());
   expect(resolveOrderNumbers).toHaveBeenCalledWith(["o1"]);
@@ -76,5 +82,31 @@ it("«Crear compra» de «Bajo mínimo» abre el pedido sugerido con los paráme
   });
   renderWith(<AlertsTab />);
   const items = await screen.findAllByRole("listitem");
-  expect(within(items[0]).getByRole("link", { name: "Crear compra" })).toHaveAttribute("href", "/compras/sugerido?includeWithoutSales=true");
+  expect(within(items[1]).getByRole("link", { name: "Crear compra" })).toHaveAttribute("href", "/compras/sugerido?includeWithoutSales=true");
+});
+
+it("el filtro deja un solo tipo y «Todas» vuelve a mostrar el resto (FEAT-46 T2)", async () => {
+  renderWith(<AlertsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Bajo mínimo 1" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Bajo mínimo 1" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Todas" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+});
+
+it("«Reintentar» manda el pedido trabado y recalcula las alertas (FEAT-46 T2)", async () => {
+  jest.mocked(getInventoryAlerts).mockResolvedValue({
+    ...DATA,
+    alerts: [{ type: "pedidos_trabados", enabled: true, count: 1, items: [{ orderId: "o9", orderNumber: "ORD-9", orderStatus: "ENTREGADO", inventoryId: "w1", since: null, ageDays: 3 }] }],
+  });
+  jest.mocked(retryOrderStock).mockResolvedValue({ retried: 1 });
+  renderWith(<AlertsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  expect(jest.mocked(retryOrderStock).mock.calls[0][0]).toBe("o9");
+  await waitFor(() => expect(getInventoryAlerts).toHaveBeenCalledTimes(2));
+
+  jest.mocked(retryOrderStock).mockRejectedValue({ response: { data: { message: "No tienes permiso para esta acción." } } });
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No tienes permiso para esta acción."));
 });

@@ -13,6 +13,7 @@ import { updateCatalogVariant, type CatalogVariantDetail } from "@/services/cata
 import { apiErrorInfo, buildVariantPatch, duplicateSkuKeys, isEmptyPatch, skuKey, type VariantCodesForm } from "@/lib/catalog/catalogPayloads";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import VariantCostField from "@/components/products/VariantCostField";
+import { writtenCost } from "@/lib/catalog/productCost";
 import { codesFromVariant, type FichaCosts } from "./FichaGeneralTab";
 
 /**
@@ -131,7 +132,7 @@ export default function FichaVariantsTab({
                   {costs ? (
                     <TableCell className="min-w-[11rem]">
                       {costs.byVariant === "error" ? <span className="text-xs text-muted-foreground">No se pudo leer</span> : (
-                        <VariantCostField variantId={variant.id} cost={costs.byVariant === undefined ? undefined : costs.byVariant.get(variant.id) ?? null} canEdit={costs.canEdit} onSaved={(cost) => costs.onSaved(variant.id, cost)} />
+                        <VariantCostField variantId={variant.id} cost={costs.byVariant === undefined ? undefined : costs.byVariant.get(variant.id) ?? null} writtenCost={writtenCost(variant)} canEdit={costs.canEdit} onSaved={(cost) => costs.onSaved(variant.id, cost)} />
                       )}
                     </TableCell>
                   ) : null}

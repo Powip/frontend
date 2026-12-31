@@ -3,6 +3,8 @@ import ProductCreateForm from "../create-product";
 import axiosAuth from "@/lib/axiosAuth";
 import { toast } from "sonner";
 
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "company-a" }, user: { id: "user-a", role: "ADMINISTRADOR" }, accessToken: "token" } }),
 }));
@@ -70,7 +72,7 @@ async function fillNewProduct(stock: string) {
   fireEvent.change(screen.getByText("Nombre del atributo").parentElement!.querySelector("input")!, { target: { value: "Color" } });
   fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: "Rojo" } });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "10" } });
   fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "15" } });
   fireEvent.change(screen.getByLabelText("Stock"), { target: { value: stock } });
 }

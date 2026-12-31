@@ -10,8 +10,14 @@ import { hasSkuConflict, liveVariants, productChannel, productKind, visibleProdu
 import type { ProductChannelStates } from "@/lib/catalog/productChannels";
 import { ProductChannelStrip } from "./ChannelIcons";
 import ProductCostCell from "./ProductCostCell";
+import type { AverageCosts } from "@/lib/catalog/productCost";
+import type { VariantCostInput } from "@/services/purchasesService";
 import type { BusinessProduct } from "@/services/businessProductsService";
 import { ChannelBadge, KindBadge, ProductThumb, SkuConflictBadge, StatusBadge } from "./CatalogBadges";
+
+/** En pantallas chicas quedan producto, disponible, precio y estado; lo demás está en la ficha. */
+const MEDIUM = "hidden md:table-cell";
+const WIDE = "hidden lg:table-cell";
 
 export const productFichaHref = (productId: string) => `/productos/${encodeURIComponent(productId)}`;
 
@@ -21,7 +27,7 @@ export const productFichaHref = (productId: string) => `/productos/${encodeURICo
  * FEAT-32 M2 (§7.1): «Canal» pasa a «Origen» y, con `channelStates`, se suma «Canales» y «Varía por canal».
  * FEAT-32 M3 (§7.1): con `promoTags`, la etiqueta de la campaña activa bajo el precio.
  * `leadingHead`/`leadingCell` dejan una columna al inicio para quien la necesite (p. ej. selección).
- * Con `onCostSaved` (solo Administrador), «Precio costo» editable con doble clic y doble confirmación.
+ * Con `onCostSaved` (solo Administrador), «Precio costo» editable con un clic y doble confirmación.
  */
 export default function CatalogProductTable({
   products,
@@ -33,6 +39,7 @@ export default function CatalogProductTable({
   leadingCell,
   channelStates,
   promoTags,
+  averageCosts,
   onCostSaved,
 }: {
   products: BusinessProduct[];
@@ -47,8 +54,10 @@ export default function CatalogProductTable({
   channelStates?: (productId: string) => ProductChannelStates;
   /** FEAT-32 M3 — «Cyber Wow −20%» de las campañas activas del producto en el alcance. */
   promoTags?: (productId: string) => string[];
-  /** Muestra la columna «Precio costo» editable; avisa cada variante guardada. Sin él, la columna no aparece. */
-  onCostSaved?: (productId: string, variantId: string, priceBase: number) => void;
+  /** Costo promedio de las variantes que se ven. Sin él, está cargando; `"error"` si no se pudo leer. */
+  averageCosts?: AverageCosts | "error";
+  /** Muestra la columna «Precio costo» editable; avisa los costos guardados. Sin él, la columna no aparece. */
+  onCostSaved?: (items: VariantCostInput[]) => void;
 }) {
   const columns = 10 + (leadingHead ? 1 : 0) + (channelStates ? 1 : 0) + (onCostSaved ? 1 : 0);
   return (
@@ -57,12 +66,12 @@ export default function CatalogProductTable({
         <TableRow>
           {leadingHead ? <TableHead className="w-10">{leadingHead}</TableHead> : null}
           <TableHead>Producto · SKU base</TableHead>
-          <TableHead>Marca</TableHead>
-          <TableHead>Categoría</TableHead>
-          <TableHead>Tipo</TableHead>
-          <TableHead>Origen</TableHead>
-          {channelStates ? <TableHead>Canales</TableHead> : null}
-          <TableHead className="text-right">Variantes</TableHead>
+          <TableHead className={WIDE}>Marca</TableHead>
+          <TableHead className={WIDE}>Categoría</TableHead>
+          <TableHead className={WIDE}>Tipo</TableHead>
+          <TableHead className={MEDIUM}>Origen</TableHead>
+          {channelStates ? <TableHead className={MEDIUM}>Canales</TableHead> : null}
+          <TableHead className={`text-right ${MEDIUM}`}>Variantes</TableHead>
           <TableHead className="text-right">Disponible</TableHead>
           <TableHead className="text-right">Precio</TableHead>
           {onCostSaved ? <TableHead className="text-right">Precio costo</TableHead> : null}
@@ -83,19 +92,19 @@ export default function CatalogProductTable({
                 <Link href={productFichaHref(product.id)} className="flex items-center gap-3 hover:underline">
                   <ProductThumb src={product.imageUrl} name={product.name} />
                   <span className="min-w-0">
-                    <span className="block font-medium">{product.name}</span>
+                    <span title={product.name} className="line-clamp-2 min-w-36 max-w-72 whitespace-normal font-medium">{product.name}</span>
                     <span className="flex flex-wrap items-center gap-1 font-mono text-xs text-muted-foreground">{visibleProductSku(product)}{hasSkuConflict(product) ? <SkuConflictBadge /> : null}</span>
                   </span>
                 </Link>
               </TableCell>
-              <TableCell>{brand ?? <span className="text-muted-foreground">Sin marca</span>}</TableCell>
-              <TableCell>{category ?? <span className="text-muted-foreground">Sin categoría</span>}</TableCell>
-              <TableCell><KindBadge kind={productKind(product)} /></TableCell>
-              <TableCell><ChannelBadge source={product.externalSource} /></TableCell>
+              <TableCell className={WIDE}>{brand ?? <span className="text-muted-foreground">Sin marca</span>}</TableCell>
+              <TableCell className={WIDE}>{category ?? <span className="text-muted-foreground">Sin categoría</span>}</TableCell>
+              <TableCell className={WIDE}><KindBadge kind={productKind(product)} /></TableCell>
+              <TableCell className={MEDIUM}><ChannelBadge source={product.externalSource} /></TableCell>
               {channelStates ? (
-                <TableCell><ProductChannelStrip states={states!} fromShopify={productChannel(product.externalSource) === "shopify"} /></TableCell>
+                <TableCell className={MEDIUM}><ProductChannelStrip states={states!} fromShopify={productChannel(product.externalSource) === "shopify"} /></TableCell>
               ) : null}
-              <TableCell className="text-right tabular-nums">{liveVariants(product.variants).length}</TableCell>
+              <TableCell className={`text-right tabular-nums ${MEDIUM}`}>{liveVariants(product.variants).length}</TableCell>
               {availableState === "ready" ? (
                 <TableCell className={`text-right tabular-nums font-medium ${available <= 0 ? "text-red-600" : ""}`}>{available}</TableCell>
               ) : availableState === "loading" ? (
@@ -112,7 +121,7 @@ export default function CatalogProductTable({
                   </small>
                 ))}
               </TableCell>
-              {onCostSaved ? <TableCell className="text-right"><ProductCostCell product={product} onSaved={onCostSaved} /></TableCell> : null}
+              {onCostSaved ? <TableCell className="text-right"><ProductCostCell product={product} averageCosts={averageCosts} onSaved={onCostSaved} /></TableCell> : null}
               <TableCell><StatusBadge active={product.status !== false} /></TableCell>
               <TableCell className="text-right"><Link href={productFichaHref(product.id)} className="text-sm font-medium text-primary hover:underline">Ver ficha</Link></TableCell>
             </TableRow>

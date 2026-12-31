@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { uploadImage } from "@/services/uploadService";
 import { saveProductContent } from "@/services/productContentService";
 
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "company-a" }, user: { id: "user-a", role: "ADMINISTRADOR" }, accessToken: "token" } }),
 }));
@@ -68,7 +70,7 @@ function generateColors(values: string) {
   fireEvent.change(screen.getByText("Nombre del atributo").parentElement!.querySelector("input")!, { target: { value: "Color" } });
   fireEvent.change(screen.getByPlaceholderText("Ej: S, M, L, XL"), { target: { value: values } });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  screen.getAllByLabelText("Precio base").forEach((input) => fireEvent.change(input, { target: { value: "10" } }));
+  screen.getAllByLabelText("Costo").forEach((input) => fireEvent.change(input, { target: { value: "10" } }));
   screen.getAllByLabelText("Precio venta").forEach((input) => fireEvent.change(input, { target: { value: "15" } }));
 }
 
@@ -89,7 +91,7 @@ describe("Alta de producto (FEAT-24 H4-D)", () => {
     await fillBase();
     fireEvent.click(screen.getByRole("radio", { name: "Simple" }));
     expect(screen.queryByRole("button", { name: "Generar variantes" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "8" } });
     fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("Stock"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText(/^SKU/, { selector: "#simple-sku" }), { target: { value: " TAZ-01 " } });
@@ -111,7 +113,7 @@ describe("Alta de producto (FEAT-24 H4-D)", () => {
     await fillBase();
     fireEvent.change(screen.getByLabelText("Descripción"), { target: { value: "Polo de algodón\nTalla única" } });
     fireEvent.click(screen.getByRole("radio", { name: "Simple" }));
-    fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "8" } });
     fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "20" } });
     const file = (name: string, type: string) => new File(["x"], name, { type });
     fireEvent.change(screen.getByLabelText("Fotos del producto"), { target: { files: [file("a.jpg", "image/jpeg"), file("b.png", "image/png"), file("c.gif", "image/gif")] } });
@@ -135,7 +137,7 @@ describe("Alta de producto (FEAT-24 H4-D)", () => {
     jest.mocked(uploadImage).mockResolvedValue("https://s.co/a.jpg");
     await fillBase();
     fireEvent.click(screen.getByRole("radio", { name: "Simple" }));
-    fireEvent.change(screen.getByLabelText("Precio base"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("Costo"), { target: { value: "8" } });
     fireEvent.change(screen.getByLabelText("Precio venta"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("Fotos del producto"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
     fireEvent.click(screen.getByRole("button", { name: "Crear Producto" }));

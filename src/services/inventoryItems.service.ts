@@ -76,6 +76,8 @@ export interface VariantStockInventoryDetail {
   store_id: string | null;
   quantity: number;
   reserved_quantity: number;
+  /** Stock mínimo en ese almacén. Un servidor anterior no lo manda. */
+  min_stock?: number;
 }
 
 export interface VariantStock {
@@ -110,4 +112,14 @@ export async function getStockByVariants(
   );
 
   return results.flat();
+}
+
+/** Stock mínimo por variante en un almacén. La que no está ahí, o llega sin el dato, no aparece: no es lo mismo que 0. */
+export function minStockInWarehouse(rows: VariantStock[], inventoryId: string): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const row of rows) {
+    const minStock = row.inventories.find((item) => item.inventory_id === inventoryId)?.min_stock;
+    if (typeof minStock === "number") result.set(row.variant_id, minStock);
+  }
+  return result;
 }
