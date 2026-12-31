@@ -261,7 +261,8 @@ export default function PaymentVerificationModal({
   const comprobanteObligatorio = nroObligatorio && !perfilExento;
   // Cuenta de destino: solo si la tienda tiene cuentas activas del método elegido. "" = automática (si hay una sola, esa);
   // CUENTA_NINGUNA = la persona eligió no indicarla. Sin cuentas, nada de esto se muestra ni se envía.
-  const cuentasDelMetodo = needsLeadCapture ? [] : cuentasActivasDe(storeAccounts, paymentMethod);
+  // También vale para el anticipo de un Lead (pedido sin confirmar): ms-ventas lo guarda en la misma tabla de pagos.
+  const cuentasDelMetodo = cuentasActivasDe(storeAccounts, paymentMethod);
   const cuentaElegida =
     cuentaDestinoId === CUENTA_NINGUNA
       ? ""
@@ -413,7 +414,7 @@ export default function PaymentVerificationModal({
           if (!isCurrentCapture()) return;
           leadProofRetry.current = null;
         } else {
-          if (!leadCapture.current) leadCapture.current = {scope:captureScope,leadId:orderData.commercialLeadId,input:{captureId:leadCommandId(),amount:numericAmount,currency:orderData.currency,paymentMethod:paymentMethod as CaptureLeadPaymentInput["paymentMethod"]},file};
+          if (!leadCapture.current) leadCapture.current = {scope:captureScope,leadId:orderData.commercialLeadId,input:{captureId:leadCommandId(),amount:numericAmount,currency:orderData.currency,paymentMethod:paymentMethod as CaptureLeadPaymentInput["paymentMethod"],...(cuentaElegida?{cuentaDestinoId:cuentaElegida}:{})},file};
           const operation = leadCapture.current;
           if (operation.scope !== captureScope) return;
           setCaptureFrozen(true);
@@ -429,7 +430,7 @@ export default function PaymentVerificationModal({
           }
         }
         setCaptureFrozen(false);
-        setAmount("");setPaymentMethod("");setFile(null);
+        setAmount("");setPaymentMethod("");setCuentaDestinoId("");setFile(null);
         toast.success("Anticipo registrado. La compra sigue pendiente de confirmación del vendedor.");
         paymentChanged();
         return;
