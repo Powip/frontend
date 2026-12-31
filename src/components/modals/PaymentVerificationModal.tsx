@@ -58,6 +58,7 @@ import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
 import type { CaptureLeadPaymentInput, LeadPaymentCapabilities } from "@/types/leadPayments";
 import { orderMethodLabel } from "@/utils/paymentMethodLabel";
+import { cuentaLabel, cuentasActivasDe, cuentasDePagoService } from "@/services/cuentasDePagoService";
 
 interface Payment {
   id: string;
@@ -72,6 +73,8 @@ interface Payment {
   externalReference?: string | null;
   leadId?: string | null;
   leadPaymentVersion?: number | null;
+  /** Cuenta de la tienda a la que llegó el pago (Yape Chantal, etc.), si se eligió al registrarlo. */
+  cuentaDestinoId?: string | null;
 }
 
 // Mismo detalle del pedido que abre Ventas (columna Resumen → Ver). Se reutiliza, no se copia.
@@ -101,6 +104,8 @@ interface PaymentVerificationModalProps {
   /** Solo permitir aprobar pagos desde /finanzas */
   canApprove?: boolean;
 }
+
+const CUENTA_NINGUNA = "__ninguna__";
 
 const PAYMENT_METHODS = [
   { value: "YAPE", label: "Yape" },
@@ -188,6 +193,16 @@ export default function PaymentVerificationModal({
     (pauReceiptsQuery.data ?? []).map((r) => r.corePaymentId).filter((id): id is string => !!id),
   );
   const isPauPayment = (payment: { id: string }) => pauCorePaymentIds.has(payment.id);
+  // Cuentas de la tienda para elegir a cuál llegó el pago. Si falla o no hay ninguna, la ventana queda igual que siempre.
+  const storeAccountsQuery = useQuery({
+    queryKey: ["payment-store-accounts"],
+    queryFn: () => cuentasDePagoService.list(true),
+    enabled: open,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const storeAccounts = storeAccountsQuery.data;
+  const [cuentaDestinoId, setCuentaDestinoId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingProofForId, setUploadingProofForId] = useState<string | null>(
     null,
@@ -244,6 +259,13 @@ export default function PaymentVerificationModal({
   const { exempt: perfilExento } = usePaymentProofPolicy();
   const nroObligatorio = !needsLeadCapture && requiereNroYCaptura(paymentMethod);
   const comprobanteObligatorio = nroObligatorio && !perfilExento;
+  // Cuenta de destino: solo si la tienda tiene cuentas activas del método elegido. "" = automática (si hay una sola, esa);
+  // CUENTA_NINGUNA = la persona eligió no indicarla. Sin cuentas, nada de esto se muestra ni se envía.
+  const cuentasDelMetodo = needsLeadCapture ? [] : cuentasActivasDe(storeAccounts, paymentMethod);
+  const cuentaElegida =
+    cuentaDestinoId === CUENTA_NINGUNA
+      ? ""
+      : (cuentasDelMetodo.find((c) => c.id === cuentaDestinoId) ?? (cuentasDelMetodo.length === 1 ? cuentasDelMetodo[0] : undefined))?.id ?? "";
   const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
@@ -310,6 +332,7 @@ export default function PaymentVerificationModal({
       const previous = leadCapture.current || leadProofRetry.current;
       setAmount(previous ? String(previous.input.amount) : "");
       setPaymentMethod(previous?.input.paymentMethod || "");
+      setCuentaDestinoId("");
       setFile(previous?.file || null);
       setCaptureFrozen(Boolean(previous));
       setEditingAmountForId(null);
@@ -421,6 +444,10 @@ export default function PaymentVerificationModal({
         formData.append("externalReference", operationCode.trim());
       }
 
+      if (cuentaElegida) {
+        formData.append("cuentaDestinoId", cuentaElegida);
+      }
+
       if (file) {
         formData.append("file", file);
       }
@@ -439,6 +466,7 @@ export default function PaymentVerificationModal({
       toast.success("Pago registrado correctamente");
       setAmount("");
       setPaymentMethod("");
+      setCuentaDestinoId("");
       setFile(null);
       setPaymentDateValue(todayInLima());
       setOperationCode("");
@@ -742,6 +770,9 @@ export default function PaymentVerificationModal({
     }
   };
 
+  const cuentaDelPago = (payment: Payment) =>
+    payment.cuentaDestinoId ? storeAccounts?.find((c) => c.id === payment.cuentaDestinoId) : undefined;
+
   const renderPaymentDetails = (payment: Payment) => {
     if (editingDetailsForId === payment.id) {
       const saving = savingDetailsForId === payment.id;
@@ -808,6 +839,7 @@ export default function PaymentVerificationModal({
       <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span>Pagado el {date || "—"}</span>
         <span>· Op. {code || "—"}</span>
+        {cuentaDelPago(payment) && <span data-testid="pago-cuenta">· Cuenta: {cuentaLabel(cuentaDelPago(payment)!)}</span>}
         {canEditDetails(payment) && (
           <button
             type="button"
@@ -1146,7 +1178,10 @@ export default function PaymentVerificationModal({
                       <Label htmlFor="method">Método *</Label>
                       <Select
                         value={paymentMethod}
-                        onValueChange={setPaymentMethod}
+                        onValueChange={(value) => {
+                          setPaymentMethod(value);
+                          setCuentaDestinoId("");
+                        }}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Seleccionar..." />
@@ -1161,6 +1196,28 @@ export default function PaymentVerificationModal({
                       </Select>
                     </div>
                   </div>
+
+                  {cuentasDelMetodo.length > 0 && (
+                    <div className="mt-3 space-y-1" data-testid="pago-cuenta-destino">
+                      <Label htmlFor="cuenta-destino">Cuenta</Label>
+                      <Select
+                        value={cuentaElegida || CUENTA_NINGUNA}
+                        onValueChange={setCuentaDestinoId}
+                      >
+                        <SelectTrigger id="cuenta-destino">
+                          <SelectValue placeholder="Seleccionar..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={CUENTA_NINGUNA}>Sin indicar cuenta</SelectItem>
+                          {cuentasDelMetodo.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {cuentaLabel(c)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   {!needsLeadCapture && (
                     <div className="mt-3 grid grid-cols-2 gap-3">
