@@ -284,7 +284,12 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
     (g) => g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status) && sameDayKeys.has(`${g.courierKey}|${g.dispatchDate}`),
   );
   const pickSameDay = () =>
-    setSelected((current) => new Set([...current, ...sameDayGuides.slice(0, MAX_BATCH_GUIDES).map((g) => g.guideId)]));
+    setSelected((current) => {
+      // Lo ya marcado va primero; se completa con las del día hasta el máximo del pago conjunto.
+      const next = new Set(current);
+      for (const g of sameDayGuides) if (next.size < MAX_BATCH_GUIDES) next.add(g.guideId);
+      return next;
+    });
 
   const chargeCourier = (c: CourierSummary) =>
     setWa({
