@@ -977,6 +977,34 @@ describe("PaymentVerificationModal — adelantos Shopify COD desde Gestión CC",
     expect(mockedAxiosAuth.post.mock.calls[0][0]).toBe(`${GATEWAY.ventas}/leads/lead-1/payments`);
   });
 
+  it("pedido sin confirmar (Lead COD): también ofrece «Cuenta» y manda cuentaDestinoId en el anticipo", async () => {
+    const CHRISTIAN = "22222222-2222-4222-8222-222222222222";
+    mockStoreAccounts = [
+      { id: "11111111-1111-4111-8111-111111111111", metodo: "YAPE", entidad: "YAPE", alias: "Yape Chantal", numero: "999111222", titular: null, activo: true },
+      { id: CHRISTIAN, metodo: "YAPE", entidad: "YAPE", alias: "Yape Christian", numero: "999333444", titular: null, activo: true },
+    ];
+    mockCcPermissions = ["MANAGE_CUSTOMER_SERVICE", "MANAGE_LEADS"];
+    mockedAxiosAuth.get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith("/payment-capabilities")
+          ? { enabled: true, canView: true, canCapture: true, canReview: false }
+          : codOrder({ payments: [] }),
+      }),
+    );
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: "advance-1", leadPaymentVersion: 1 } });
+    renderModal();
+    await userEvent.type(await screen.findByLabelText("Monto *"), "20");
+    await userEvent.selectOptions(screen.getAllByRole("combobox")[0], "YAPE");
+    const bloque = await screen.findByTestId("pago-cuenta-destino");
+    expect(bloque).toHaveTextContent("Yape Christian · 999333444");
+    await userEvent.selectOptions(bloque.querySelector("select")!, CHRISTIAN);
+    await userEvent.click(screen.getByRole("button", { name: "Registrar Pago" }));
+
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect(mockedAxiosAuth.post.mock.calls[0][0]).toBe(`${GATEWAY.ventas}/leads/lead-1/payments`);
+    expect(mockedAxiosAuth.post.mock.calls[0][1]).toMatchObject({ paymentMethod: "YAPE", cuentaDestinoId: CHRISTIAN });
+  });
+
   it.each(["LEAD", "SALE"])("adjunta comprobante al pago existente de un pedido COD %s con permiso de CC", async (commercialStage) => {
     mockedAxiosAuth.get.mockResolvedValue({ data: codOrder({ commercialStage }) });
     const { container } = renderModal();
