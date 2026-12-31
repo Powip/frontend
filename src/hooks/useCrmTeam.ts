@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { usePersonLabel } from "./useCrmPeople";
+import { useCrmMe } from "./useCrmMe";
 import { crmError } from "@/services/crmService";
 import {
   getAudit,
@@ -66,12 +67,19 @@ export function useTeamDay(userId?: string) {
   });
 }
 
+/**
+ * Personas del equipo. El servidor solo las da a supervisora o administradora
+ * (`GET /crm/team/members`); a la Asesora no se le pide para no dejar un 403 en
+ * la consola. Mientras no responde el servidor, solo pide quien tiene rol de administradora.
+ */
 export function useTeamMembers() {
+  const { isSupervisor } = useCrmMe();
   const q = useQuery({
     queryKey: teamKeys.members,
     queryFn: listTeamMembers,
     retry: false,
     staleTime: 60_000,
+    enabled: isSupervisor,
   });
   // CRM v19 (U.10): nombre de Usuarios y roles en vez del correo.
   const label = usePersonLabel();
