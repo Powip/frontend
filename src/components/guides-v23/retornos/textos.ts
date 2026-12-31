@@ -112,6 +112,14 @@ export function dineroCerrado(r: Pick<Retorno, "dinero" | "resultado" | "nuevo">
   return [principal === "Nada" ? "No pagó nada" : `Pagó ${principal}`, nota].filter(Boolean).join(" · ");
 }
 
+/** Con crédito o devolución y un comprobante emitido va una nota de crédito. */
+export const pideNota = (r: Pick<Retorno, "dinero">) => r.dinero.reversas.some((x) => x.destino !== "NEGOCIO");
+/** Facturación abre la nota con el pedido elegido; `queda` = lo que se quedó en el negocio. */
+export function enlaceNota(r: Pick<Retorno, "orderId" | "dinero">): string {
+  const sale = r.dinero.reversas.reduce((s, x) => s + (x.destino === "NEGOCIO" ? 0 : x.monto), 0);
+  return `/facturacion?nota=${encodeURIComponent(r.orderId)}&queda=${Math.max(0, cent(r.dinero.pagado - sale)).toFixed(2)}`;
+}
+
 const nombreCorto = (r: Pick<Retorno, "cliente">) => r.cliente?.trim().split(/\s+/)[0];
 /** §13 — mensajes al cliente. Se pueden editar antes de enviar y nunca llevan la clave. */
 export function mensajeEscribirle(r: Pick<Retorno, "cliente" | "nuevo" | "costos">): string {

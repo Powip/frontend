@@ -160,7 +160,7 @@ describe("NotaCreditoModal emite al backend", () => {
     } as never);
   });
 
-  function renderModal(documents: SunatDocument[] = [factura]) {
+  function renderModal(documents: SunatDocument[] = [factura], quedaEnNegocio?: number) {
     const onEmitida = jest.fn();
     const onClose = jest.fn();
     render(
@@ -170,6 +170,8 @@ describe("NotaCreditoModal emite al backend", () => {
         aceptados={[{ sale, taxDocument: factura }]}
         documents={documents}
         profiles={[profile]}
+        preselectId={quedaEnNegocio === undefined ? undefined : "order-1"}
+        quedaEnNegocio={quedaEnNegocio}
         onEmitida={onEmitida}
       />,
     );
@@ -193,6 +195,28 @@ describe("NotaCreditoModal emite al backend", () => {
     });
     expect(onEmitida).toHaveBeenCalledWith(nota);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("de un pedido anulado con todo devuelto propone la nota por el total", async () => {
+    renderModal([factura], 0);
+    expect(screen.getByTestId("nc-pedido-anulado")).toHaveTextContent("todo el comprobante");
+    await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].documents[0]).toMatchObject({
+      reason: { code: "06" },
+      totals: { grandTotal: 118 },
+    });
+  });
+
+  it("si una parte se quedó en el negocio propone acreditar solo el resto", async () => {
+    renderModal([factura], 16);
+    expect(screen.getByTestId("nc-pedido-anulado")).toHaveTextContent("S/ 16.00 se quedaron en el negocio");
+    await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].documents[0]).toMatchObject({
+      reason: { code: "04" },
+      totals: { grandTotal: 102 },
+    });
   });
 
   it("doble clic en Emitir envía una sola nota", async () => {

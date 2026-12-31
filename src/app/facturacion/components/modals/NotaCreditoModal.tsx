@@ -49,6 +49,7 @@ import {
   getCreditableBalance,
   resolveCreditNoteSeries,
 } from "@/features/sunat/sunat-document/utils/build-credit-note-request";
+import { suggestedCredit } from "@/features/sunat/sunat-document/utils/order-credit-status";
 import { roundCurrency } from "@/features/sunat/sunat-document/utils/calculate-sunat-document-totals";
 import { getEmissionErrorMessage } from "@/features/sunat/sunat-document/utils/get-emission-error-message";
 import { useInitializeSunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/hooks/use-initialize-sunat-document-sequence";
@@ -67,6 +68,11 @@ interface NotaCreditoModalProps {
   /** Perfiles SUNAT (RUC) activos, para usar las series del RUC del comprobante. */
   profiles: SunatProfile[];
   preselectId?: string;
+  /**
+   * El pedido elegido se anuló y esto quedó en el negocio (0 = nada). Propone el motivo y el monto;
+   * la persona los revisa antes de emitir.
+   */
+  quedaEnNegocio?: number;
   /** La nota se creó y quedó en cola de envío a SUNAT. */
   onEmitida?: (nota: SunatDocument) => void;
   /**
@@ -102,6 +108,7 @@ export default function NotaCreditoModal({
   documents,
   profiles,
   preselectId,
+  quedaEnNegocio,
   onEmitida,
   needsApproval = false,
   onSolicitada,
@@ -161,6 +168,8 @@ export default function NotaCreditoModal({
   // form resets only when the modal opens, not while the user is typing.
   const aceptadosRef = useRef(aceptados);
   aceptadosRef.current = aceptados;
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -168,7 +177,20 @@ export default function NotaCreditoModal({
     setMotivoCode(MOTIVOS_NC[0].code);
     setDetalle(MOTIVOS_NC[0].label);
     setMontoManual("");
-  }, [isOpen, preselectId]);
+    const elegido = aceptadosRef.current.find((item) => item.sale.id === preselectId)?.taxDocument;
+    if (quedaEnNegocio === undefined || !elegido) return;
+    const propuesta = suggestedCredit(
+      Number(elegido.taxDocumentPayload.totals.grandTotal),
+      getCreditableBalance(elegido, documentsRef.current),
+      quedaEnNegocio,
+    );
+    if (propuesta.total) return;
+    const porMonto = MOTIVOS_NC.find((item) => AMOUNT_CREDIT_REASON_CODES.has(item.code));
+    if (!porMonto) return;
+    setMotivoCode(porMonto.code);
+    setDetalle(porMonto.label);
+    setMontoManual(propuesta.monto.toFixed(2));
+  }, [isOpen, preselectId, quedaEnNegocio]);
 
   // A new reason starts again from its catalog label.
   const changeMotivo = (code: string) => {
@@ -321,6 +343,15 @@ export default function NotaCreditoModal({
           >
             Tu empresa pide aprobación de la dueña de la cuenta. La nota no se emite ahora: se envía
             una solicitud con el motivo, el monto y los ítems. Se emite cuando la dueña la apruebe.
+          </p>
+        )}
+
+        {quedaEnNegocio !== undefined && original && originalId === preselectId && (
+          <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm" data-testid="nc-pedido-anulado">
+            {quedaEnNegocio > 0
+              ? `El pedido se anuló y S/ ${quedaEnNegocio.toFixed(2)} se quedaron en el negocio: proponemos acreditar el resto del comprobante.`
+              : "El pedido se anuló y no quedó nada en el negocio: proponemos acreditar todo el comprobante."}{" "}
+            Revisa el motivo y el monto antes de emitir; si tienes dudas, consúltalo con tu contador.
           </p>
         )}
 
