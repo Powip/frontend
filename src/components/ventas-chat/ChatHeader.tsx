@@ -19,7 +19,7 @@ import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
 import { ContactAvatar } from "./ContactAvatar";
 import { usePersonLabel } from "@/hooks/useCrmPeople";
-import { CHANNEL_LABEL, NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
+import { CHANNEL_LABEL, NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, hasCustomerPhone, isBsuid, isMetaChannel, showPhone } from "./format";
 import type { ConversationChannel } from "@/types/crm";
 
 /** Punto de color y nombre corto del canal (Revisión 3: siempre visible en la cabecera). */
@@ -242,6 +242,8 @@ export default function ChatHeader({
     : isBsuid(conversation.contactPhone)
       ? "Sin teléfono (usa nombre de usuario)"
       : showPhone(conversation.contactPhone, phoneMasked);
+  // Validación final: el aviso de número oculto solo tiene sentido si hay un número que ocultar.
+  const hasPhone = hasCustomerPhone(conversation);
 
   // «Cerrar venta»: en celular va al final de la fila de Etapa y Vendedora (la primera queda para el nombre).
   const closeSaleButton = closed ? null : (
@@ -352,7 +354,7 @@ export default function ChatHeader({
             {/* En celular asignación y anuncio van en su propia línea, recortados. */}
             <span className={cn("flex min-w-0 flex-1 items-center overflow-hidden", tiny ? "basis-full" : "gap-x-1.5")}>
               <span className="truncate">
-                {isAdmin && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
+                {isAdmin && hasPhone && adminSettings.data?.maskPhone ? " · Las vendedoras ven el número oculto" : ""}
                 {conversation.assignedUserName
                   ? ` · Asignada a ${personLabel(conversation.assignedUserId, conversation.assignedUserName)}`
                   : " · Sin asignar"}
