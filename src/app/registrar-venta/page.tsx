@@ -3340,10 +3340,13 @@ function RegistrarVentaContent() {
                                 documentNumber: "",
                               });
                             } else {
+                              const cleaned = cleanDocumentOnTypeChange(v, clientForm.documentNumber);
+                              // Si el número lo escribió la persona, al limpiarlo por el cambio de tipo sigue siendo suyo.
+                              if (typedDocumentNumber === clientForm.documentNumber) setTypedDocumentNumber(cleaned);
                               setClientForm({
                                 ...clientForm,
                                 documentType: v as DocumentType,
-                                documentNumber: cleanDocumentOnTypeChange(v, clientForm.documentNumber),
+                                documentNumber: cleaned,
                               });
                             }
                             if (clientErrors.documentType) {
@@ -3390,11 +3393,13 @@ function RegistrarVentaContent() {
                           value={clientForm.documentNumber}
                           className={clientErrors.documentNumber ? "border-destructive" : ""}
                           onChange={(e) => {
+                            const cleaned = cleanDocumentInput(clientForm.documentType, e.target);
                             setClientForm({
                               ...clientForm,
-                              documentNumber: cleanDocumentInput(clientForm.documentType, e.target),
+                              documentNumber: cleaned,
                             });
-                            setTypedDocumentNumber(e.target.value);
+                            // Se guarda el número ya limpio (igual que el formulario) para poder compararlo.
+                            setTypedDocumentNumber(cleaned);
                             if (clientErrors.documentNumber) {
                               setClientErrors({
                                 ...clientErrors,

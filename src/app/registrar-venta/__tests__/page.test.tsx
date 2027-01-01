@@ -2561,9 +2561,10 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     });
     renderPage();
     await userEvent.type(
-      await screen.findByPlaceholderText("Número de teléfono"),
-      `${FOUND_CLIENT.phoneNumber}{Enter}`,
+      await screen.findByLabelText("Número de teléfono, nombre o DNI"),
+      FOUND_CLIENT.phoneNumber,
     );
+    await userEvent.click(screen.getByRole("button", { name: "Buscar cliente" }));
     await screen.findByText(/cliente encontrado/i);
     return screen.getByPlaceholderText("Número");
   }
@@ -2605,5 +2606,33 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     await wait(700);
 
     expect(lookupIdentity).not.toHaveBeenCalled();
+  });
+
+  it("\"*\" la enciende para todas: escribir el DNI con espacios busca una sola vez con el número limpio", async () => {
+    process.env[ENV_KEY] = "*";
+    const documentInput = await findClientWithDni();
+    await userEvent.clear(documentInput);
+    await wait(700);
+    expect(lookupIdentity).not.toHaveBeenCalled();
+
+    await userEvent.type(documentInput, "4567 8913");
+    await waitFor(() => expect(screen.getByDisplayValue("MARIA QUISPE ROJAS")).toBeInTheDocument());
+    await wait(700);
+
+    expect(lookupIdentity).toHaveBeenCalledTimes(1);
+    expect(lookupIdentity.mock.calls[0][0]).toEqual({ documentType: "DNI", documentNumber: "45678913" });
+  });
+
+  it("borrar y volver a escribir el mismo DNI no repite la consulta", async () => {
+    process.env[ENV_KEY] = "*";
+    const documentInput = await findClientWithDni();
+
+    fireEvent.change(documentInput, { target: { value: "45678913" } });
+    await waitFor(() => expect(lookupIdentity).toHaveBeenCalledTimes(1));
+    fireEvent.change(documentInput, { target: { value: "4567891" } });
+    fireEvent.change(documentInput, { target: { value: "45678913" } });
+    await wait(700);
+
+    expect(lookupIdentity).toHaveBeenCalledTimes(1);
   });
 });
