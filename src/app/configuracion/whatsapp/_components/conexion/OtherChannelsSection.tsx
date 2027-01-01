@@ -2,7 +2,7 @@
 
 import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { WaCard, WaCardHeader } from "@/components/whatsapp/ui/WaCard";
+import { WaCardHeader } from "@/components/whatsapp/ui/WaCard";
 import { WaPill } from "@/components/whatsapp/ui/WaPill";
 import { waButton } from "@/components/whatsapp/ui/wa-classes";
 import { useAuth } from "@/contexts/AuthContext";
@@ -22,8 +22,12 @@ export function OtherChannelsSection() {
   const hasCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
 
   return (
-    <WaCard aria-labelledby="other-channels-title">
+    <section
+      aria-labelledby="other-channels-title"
+      className="mt-5 min-w-0 border-t border-wa-border pt-5"
+    >
       <WaCardHeader
+        level={3}
         titleId="other-channels-title"
         title="Instagram, Messenger y comentarios"
         description="Los mensajes y comentarios de tus páginas llegan a la Bandeja de Ventas por chat. Se conectan con Facebook en Ajustes del CRM."
@@ -47,7 +51,7 @@ export function OtherChannelsSection() {
         <b>TikTok</b>
         <WaPill tone="neutral">Próximamente</WaPill>
       </div>
-    </WaCard>
+    </section>
   );
 }
 

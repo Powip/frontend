@@ -66,7 +66,6 @@ const section = (name: string | RegExp) => screen.getByRole("region", { name });
 describe("Tienda con «Solo app»", () => {
   it("muestra el tipo real en todas las tarjetas y sin acciones de Meta", () => {
     render(view());
-    expect(screen.getByText("Solo app Business · envío manual")).toBeInTheDocument();
     expect(
       within(section("Tipo de conexión")).getByRole("listitem", {
         name: /Solo app WhatsApp Business/,

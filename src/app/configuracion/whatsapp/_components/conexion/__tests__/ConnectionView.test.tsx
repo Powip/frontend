@@ -81,6 +81,7 @@ describe("Conexión sin backend", () => {
     expect(screen.getByText("Estado de conexión pendiente de integración")).toBeInTheDocument();
     expect(within(section("Tipo de conexión")).queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText(/Desconectado|Sin conectar/)).not.toBeInTheDocument();
+    // Lo plegado se abre solo si algo no cargó, para que el aviso no quede escondido.
     expect(screen.getByRole("button", { name: "Enviar prueba" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -94,13 +95,9 @@ describe("Tipo de conexión", () => {
     within(section("Tipo de conexión")).getByRole("listitem", { name });
 
   it.each([
-    [WHATSAPP_CONNECTION_TYPES.API, /API oficial de WhatsApp/, "Conectado · API oficial"],
-    [
-      WHATSAPP_CONNECTION_TYPES.COEXISTENCE,
-      /API \+ app WhatsApp Business/,
-      "Conectado · API + app Business",
-    ],
-  ])("marca el tipo real (%s) sin ofrecer cambiarlo", (connectionType, name, label) => {
+    [WHATSAPP_CONNECTION_TYPES.API, /API oficial de WhatsApp/],
+    [WHATSAPP_CONNECTION_TYPES.COEXISTENCE, /API \+ app WhatsApp Business/],
+  ])("marca el tipo real (%s) sin ofrecer cambiarlo", (connectionType, name) => {
     render(
       <ConnectionView
         {...connected({
@@ -117,7 +114,7 @@ describe("Tipo de conexión", () => {
     ).toHaveLength(1);
     expect(within(types).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(types).queryByRole("button", { name: "Cambiar" })).not.toBeInTheDocument();
-    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
   });
 
   it("explica lo que «Solo app» no hace", () => {
@@ -228,12 +225,136 @@ describe("Mensaje de prueba", () => {
   });
 });
 
-describe("Números por tienda y Embedded Signup", () => {
+describe("Orden igual al mockup", () => {
+  it("no repite la insignia de estado junto al selector cuando ya está conectada", () => {
+    render(<ConnectionView {...connected()} />);
+    expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
+  });
+
+  it("deja Tipo de conexión antes de Números y cuentas por tienda", () => {
+    render(<ConnectionView {...connected()} />);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const type = headings.indexOf("Tipo de conexión");
+    const stores = headings.indexOf("Números y cuentas por tienda");
+    expect(type).toBeGreaterThanOrEqual(0);
+    expect(stores).toBeGreaterThan(type);
+  });
+
+  it("conserva estado del número, mensaje de prueba, contingencia y costos en «Más opciones del número», cerrado si todo cargó", () => {
+    const { container } = render(<ConnectionView {...connected()} />);
+    const more = container.querySelector(
+      'details[aria-label="Más opciones del número"]',
+    ) as HTMLDetailsElement | null;
+    expect(more).not.toBeNull();
+    expect(more?.open).toBe(false);
+    for (const name of [
+      "Número conectado",
+      "Enviar mensaje de prueba",
+      "Número de contingencia",
+      "Costo de los mensajes",
+    ]) {
+      expect(
+        within(more as HTMLElement).getByRole("region", { name, hidden: true }),
+      ).toBeInTheDocument();
+    }
+    // Va al final: después de los números y de la Bandeja.
+    const order = Array.from(container.querySelectorAll("h2, details")).map((el) =>
+      el.tagName === "DETAILS" ? "details" : el.textContent,
+    );
+    const moreIdx = order.indexOf("details");
+    expect(moreIdx).toBeGreaterThan(order.indexOf("Números y cuentas por tienda"));
+    expect(moreIdx).toBeGreaterThan(order.indexOf("Bandeja de envío asistido"));
+  });
+
+  it("abre «Más opciones del número» solo si la contingencia no cargó", () => {
+    const { container } = render(
+      <ConnectionView {...connected({ contingency: { kind: "error", message: "boom" } })} />,
+    );
+    const more = container.querySelector(
+      'details[aria-label="Más opciones del número"]',
+    ) as HTMLDetailsElement;
+    expect(more.open).toBe(true);
+  });
+
+  it("pinta la Bandeja si la cola no tiene permiso, aunque no haya Solo app", () => {
+    render(
+      <ConnectionView {...connected({ assistedQueue: { kind: "forbidden" } })} />,
+    );
+    expect(screen.getByRole("region", { name: "Bandeja de envío asistido" })).toBeInTheDocument();
+  });
+
+  it("pinta la Bandeja aunque la cola falle, para no esconder avisos pendientes", () => {
+    render(
+      <ConnectionView
+        {...connected({ assistedQueue: { kind: "error", message: "boom" } as never })}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Bandeja de envío asistido" })).toBeInTheDocument();
+  });
+
+  it("deja la Bandeja de envío asistido después de Números y cuentas por tienda cuando hay avisos en cola", () => {
+    render(<ConnectionView {...connected()} />);
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent);
+    const stores = headings.indexOf("Números y cuentas por tienda");
+    const inbox = headings.indexOf("Bandeja de envío asistido");
+    expect(stores).toBeGreaterThanOrEqual(0);
+    expect(inbox).toBeGreaterThan(stores);
+  });
+
+  it("no pinta la Bandeja si la tienda no tiene número Solo app ni avisos en cola", () => {
+    render(
+      <ConnectionView
+        {...connected({
+          assistedQueue: {
+            kind: "ready",
+            data: { ...assistedQueueFixture, items: [], pendingTotal: 0 },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Bandeja de envío asistido" })).not.toBeInTheDocument();
+  });
+
+  it("pinta la Bandeja vacía si la tienda tiene un número Solo app", () => {
+    const appAccount = {
+      ...liviiAccountFixture,
+      id: "cred-app",
+      phone: "+51987000111",
+      connectionType: WHATSAPP_CONNECTION_TYPES.APP_MANUAL,
+      verifiedName: null,
+      isPrimary: true,
+    };
+    render(
+      <ConnectionView
+        {...connected({
+          accounts: { kind: "ready", data: [appAccount] },
+          assistedQueue: {
+            kind: "ready",
+            data: { ...assistedQueueFixture, items: [], pendingTotal: 0 },
+          },
+        })}
+      />,
+    );
+    const inbox = section("Bandeja de envío asistido");
+    expect(inbox).toHaveTextContent("No hay mensajes por enviar.");
+  });
+
+  it("muestra la tabla de lo que permite cada tipo", () => {
+    render(<ConnectionView {...connected()} />);
+    const table = within(section("Tipo de conexión")).getByRole("table", {
+      name: "Lo que permite cada tipo de conexión",
+    });
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    expect(table).toHaveTextContent("QR (no oficial)");
+  });
+});
+
+describe("Números y cuentas por tienda y Embedded Signup", () => {
   it("abre la conexión sin formularios propios de credenciales ni SMS y la bloquea sin configuración", async () => {
     const user = userEvent.setup({ delay: null });
     const view = connected();
     render(<ConnectionView {...view} />);
-    const stores = section("Números por tienda");
+    const stores = section("Números y cuentas por tienda");
     await user.click(within(stores).getByRole("button", { name: "Ver detalle de NOVA Home" }));
     expect(view.onStoreChange).toHaveBeenCalledWith("store-nova");
     await user.click(within(stores).getByRole("button", { name: "Conectar número de KUNCA" }));

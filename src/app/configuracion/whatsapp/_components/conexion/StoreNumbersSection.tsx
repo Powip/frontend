@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { WaCard, WaCardHeader } from "@/components/whatsapp/ui/WaCard";
 import { WaDot, WaPill } from "@/components/whatsapp/ui/WaPill";
@@ -31,6 +32,8 @@ interface StoreNumbersSectionProps {
   selectedStoreId: string | null;
   onSelectStore: (storeId: string) => void;
   onConnect: (storeId: string) => void;
+  /** Cuentas que no son número de WhatsApp (Instagram, Messenger, TikTok): van en la misma tarjeta. */
+  extra?: ReactNode;
 }
 
 export function StoreNumbersSection({
@@ -39,13 +42,14 @@ export function StoreNumbersSection({
   selectedStoreId,
   onSelectStore,
   onConnect,
+  extra,
 }: StoreNumbersSectionProps) {
   return (
     <WaCard aria-labelledby="store-numbers-title">
       <WaCardHeader
         titleId="store-numbers-title"
-        title="Números por tienda"
-        description="Cada tienda puede enviar desde su propio número. Si una tienda no tiene número, sus pedidos no generan avisos."
+        title="Números y cuentas por tienda"
+        description="Se conectan una vez y los usan avisos, Ventas por chat, Gestión CC y Pau. Si una tienda no tiene número, sus pedidos no generan avisos."
       />
       {stores.length === 0 ? (
         <p className="m-0 text-[13px] text-wa-muted">
@@ -166,6 +170,7 @@ export function StoreNumbersSection({
           })}
         </ul>
       )}
+      {extra}
     </WaCard>
   );
 }

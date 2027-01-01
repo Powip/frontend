@@ -4,6 +4,7 @@ import { Check, type LucideIcon, QrCode, Smartphone, UserRound, X, Zap } from "l
 import { useId } from "react";
 import { WaCard, WaCardHeader } from "@/components/whatsapp/ui/WaCard";
 import { WaPill, type WaTone } from "@/components/whatsapp/ui/WaPill";
+import { waTable, waTableWrap, waTd, waTh, waTr } from "@/components/whatsapp/ui/wa-classes";
 import {
   CONNECTION_TYPE_DEFINITIONS,
   type ConnectionTypeDefinition,
@@ -105,6 +106,117 @@ function TypeCard({
   );
 }
 
+const YES = "✓";
+const NO = "✗";
+
+/** Tabla del mockup v16_3: lo que permite cada tipo en POWIP. */
+const TYPE_MATRIX: {
+  name: string;
+  badge: string;
+  tone: WaTone;
+  note: string;
+  alerts: string;
+  inbox: string;
+  pau: string;
+  receipts: string;
+}[] = [
+  {
+    name: "API oficial",
+    badge: "Recomendado",
+    tone: "ok",
+    note: "Número dedicado; deja de funcionar en la app del celular",
+    alerts: "Automático",
+    inbox: YES,
+    pau: YES,
+    receipts: YES,
+  },
+  {
+    name: "API + app WhatsApp Business",
+    badge: "Mismo número",
+    tone: "info",
+    note: "No cambia de número · máx. 20 mensajes/seg · app v2.24.17+",
+    alerts: "Automático",
+    inbox: YES,
+    pau: YES,
+    receipts: YES,
+  },
+  {
+    name: "Solo app WhatsApp Business",
+    badge: "Envío manual",
+    tone: "warn",
+    note: "",
+    alerts: "Manual",
+    inbox: NO,
+    pau: NO,
+    receipts: NO,
+  },
+  {
+    name: "QR (no oficial)",
+    badge: "Riesgo",
+    tone: "err",
+    note: "",
+    alerts: NO,
+    inbox: "Solo responder",
+    pau: NO,
+    receipts: NO,
+  },
+];
+
+function TypeMatrix() {
+  return (
+    <div className="mt-5 min-w-0">
+      <p className="m-0 mb-2 text-[13px] text-wa-muted">Lo que permite cada tipo en POWIP</p>
+      <div className={waTableWrap}>
+        <table className={waTable} aria-label="Lo que permite cada tipo de conexión">
+          <thead>
+            <tr>
+              {["Tipo", "Avisos de envío", "Bandeja del CRM", "Pau", "Entregado / leído"].map(
+                (head) => (
+                  <th key={head} scope="col" className={waTh}>
+                    {head}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {TYPE_MATRIX.map((row) => (
+              <tr key={row.name} className={waTr}>
+                <td className={waTd}>
+                  <b>{row.name}</b>{" "}
+                  <WaPill tone={row.tone} className="align-middle">
+                    {row.badge}
+                  </WaPill>
+                  {row.note && <div className="text-xs text-wa-muted">{row.note}</div>}
+                </td>
+                {(
+                  [
+                    ["alerts", row.alerts],
+                    ["inbox", row.inbox],
+                    ["pau", row.pau],
+                    ["receipts", row.receipts],
+                  ] as const
+                ).map(([column, value]) => (
+                  <td key={column} className={waTd}>
+                    {value === YES || value === NO ? (
+                      <>
+                        <span aria-hidden="true">{value}</span>
+                        <span className="sr-only">{value === YES ? "Sí" : "No"}</span>
+                      </>
+                    ) : (
+                      value
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function ConnectionTypeSection({
   storeName,
   status,
@@ -143,6 +255,7 @@ export function ConnectionTypeSection({
           />
         ))}
       </ul>
+      <TypeMatrix />
       {blockedReason && <p className="m-0 mt-3 text-xs text-wa-muted">{blockedReason}</p>}
       <p role="status" className="m-0 mt-3 text-[13px] text-wa-fg empty:hidden">
         {notice}

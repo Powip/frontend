@@ -143,15 +143,21 @@ function ContingencyCard({
   header: ReactNode;
   status: ReactNode;
   left: ReactNode;
-  aside: ReactNode;
+  aside?: ReactNode;
 }) {
   return (
     <WaCard aria-labelledby="contingency-title">
       {header}
       {status}
-      <div className="grid grid-cols-1 gap-5 min-[900px]:grid-cols-2">
+      <div
+        className={
+          aside
+            ? "grid grid-cols-1 gap-5 min-[900px]:grid-cols-2"
+            : "grid grid-cols-1 gap-5"
+        }
+      >
         <div className="flex min-w-0 flex-col gap-3.5">{left}</div>
-        <div className="min-w-0">{aside}</div>
+        {aside ? <div className="min-w-0">{aside}</div> : null}
       </div>
     </WaCard>
   );

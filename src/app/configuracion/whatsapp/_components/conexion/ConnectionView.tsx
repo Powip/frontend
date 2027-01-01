@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WaDot, WaPill } from "@/components/whatsapp/ui/WaPill";
+import { WaPill } from "@/components/whatsapp/ui/WaPill";
 import { waSelectTrigger } from "@/components/whatsapp/ui/wa-classes";
 import {
   WHATSAPP_CONNECTION_STATES,
@@ -169,7 +169,6 @@ export function ConnectionView({
     WHATSAPP_PERMISSION_CODES.CONNECTION,
   );
   const pending = (handler: unknown) => (handler ? null : CONNECTION_PENDING_REASON);
-  const accountData = account.kind === "ready" ? account.data : null;
   const statusLabel =
     status.kind === "ready"
       ? describeConnectionStatus(status.data)
@@ -187,7 +186,6 @@ export function ConnectionView({
             status.data.needsNumberChoice
           ? "warn"
           : "err";
-
   if (stores.length === 0 || !store) {
     return (
       <StoreNumbersSection
@@ -201,8 +199,7 @@ export function ConnectionView({
   }
 
   const signupStore = signup ? stores.find((item) => item.id === signup.storeId) : null;
-  const appOnlyPhone =
-    accountData?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL ? accountData.phone : null;
+  const accountData = account.kind === "ready" ? account.data : null;
   const isAppOnly = accountData?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL;
   // El principal es el que envía los avisos de la tienda.
   const principal =
@@ -214,6 +211,26 @@ export function ConnectionView({
     !!principal && principal.connectionType !== WHATSAPP_CONNECTION_TYPES.APP_MANUAL;
 
   const numbers = accounts.kind === "ready" ? accounts.data : [];
+  // Bandeja de envío asistido: no está en el mockup, pero no se pierde. Aparece al final cuando
+  // la tienda tiene un número «Solo app», ya hay avisos en la cola (contingencia) o la cola no
+  // se pudo cargar (para que el error no quede oculto). Vacía y sin «Solo app» no hay nada que mostrar.
+  const appOnlyAccount =
+    accountData?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL
+      ? accountData
+      : numbers.find((item) => item.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL);
+  const appOnlyPhone = appOnlyAccount?.phone ?? null;
+  const showAssistedQueue =
+    !!appOnlyAccount ||
+    assistedQueue.kind === "error" ||
+    assistedQueue.kind === "forbidden" ||
+    assistedQueue.kind === "pending-integration" ||
+    (assistedQueue.kind === "ready" &&
+      (assistedQueue.data.items.length > 0 || (assistedQueue.data.pendingTotal ?? 0) > 0));
+  // Si algo de lo plegado no cargó (error, sin permiso, pendiente de integración), el bloque
+  // se abre solo para que el aviso no quede escondido, como se veía en producción.
+  const needsAttention = (state: { kind: string }) =>
+    state.kind === "error" || state.kind === "forbidden" || state.kind === "pending-integration";
+  const hasMoreOptionsProblem = [account, contingency, pricing, usage].some(needsAttention);
   const changeCandidates =
     change?.storeId === store.id
       ? numbers.filter((item) => item.connectionType !== change.target)
@@ -223,7 +240,7 @@ export function ConnectionView({
     if (!item.phone?.startsWith("+")) {
       setTypeNotice({
         storeId: store.id,
-        text: "Powip no tiene el teléfono de este número. Toca «Actualizar» y vuelve a intentar.",
+        text: "Powip no tiene el teléfono de este número. Abre «Más opciones del número», toca «Actualizar» y vuelve a intentar.",
       });
       return;
     }
@@ -287,32 +304,20 @@ export function ConnectionView({
             </SelectContent>
           </Select>
         </div>
-        <p role="status" className="m-0">
-          <span className="sr-only">Estado: </span>
-          {statusTone === "connected" ? (
-            <span className="inline-flex items-center gap-2 rounded-full border border-[color-mix(in_srgb,var(--wa-whatsapp)_30%,transparent)] bg-wa-whatsapp-soft px-3 py-[7px] text-[13px] font-semibold text-wa-whatsapp-dark">
-              <WaDot />
-              {statusLabel}
-            </span>
-          ) : (
+        {statusTone !== "connected" && (
+          <p role="status" className="m-0">
+            <span className="sr-only">Estado: </span>
             <WaPill
-              tone={statusTone === "neutral" ? "neutral" : statusTone}
+              tone={statusTone}
               className="whitespace-normal px-3 py-[7px] text-[13px]"
             >
               {statusLabel}
             </WaPill>
-          )}
-        </p>
+          </p>
+        )}
       </div>
 
-      <ConnectionTypeSection
-        key={`type-${store.id}`}
-        storeName={store.name}
-        status={status}
-        onSelect={accounts.kind === "ready" ? requestChange : undefined}
-        blockedReason={connectionPermission}
-        notice={typeNotice?.storeId === store.id ? typeNotice.text : null}
-      />
+      {renderNotificationNumber?.(store)}
 
       <StoreWhatsAppNumbersSection
         key={`numbers-${store.id}`}
@@ -336,38 +341,14 @@ export function ConnectionView({
         />
       )}
 
-      {otherChannels}
-
-      {renderNotificationNumber?.(store)}
-
-      <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <ConnectedNumberSection
-          key={`number-${store.id}`}
-          storeName={store.name}
-          account={account}
-          now={now}
-          blockedReason={combineBlockReasons(
-            pending(mutations.refresh && mutations.disconnect),
-            connectionPermission,
-          )}
-          mutations={mutations}
-          onConnect={() => setSignup({ storeId: store.id })}
-          onRetry={onRetry}
-        />
-        {!isAppOnly && (
-          <TestMessageSection
-            key={`test-${store.id}`}
-            accountId={accountData?.id ?? null}
-            templates={templates}
-            storeId={store.id}
-            testRun={testRun}
-            now={now}
-            blockedReason={combineBlockReasons(pending(mutations.sendTest), connectionPermission)}
-            sendTest={mutations.sendTest}
-            onTestStarted={setTestRun}
-          />
-        )}
-      </div>
+      <ConnectionTypeSection
+        key={`type-${store.id}`}
+        storeName={store.name}
+        status={status}
+        onSelect={accounts.kind === "ready" ? requestChange : undefined}
+        blockedReason={connectionPermission}
+        notice={typeNotice?.storeId === store.id ? typeNotice.text : null}
+      />
 
       <StoreNumbersSection
         stores={stores}
@@ -375,38 +356,87 @@ export function ConnectionView({
         selectedStoreId={store.id}
         onSelectStore={onStoreChange}
         onConnect={(id) => setSignup({ storeId: id })}
+        extra={otherChannels}
       />
 
-      <ContingencySection
-        settings={contingency}
-        agents={agents}
-        storeKey={store.id}
-        canEdit={canManage}
-        blockedReason={combineBlockReasons(
-          pending(mutations.saveContingency),
-          connectionPermission,
-        )}
-        onSave={mutations.saveContingency}
-        onRetry={onRetry}
-        aside={
-          <AssistedQueueSection
-            key={`assisted-${store.id}`}
-            queue={assistedQueue}
-            contingencyActive={
-              contingency.kind === "ready" ? (contingency.data?.active ?? null) : null
-            }
-            blockedReason={combineBlockReasons(
-              pending(mutations.markAssistedSent),
-              getPermissionBlockReason(effectivePermissions, WHATSAPP_PERMISSION_CODES.REPLY),
+      {showAssistedQueue && (
+        <AssistedQueueSection
+          key={`assisted-${store.id}`}
+          queue={assistedQueue}
+          contingencyActive={
+            contingency.kind === "ready" ? (contingency.data?.active ?? null) : null
+          }
+          blockedReason={combineBlockReasons(
+            pending(mutations.markAssistedSent),
+            getPermissionBlockReason(effectivePermissions, WHATSAPP_PERMISSION_CODES.REPLY),
+          )}
+          mutations={mutations}
+          appOnlyPhone={appOnlyPhone}
+          onRetry={onRetry}
+        />
+      )}
+
+      {/* Lo que el mockup no trae pero Powip ya tenía en producción: no se quita, queda plegado. */}
+      <details
+        open={hasMoreOptionsProblem}
+        aria-label="Más opciones del número"
+        className="group rounded-[14px] border border-wa-border bg-wa-surface"
+      >
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-[14px] px-[18px] py-3.5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-wa-primary [&::-webkit-details-marker]:hidden">
+          <span className="text-[15px] font-semibold">Más opciones del número</span>
+          <span className="text-xs text-wa-muted">
+            Estado del número, mensaje de prueba, contingencia y costo de los mensajes
+          </span>
+        </summary>
+        <div className="flex min-w-0 flex-col gap-5 p-4 pt-1">
+          <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <ConnectedNumberSection
+              key={`number-${store.id}`}
+              storeName={store.name}
+              account={account}
+              now={now}
+              blockedReason={combineBlockReasons(
+                pending(mutations.refresh && mutations.disconnect),
+                connectionPermission,
+              )}
+              mutations={mutations}
+              onConnect={() => setSignup({ storeId: store.id })}
+              onRetry={onRetry}
+            />
+            {!isAppOnly && (
+              <TestMessageSection
+                key={`test-${store.id}`}
+                accountId={accountData?.id ?? null}
+                templates={templates}
+                storeId={store.id}
+                testRun={testRun}
+                now={now}
+                blockedReason={combineBlockReasons(
+                  pending(mutations.sendTest),
+                  connectionPermission,
+                )}
+                sendTest={mutations.sendTest}
+                onTestStarted={setTestRun}
+              />
             )}
-            mutations={mutations}
-            appOnlyPhone={appOnlyPhone}
+          </div>
+
+          <ContingencySection
+            settings={contingency}
+            agents={agents}
+            storeKey={store.id}
+            canEdit={canManage}
+            blockedReason={combineBlockReasons(
+              pending(mutations.saveContingency),
+              connectionPermission,
+            )}
+            onSave={mutations.saveContingency}
             onRetry={onRetry}
           />
-        }
-      />
 
-      <MessagingCostSection pricing={pricing} usage={usage} now={now} onRetry={onRetry} />
+          <MessagingCostSection pricing={pricing} usage={usage} now={now} onRetry={onRetry} />
+        </div>
+      </details>
 
       {change && changeCandidates.length > 0 && (
         <ChangeConnectionTypeDialog

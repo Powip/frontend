@@ -135,6 +135,28 @@ describe("Avisos automáticos", () => {
     ).toBeInTheDocument();
   });
 
+  it("deja los cuatro avisos del mockup primero y los demás en «Otros avisos automáticos»", () => {
+    render(<SchedulingView {...onlyRules()} />);
+    const articles = screen.getAllByRole("article");
+    const names = ["Guía creada", "Pedido en camino", "Disponible en agencia", "En reparto hoy"];
+    for (const [index, name] of names.entries()) expect(articles[index]).toHaveTextContent(name);
+    const others = screen.getByText("Otros avisos automáticos").closest("details");
+    expect(others).not.toBeNull();
+    const inOthers = within(others as HTMLElement).getAllByRole("article");
+    expect(inOthers).toHaveLength(5);
+    for (const name of [
+      "Pedido entregado",
+      "Incidencia en el envío",
+      "Comprobante emitido",
+      "Encuesta post-entrega",
+      "Saldo pendiente",
+    ]) {
+      expect(within(others as HTMLElement).getByText(name)).toBeInTheDocument();
+    }
+    // Los cuatro del mockup no están dentro del bloque plegable.
+    for (const article of articles.slice(0, 4)) expect(others).not.toContainElement(article);
+  });
+
   it("al encender una regla abre la vista previa y no la activa", async () => {
     const user = userEvent.setup({ delay: null });
     render(<SchedulingView {...onlyRules()} />);
