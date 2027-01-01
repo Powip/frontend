@@ -2068,6 +2068,24 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
   });
 
   it("registra un adelanto desde el pedido y conserva el envío y el DNI sin guardar", async () => {
+    // Un DNI escrito a mano ahora busca solo (prendida por defecto): respuesta simulada.
+    (
+      jest.requireMock("@/features/identity-lookup/services/lookup-identity.service") as {
+        lookupIdentity: jest.Mock;
+      }
+    ).lookupIdentity.mockResolvedValue({
+      documentType: "DNI",
+      documentNumber: "87654321",
+      fullName: FOUND_CLIENT.fullName,
+      tradeName: null,
+      status: null,
+      condition: null,
+      address: null,
+      ubigeo: null,
+      district: null,
+      province: null,
+      department: null,
+    });
     renderPage();
     await screen.findByDisplayValue(FOUND_CLIENT.fullName);
 
@@ -2527,7 +2545,7 @@ describe("RegistrarVentaPage — un solo buscador de cliente", () => {
   });
 });
 
-describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empresa)", () => {
+describe("RegistrarVentaPage — búsqueda automática de DNI (prendida por defecto)", () => {
   const ENV_KEY = "NEXT_PUBLIC_IDENTITY_AUTO_LOOKUP_COMPANY_IDS";
   const { lookupIdentity } = jest.requireMock(
     "@/features/identity-lookup/services/lookup-identity.service",
@@ -2569,8 +2587,7 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     return screen.getByPlaceholderText("Número");
   }
 
-  it("empresa encendida: el DNI del cliente encontrado no busca; un DNI escrito llena el nombre sin clic", async () => {
-    process.env[ENV_KEY] = "company-1";
+  it("prendida por defecto (sin variable): el DNI del cliente encontrado no busca; un DNI escrito llena el nombre sin clic", async () => {
     const documentInput = await findClientWithDni();
     expect(documentInput).toHaveValue("45678912");
 
@@ -2588,7 +2605,8 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     expect(lookupIdentity.mock.calls[0][0]).toEqual({ documentType: "DNI", documentNumber: "45678913" });
   });
 
-  it("empresa apagada (por defecto): escribir un DNI válido no busca, como hoy", async () => {
+  it("con la variable en off: escribir un DNI válido no busca, solo el botón", async () => {
+    process.env[ENV_KEY] = "off";
     const documentInput = await findClientWithDni();
 
     fireEvent.change(documentInput, { target: { value: "45678913" } });
@@ -2598,7 +2616,7 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     expect(screen.getByDisplayValue(FOUND_CLIENT.fullName)).toBeInTheDocument();
   });
 
-  it("otra empresa en la lista no la enciende para esta", async () => {
+  it("con una lista que no incluye a esta empresa no busca", async () => {
     process.env[ENV_KEY] = "otra-empresa";
     const documentInput = await findClientWithDni();
 
@@ -2608,7 +2626,7 @@ describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empres
     expect(lookupIdentity).not.toHaveBeenCalled();
   });
 
-  it("\"*\" la enciende para todas: escribir el DNI con espacios busca una sola vez con el número limpio", async () => {
+  it("\"*\" la deja prendida para todas: escribir el DNI con espacios busca una sola vez con el número limpio", async () => {
     process.env[ENV_KEY] = "*";
     const documentInput = await findClientWithDni();
     await userEvent.clear(documentInput);

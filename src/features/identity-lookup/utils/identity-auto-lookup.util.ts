@@ -1,12 +1,13 @@
 /**
  * Búsqueda automática en RENIEC/SUNAT al completar un DNI o RUC válido.
  *
- * Las consultas al proveedor (APIsPERU) tienen cupo y costo para Powip, por eso es
- * opcional por empresa y viene apagada. Se enciende agregando el id de la
- * empresa a NEXT_PUBLIC_IDENTITY_AUTO_LOOKUP_COMPANY_IDS (lista separada por
- * comas; "*" la enciende para todas). Sin variable, o vacía, nadie la tiene
- * y todo sigue como antes: se busca solo con el botón.
- * Misma forma que NEXT_PUBLIC_WHATSAPP_ACCESS_EMAILS (config/permissions.config.ts).
+ * Viene PRENDIDA para todas las empresas: sin variable, o vacía, busca sola.
+ * NEXT_PUBLIC_IDENTITY_AUTO_LOOKUP_COMPANY_IDS solo sirve para cambiarlo:
+ *  - "off" (o "false"): apagada para todas; se busca solo con el botón.
+ *  - lista de ids separados por comas: solo esas empresas.
+ *  - "*": todas (igual que sin variable).
+ * Cada consulta al proveedor (APIsPERU) tiene costo, por eso la pantalla
+ * consulta una sola vez por número y solo lo que la persona teclea.
  */
 export const isIdentityAutoLookupEnabled = (
   companyId?: string | null,
@@ -16,7 +17,8 @@ export const isIdentityAutoLookupEnabled = (
     .split(",")
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
-  if (list.includes("*")) return true;
+  if (list.includes("off") || list.includes("false")) return false;
+  if (list.length === 0 || list.includes("*")) return true;
   return !!companyId && list.includes(companyId.trim().toLowerCase());
 };
 

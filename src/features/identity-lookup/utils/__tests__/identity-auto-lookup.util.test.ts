@@ -5,13 +5,22 @@ import {
 } from "../identity-auto-lookup.util";
 
 describe("isIdentityAutoLookupEnabled", () => {
-  it("queda apagada sin variable o con la variable vacía", () => {
-    expect(isIdentityAutoLookupEnabled("company-1", undefined)).toBe(false);
-    expect(isIdentityAutoLookupEnabled("company-1", "")).toBe(false);
-    expect(isIdentityAutoLookupEnabled("company-1", " , ")).toBe(false);
+  it("sin variable o con la variable vacía está prendida para todas", () => {
+    expect(isIdentityAutoLookupEnabled("company-1", undefined)).toBe(true);
+    expect(isIdentityAutoLookupEnabled("company-1", "")).toBe(true);
+    expect(isIdentityAutoLookupEnabled("company-1", " , ")).toBe(true);
+    expect(isIdentityAutoLookupEnabled(undefined, undefined)).toBe(true);
   });
 
-  it("se enciende solo para las empresas de la lista", () => {
+  it("off o false la apagan para todas, también si *", () => {
+    expect(isIdentityAutoLookupEnabled("company-1", "off")).toBe(false);
+    expect(isIdentityAutoLookupEnabled("company-1", " OFF ")).toBe(false);
+    expect(isIdentityAutoLookupEnabled("company-1", "false")).toBe(false);
+    expect(isIdentityAutoLookupEnabled("company-1", "company-1,off")).toBe(false);
+    expect(isIdentityAutoLookupEnabled(undefined, "off")).toBe(false);
+  });
+
+  it("con una lista, solo queda prendida para las empresas de la lista", () => {
     const raw = "company-1, COMPANY-2";
 
     expect(isIdentityAutoLookupEnabled("company-1", raw)).toBe(true);
@@ -19,7 +28,7 @@ describe("isIdentityAutoLookupEnabled", () => {
     expect(isIdentityAutoLookupEnabled("company-3", raw)).toBe(false);
   });
 
-  it("sin empresa en sesión queda apagada, salvo con *", () => {
+  it("con lista y sin empresa en sesión queda apagada, salvo con *", () => {
     expect(isIdentityAutoLookupEnabled(undefined, "company-1")).toBe(false);
     expect(isIdentityAutoLookupEnabled(null, "company-1")).toBe(false);
     expect(isIdentityAutoLookupEnabled(undefined, "*")).toBe(true);
