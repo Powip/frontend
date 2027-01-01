@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { AppOnlyNumberDialog } from "./AppOnlyNumberDialog";
 import { QrConnectDialog } from "./QrConnectDialog";
 import { QrSessionsSection } from "./QrSessionsSection";
+import { AssistedQueueSection } from "./AssistedQueueSection";
 import { ChangeConnectionTypeDialog, changeWarnings } from "./ChangeConnectionTypeDialog";
 import { ConnectionTypeSection } from "./ConnectionTypeSection";
 import { ConnectNumberDialog, type SignupPhase } from "./ConnectNumberDialog";
@@ -66,14 +67,15 @@ export interface ConnectionViewProps {
   account: ResourceState<WhatsAppAccount | null>;
   accounts: ResourceState<WhatsAppAccount[]>;
   agents: ResourceState<WhatsAppAgentOption[]>;
+  /** Bandeja de envío asistido: se pinta al final si la tienda tiene un número «Solo app» o avisos en cola. */
+  assistedQueue?: ResourceState<WhatsAppAssistedQueue>;
   /**
-   * Ya no se pintan: el mockup v16_3 no trae Número conectado, mensaje de prueba, contingencia,
-   * envío asistido ni costo. Siguen en el contrato para poder volver a ubicarlos.
+   * Ya no se pintan: el mockup v16_3 no trae Número conectado, mensaje de prueba, contingencia
+   * ni costo. Siguen en el contrato para poder volver a ubicarlos.
    */
   templates?: ResourceState<WhatsAppTemplate[]>;
   testRun?: WhatsAppTestRun | null;
   contingency?: ResourceState<WhatsAppContingencySettings | null>;
-  assistedQueue?: ResourceState<WhatsAppAssistedQueue>;
   pricing?: ResourceState<WhatsAppPricing>;
   usage?: ResourceState<WhatsAppUsageSummary>;
   signupAvailable: boolean;
@@ -103,6 +105,7 @@ export function ConnectionView({
   status,
   accounts,
   agents,
+  assistedQueue,
   signupAvailable,
   signupUnavailableReason,
   mutations,
@@ -156,6 +159,17 @@ export function ConnectionView({
     !!principal && principal.connectionType !== WHATSAPP_CONNECTION_TYPES.APP_MANUAL;
 
   const numbers = accounts.kind === "ready" ? accounts.data : [];
+  // Bandeja de envío asistido: no está en el mockup, pero no se pierde. Aparece al final cuando
+  // la tienda tiene un número «Solo app» o ya hay avisos en la cola (contingencia).
+  const appOnlyPhone =
+    principal?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL
+      ? (principal.phone ?? null)
+      : null;
+  const showAssistedQueue =
+    !!assistedQueue &&
+    (numbers.some((item) => item.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL) ||
+      (assistedQueue.kind === "ready" &&
+        (assistedQueue.data.items.length > 0 || (assistedQueue.data.pendingTotal ?? 0) > 0)));
   const changeCandidates =
     change?.storeId === store.id
       ? numbers.filter((item) => item.connectionType !== change.target)
@@ -272,6 +286,21 @@ export function ConnectionView({
         onConnect={(id) => setSignup({ storeId: id })}
         extra={otherChannels}
       />
+
+      {showAssistedQueue && assistedQueue && (
+        <AssistedQueueSection
+          key={`assisted-${store.id}`}
+          queue={assistedQueue}
+          contingencyActive={null}
+          blockedReason={combineBlockReasons(
+            pending(mutations.markAssistedSent),
+            getPermissionBlockReason(effectivePermissions, WHATSAPP_PERMISSION_CODES.REPLY),
+          )}
+          mutations={mutations}
+          appOnlyPhone={appOnlyPhone}
+          onRetry={onRetry}
+        />
+      )}
 
       {change && changeCandidates.length > 0 && (
         <ChangeConnectionTypeDialog

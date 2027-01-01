@@ -238,11 +238,57 @@ describe("Orden igual al mockup", () => {
       "Número conectado",
       "Enviar mensaje de prueba",
       "Número de contingencia",
-      "Bandeja de envío asistido",
       "Costo de los mensajes",
     ]) {
       expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
     }
+  });
+
+  it("deja la Bandeja de envío asistido después de Números y cuentas por tienda cuando hay avisos en cola", () => {
+    render(<ConnectionView {...connected()} />);
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent);
+    const stores = headings.indexOf("Números y cuentas por tienda");
+    const inbox = headings.indexOf("Bandeja de envío asistido");
+    expect(stores).toBeGreaterThanOrEqual(0);
+    expect(inbox).toBeGreaterThan(stores);
+  });
+
+  it("no pinta la Bandeja si la tienda no tiene número Solo app ni avisos en cola", () => {
+    render(
+      <ConnectionView
+        {...connected({
+          assistedQueue: {
+            kind: "ready",
+            data: { ...assistedQueueFixture, items: [], pendingTotal: 0 },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Bandeja de envío asistido" })).not.toBeInTheDocument();
+  });
+
+  it("pinta la Bandeja vacía si la tienda tiene un número Solo app", () => {
+    const appAccount = {
+      ...liviiAccountFixture,
+      id: "cred-app",
+      phone: "+51987000111",
+      connectionType: WHATSAPP_CONNECTION_TYPES.APP_MANUAL,
+      verifiedName: null,
+      isPrimary: true,
+    };
+    render(
+      <ConnectionView
+        {...connected({
+          accounts: { kind: "ready", data: [appAccount] },
+          assistedQueue: {
+            kind: "ready",
+            data: { ...assistedQueueFixture, items: [], pendingTotal: 0 },
+          },
+        })}
+      />,
+    );
+    const inbox = section("Bandeja de envío asistido");
+    expect(inbox).toHaveTextContent("No hay mensajes por enviar.");
   });
 
   it("muestra la tabla de lo que permite cada tipo", () => {
@@ -317,7 +363,7 @@ describe("Contingencia y bandeja asistida", () => {
   it("abrir WhatsApp no marca enviado ni baja el contador", async () => {
     const user = userEvent.setup({ delay: null });
     const markAssistedOpened = jest.fn().mockResolvedValue(undefined);
-    render(<LegacyCards {...connected({ mutations: { markAssistedOpened } })} />);
+    render(<ConnectionView {...connected({ mutations: { markAssistedOpened } })} />);
     const inbox = section("Bandeja de envío asistido");
     const link = within(inbox).getAllByRole("link", { name: /Abrir en WhatsApp/ })[0];
     expect(link).toHaveAttribute("href", "https://wa.me/51987111222?text=Hola%20Carlos");
@@ -334,7 +380,7 @@ describe("Contingencia y bandeja asistida", () => {
   });
 
   it("sin enlace de backend no ofrece abrir WhatsApp", () => {
-    render(<LegacyCards {...connected()} />);
+    render(<ConnectionView {...connected()} />);
     const inbox = section("Bandeja de envío asistido");
     expect(
       within(inbox).getByRole("button", { name: "Abrir en WhatsApp" }),

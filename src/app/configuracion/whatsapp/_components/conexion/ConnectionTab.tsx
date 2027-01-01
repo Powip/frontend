@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
+  actOnWhatsAppAssistedItem,
   assignWhatsAppNumber,
   connectAppOnlyWhatsAppNumber,
+  listWhatsAppAssistedQueue,
   listWhatsAppCoexistence,
   setPrimaryWhatsAppNumber,
   switchWhatsAppNumberToAppOnly,
@@ -20,8 +22,10 @@ import {
 } from "@/features/whatsapp/enums/whatsapp.enums";
 import { useWhatsAppStoreAgents } from "@/features/whatsapp/hooks/use-whatsapp-store-agents";
 import type {
+  WhatsAppAssistedQueue,
   WhatsAppConnectionStatus,
 } from "@/features/whatsapp/models/connection.model";
+import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
 import { resolveEffectivePermissions } from "@/features/whatsapp/utils/whatsapp-permissions.util";
 import {
   connectCustomWaba,
@@ -52,6 +56,20 @@ const toDate = (value: unknown): Date | null => {
   }
   return null;
 };
+
+/** Resultado de react-query → estado de recurso de la vista (sin datos inventados). */
+function toResource<T>(
+  query: { data: T | undefined; isError: boolean; error: unknown },
+  fallback: string,
+): ResourceState<T> {
+  if (query.data !== undefined) return { kind: "ready", data: query.data };
+  if (query.isError) {
+    const status = (query.error as { response?: { status?: number } } | null)?.response?.status;
+    if (status === 403) return { kind: "forbidden" } as ResourceState<T>;
+    return { kind: "error", message: fallback };
+  }
+  return { kind: "loading" };
+}
 
 const KNOWN_STATES = new Set<string>(Object.values(WHATSAPP_CONNECTION_STATES));
 const KNOWN_TYPES = new Set<string>(Object.values(WHATSAPP_CONNECTION_TYPES));
@@ -132,6 +150,19 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     staleTime: 5 * 60_000,
   });
 
+  // Bandeja de envío asistido (números «Solo app» y contingencia): se sigue cargando y se muestra
+  // al final de la pantalla cuando la tienda la necesita.
+  const assistedKey = ["whatsapp", "assisted-queue", activeStoreId ?? "none"] as const;
+  const assistedQuery = useQuery({
+    queryKey: assistedKey,
+    queryFn: () => listWhatsAppAssistedQueue(activeStoreId as string),
+    enabled: !!activeStoreId,
+    refetchInterval: 30_000,
+  });
+  const assistedQueue = toResource<WhatsAppAssistedQueue>(
+    assistedQuery,
+    "No se pudo cargar la bandeja de envío asistido.",
+  );
   const agents = useWhatsAppStoreAgents(activeStoreId, !!activeStoreId);
   // Coexistencia: números que siguen en la app del celular (historial una vez, en 24 h).
   const coexistenceQuery = useQuery({
@@ -226,6 +257,19 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
       await disconnectWhatsAppAccount(token, id);
       await reloadAfterChange();
     },
+    markAssistedOpened: async (itemId) => {
+      await actOnWhatsAppAssistedItem(itemId, "opened");
+      await queryClient.invalidateQueries({ queryKey: assistedKey });
+    },
+    // D-72: «Marcar enviado» es el único camino a enviado.
+    markAssistedSent: async (itemId) => {
+      await actOnWhatsAppAssistedItem(itemId, "mark-sent");
+      await queryClient.invalidateQueries({ queryKey: assistedKey });
+    },
+    discardAssisted: async ({ itemId, reason }) => {
+      await actOnWhatsAppAssistedItem(itemId, "discard", reason);
+      await queryClient.invalidateQueries({ queryKey: assistedKey });
+    },
     connectAppOnly: async ({ role, seller, ...input }) => {
       const saved = await connectAppOnlyWhatsAppNumber({
         ...input,
@@ -302,6 +346,7 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
       account={accountState}
       accounts={accountsState}
       agents={agents}
+      assistedQueue={assistedQueue}
       signupAvailable={signupAvailable}
       signupUnavailableReason={signupUnavailableReason}
       mutations={mutations}
