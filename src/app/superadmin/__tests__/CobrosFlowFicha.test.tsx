@@ -8,13 +8,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import type { CobroFlow, VistaPreviaNoCobrar } from "@/lib/superadmin/types";
-import { deshacerNoCobrar, noCobrarProximoMes, previsualizarNoCobrar } from "@/services/superadminActions";
-import { CobrosFlowFicha, estadoNoCobrar } from "../_components/CobrosFlowFicha";
+import { darDeBajaDuplicada, deshacerNoCobrar, noCobrarProximoMes, previsualizarNoCobrar } from "@/services/superadminActions";
+import { CobrosFlowFicha, estadoNoCobrar, otrasQueCobran } from "../_components/CobrosFlowFicha";
 
 jest.mock("@/services/superadminActions", () => ({
   noCobrarProximoMes: jest.fn(),
   deshacerNoCobrar: jest.fn(),
   previsualizarNoCobrar: jest.fn(),
+  darDeBajaDuplicada: jest.fn(),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -32,6 +33,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
 const mockMarcar = noCobrarProximoMes as jest.Mock;
 const mockDeshacer = deshacerNoCobrar as jest.Mock;
 const mockPrevia = previsualizarNoCobrar as jest.Mock;
+const mockBaja = darDeBajaDuplicada as jest.Mock;
 
 function errorHttp(status: number, data: unknown) {
   return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
@@ -102,6 +104,7 @@ beforeEach(() => {
   mockMarcar.mockReset();
   mockDeshacer.mockReset();
   mockPrevia.mockReset();
+  mockBaja.mockReset();
   mockPedido.mockReset();
   (toast.success as jest.Mock).mockReset();
   mockPrevia.mockResolvedValue(previa());
@@ -328,5 +331,66 @@ describe("DeshacerNoCobrarDialog", () => {
     fireEvent.click(within(dialogo).getByRole("button", { name: "Deshacer" }));
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Flow ya no tiene el cupón de este mes");
     expect(within(dialogo).queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Dar de baja solo esta (Flow duplicada)", () => {
+  const segunda = (over: Partial<CobroFlow> = {}) =>
+    cobro({ subscriptionId: "s2", flowSubscriptionId: "sus_demo00002", nextChargeDate: "2027-01-27", endDate: "2027-01-26", ...over });
+
+  it("con una sola Flow que cobra no ofrece el botón", () => {
+    const bloque = pintar([cobro()]);
+    expect(within(bloque).queryByRole("button", { name: "Dar de baja solo esta" })).not.toBeInTheDocument();
+  });
+
+  it("con dos que cobran, cada fila tiene su botón; con la otra ya dada de baja o sin renovar, no", () => {
+    const bloque = pintar([cobro(), segunda()]);
+    expect(within(bloque).getAllByRole("button", { name: "Dar de baja solo esta" })).toHaveLength(2);
+    expect(otrasQueCobran(cobro(), [cobro(), segunda({ canceling: true })])).toEqual([]);
+    expect(otrasQueCobran(cobro(), [cobro(), segunda({ autoRenewal: false })])).toEqual([]);
+    expect(otrasQueCobran(cobro(), [cobro(), segunda({ status: "CANCELED" })])).toEqual([]);
+    expect(otrasQueCobran(cobro(), [cobro(), segunda({ flowSubscriptionId: "sus_demo00001" })])).toEqual([]);
+    expect(otrasQueCobran(cobro({ canceling: true }), [cobro({ canceling: true }), segunda()])).toEqual([]);
+  });
+
+  it("la que ya tiene la baja programada lo muestra en la pastilla y no ofrece el botón", () => {
+    const bloque = pintar([cobro(), segunda({ canceling: true, canSkip: false })]);
+    const filas = within(bloque).getAllByRole("listitem");
+    expect(within(filas[1]).getByText("Baja el 26-01-2027")).toBeInTheDocument();
+    expect(within(bloque).queryByRole("button", { name: "Dar de baja solo esta" })).not.toBeInTheDocument();
+  });
+
+  it("el diálogo dice cuál se da de baja, cuál sigue cobrando y que no se deshace; manda requestId y motivo", async () => {
+    mockBaja.mockResolvedValue({ subscription: {}, payment: null });
+    const bloque = pintar([cobro(), segunda()]);
+    const filas = within(bloque).getAllByRole("listitem");
+    fireEvent.click(within(filas[1]).getByRole("button", { name: "Dar de baja solo esta" }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(
+      within(dialogo).getByText("Se da de baja: Basic · sus_demo00002. Flow no la vuelve a cobrar; lo ya pagado vale hasta el 26-01-2027"),
+    ).toBeInTheDocument();
+    expect(within(dialogo).getByText("Sigue cobrando: Basic · sus_demo00001")).toBeInTheDocument();
+    expect(within(dialogo).getByText("El acceso, el Courier y los RUC siguen con la que queda")).toBeInTheDocument();
+    expect(within(dialogo).getByText("El cliente no queda como que se va")).toBeInTheDocument();
+    expect(within(dialogo).getByText("No se puede deshacer: Flow no reactiva una suscripción cancelada.")).toBeInTheDocument();
+    const boton = within(dialogo).getByRole("button", { name: "Dar de baja esta" });
+    expect(boton).toBeDisabled();
+    escribirMotivo("Suscripción duplicada");
+    fireEvent.click(boton);
+    await waitFor(() => expect(mockBaja).toHaveBeenCalledWith("s2", { requestId: expect.stringMatching(/^00000000-/), reason: "Suscripción duplicada" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listo: sus_demo00002 no se vuelve a cobrar"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("si el backend dice que no hay otra Flow que cobre, muestra su texto", async () => {
+    mockBaja.mockRejectedValue(
+      errorHttp(409, { code: "NO_OTHER_FLOW", error: "No tiene otra suscripción de Flow que siga cobrando: esta no es un duplicado. Usá Dar de baja." }),
+    );
+    pintar([cobro(), segunda()]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Dar de baja solo esta" })[1]);
+    const dialogo = await screen.findByRole("dialog");
+    escribirMotivo();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Dar de baja esta" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("esta no es un duplicado");
   });
 });

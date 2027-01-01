@@ -191,6 +191,19 @@ export async function programarBaja(
   return data;
 }
 
+/**
+ * Da de baja al fin del período pagado SOLO esta suscripción de Flow, cuando el dueño tiene otra de Flow que sigue cobrando
+ * (una duplicada). No toca la otra ni los RUC. Sin otra que cobre da 409 `NO_OTHER_FLOW`. Repetirla con el mismo requestId
+ * devuelve lo ya hecho. Flow no reactiva una suscripción cancelada: no se puede deshacer.
+ */
+export async function darDeBajaDuplicada(
+  subscriptionId: string,
+  body: { requestId: string; reason: string },
+): Promise<ResultadoSuscripcion> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-duplicate`, body, ...argsDePaso());
+  return data;
+}
+
 /** Deshace una baja programada (solo una manual: la de Flow da 409 `FLOW_CANNOT_UNDO`). */
 export async function deshacerBaja(subscriptionId: string, body: { requestId: string; reason: string }): Promise<BajaDeshecha> {
   const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, { data: body, ...configDePaso() });
