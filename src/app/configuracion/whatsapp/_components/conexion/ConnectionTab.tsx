@@ -7,13 +7,21 @@ import {
   actOnWhatsAppAssistedItem,
   assignWhatsAppNumber,
   connectAppOnlyWhatsAppNumber,
+  getWhatsAppContingency,
+  getWhatsAppPricing,
+  getWhatsAppTestRunStatus,
+  getWhatsAppUsage,
   listWhatsAppAssistedQueue,
   listWhatsAppCoexistence,
+  sendWhatsAppAccountTest,
   setPrimaryWhatsAppNumber,
   switchWhatsAppNumberToAppOnly,
   syncWhatsAppAppData,
+  updateWhatsAppContingency,
 } from "@/features/whatsapp/api/connection-ops.api";
 import { getMyWhatsAppPermissions, grantedCodes } from "@/features/whatsapp/api/settings-ops.api";
+import { listWhatsAppTemplates } from "@/features/whatsapp/api/templates.api";
+import { isWhatsAppContractAvailable } from "@/features/whatsapp/constants/whatsapp-contracts";
 import {
   WHATSAPP_CONNECTION_STATES,
   WHATSAPP_CONNECTION_TYPES,
@@ -21,11 +29,18 @@ import {
   type WhatsAppConnectionType,
 } from "@/features/whatsapp/enums/whatsapp.enums";
 import { useWhatsAppStoreAgents } from "@/features/whatsapp/hooks/use-whatsapp-store-agents";
+import { toWhatsAppTemplate } from "@/features/whatsapp/mappers/to-whatsapp-template.mapper";
 import type {
   WhatsAppAssistedQueue,
   WhatsAppConnectionStatus,
+  WhatsAppContingencySettings,
+  WhatsAppPricing,
+  WhatsAppTestRun,
+  WhatsAppUsageSummary,
 } from "@/features/whatsapp/models/connection.model";
 import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
+import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
+import type { ContingencyValues } from "@/features/whatsapp/schemas/connection.schema";
 import { resolveEffectivePermissions } from "@/features/whatsapp/utils/whatsapp-permissions.util";
 import {
   connectCustomWaba,
@@ -150,8 +165,24 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     staleTime: 5 * 60_000,
   });
 
-  // Bandeja de envío asistido (números «Solo app» y contingencia): se sigue cargando y se muestra
-  // al final de la pantalla cuando la tienda la necesita.
+  // C-08/C-09 · uso del mes y tarifas de Meta
+  const usageQuery = useQuery({
+    queryKey: ["whatsapp", "usage", activeStoreId ?? "none"],
+    queryFn: () => getWhatsAppUsage(activeStoreId as string),
+    enabled: !!activeStoreId,
+  });
+  const pricingQuery = useQuery({
+    queryKey: ["whatsapp", "pricing"],
+    queryFn: getWhatsAppPricing,
+    staleTime: 10 * 60 * 1000,
+  });
+  // C-10 · contingencia; C-11 · bandeja de envío asistido
+  const contingencyKey = ["whatsapp", "contingency", activeStoreId ?? "none"] as const;
+  const contingencyQuery = useQuery({
+    queryKey: contingencyKey,
+    queryFn: () => getWhatsAppContingency(activeStoreId as string),
+    enabled: !!activeStoreId,
+  });
   const assistedKey = ["whatsapp", "assisted-queue", activeStoreId ?? "none"] as const;
   const assistedQuery = useQuery({
     queryKey: assistedKey,
@@ -159,10 +190,6 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     enabled: !!activeStoreId,
     refetchInterval: 30_000,
   });
-  const assistedQueue = toResource<WhatsAppAssistedQueue>(
-    assistedQuery,
-    "No se pudo cargar la bandeja de envío asistido.",
-  );
   const agents = useWhatsAppStoreAgents(activeStoreId, !!activeStoreId);
   // Coexistencia: números que siguen en la app del celular (historial una vez, en 24 h).
   const coexistenceQuery = useQuery({
@@ -170,6 +197,35 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     queryFn: listWhatsAppCoexistence,
     retry: false,
   });
+
+  const usage = toResource<WhatsAppUsageSummary>(usageQuery, "No se pudo cargar el uso del mes.");
+  const pricing = toResource<WhatsAppPricing>(pricingQuery, "No se pudieron cargar las tarifas.");
+  const contingency = toResource<WhatsAppContingencySettings | null>(
+    contingencyQuery,
+    "No se pudo cargar la contingencia.",
+  );
+  const assistedQueue = toResource<WhatsAppAssistedQueue>(
+    assistedQuery,
+    "No se pudo cargar la bandeja de envío asistido.",
+  );
+
+  // Plantillas de la empresa (C-12): el envío de prueba solo ofrece las aprobadas.
+  const templatesAvailable = isWhatsAppContractAvailable("templates");
+  const templatesQuery = useQuery({
+    queryKey: ["whatsapp", "templates"],
+    queryFn: listWhatsAppTemplates,
+    enabled: templatesAvailable,
+  });
+  const templates: ResourceState<WhatsAppTemplate[]> = useMemo(() => {
+    if (!templatesAvailable) return { kind: "pending-integration" };
+    if (templatesQuery.data) {
+      return { kind: "ready", data: templatesQuery.data.map(toWhatsAppTemplate) };
+    }
+    if (templatesQuery.isError) {
+      return { kind: "error", message: "No se pudieron cargar las plantillas." };
+    }
+    return { kind: "loading" };
+  }, [templatesAvailable, templatesQuery.data, templatesQuery.isError]);
 
   // Función para recargar la información de la tienda activa
   const loadConnectionData = async () => {
@@ -256,6 +312,40 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
       if (!id) return;
       await disconnectWhatsAppAccount(token, id);
       await reloadAfterChange();
+    },
+    // C-07 · envío de prueba por la cuenta conectada; luego se consulta su estado.
+    sendTest: async ({ accountId, phone, templateId }): Promise<WhatsAppTestRun> => {
+      if (!activeStoreId) throw new Error("Elige una tienda.");
+      return sendWhatsAppAccountTest(accountId, {
+        to: phone.replace(/\D/g, ""),
+        templateId,
+        storeId: activeStoreId,
+      });
+    },
+    refreshTest: getWhatsAppTestRunStatus,
+    saveContingency: async (values: ContingencyValues) => {
+      if (!activeStoreId) return;
+      const current = contingencyQuery.data ?? null;
+      await updateWhatsAppContingency(activeStoreId, current?.version ?? 0, {
+        enabled: values.enabled,
+        backupAccountId: current?.backupAccount?.id ?? null,
+        triggers: {
+          onRestrictedOrRed: values.onRestrictedOrRed,
+          onDailyLimit: values.onDailyLimit,
+          onConsecutiveFailures: {
+            enabled: values.failuresEnabled,
+            count: Number(values.failuresCount),
+            minutes: Number(values.failuresMinutes),
+          },
+          manualOnly: values.manualOnly,
+        },
+        sender: {
+          type: values.senderType,
+          userId: values.senderType === "user" ? values.senderUserId || null : null,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: contingencyKey });
+      await queryClient.invalidateQueries({ queryKey: ["whatsapp", "status"] });
     },
     markAssistedOpened: async (itemId) => {
       await actOnWhatsAppAssistedItem(itemId, "opened");
@@ -345,8 +435,13 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
       status={statusState}
       account={accountState}
       accounts={accountsState}
+      templates={templates}
+      testRun={null}
+      contingency={contingency}
       agents={agents}
       assistedQueue={assistedQueue}
+      pricing={pricing}
+      usage={usage}
       signupAvailable={signupAvailable}
       signupUnavailableReason={signupUnavailableReason}
       mutations={mutations}

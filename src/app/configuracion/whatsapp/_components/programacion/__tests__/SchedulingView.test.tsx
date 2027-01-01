@@ -115,21 +115,46 @@ describe("Programación sin backend", () => {
 });
 
 describe("Avisos automáticos", () => {
-  it("muestra solo los cuatro avisos del mockup, en su orden, con el resumen y los bloqueos de la plantilla", () => {
+  it("muestra las nueve reglas, el resumen y los bloqueos que informa la plantilla", () => {
     render(<SchedulingView {...onlyRules()} />);
-    const articles = screen.getAllByRole("article");
-    const names = ["Guía creada", "Pedido en camino", "Disponible en agencia", "En reparto hoy"];
-    expect(articles).toHaveLength(4);
-    for (const [index, name] of names.entries()) expect(articles[index]).toHaveTextContent(name);
-    for (const hidden of ["Pedido entregado", "Incidencia en el envío", "Comprobante emitido", "Encuesta post-entrega", "Saldo pendiente"]) {
-      expect(screen.queryByText(hidden)).not.toBeInTheDocument();
-    }
-    expect(screen.queryByText(/lo cobra Meta/)).not.toBeInTheDocument();
-    expect(screen.getByText("3 activos")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(9);
+    expect(screen.getByText("≈ S/ 220 al mes · lo cobra Meta")).toBeInTheDocument();
+    expect(screen.getByText("4 activos")).toBeInTheDocument();
+    expect(
+      within(ruleCard("Saldo pendiente")).getByText(/Falta la fecha de entrega estimada/),
+    ).toBeInTheDocument();
+    expect(
+      within(ruleCard("Encuesta post-entrega")).getByText(/está pausada en Meta/),
+    ).toBeInTheDocument();
     expect(
       within(ruleCard("Disponible en agencia")).getByText(/se sigue enviando la versión aprobada/),
     ).toBeInTheDocument();
     expect(within(ruleCard("Guía creada")).getByText("38 hoy · ≈ S/ 52/mes")).toBeInTheDocument();
+    expect(
+      within(ruleCard("Pedido entregado")).getByText("30 min después · respeta horario"),
+    ).toBeInTheDocument();
+  });
+
+  it("deja los cuatro avisos del mockup primero y los demás en «Otros avisos automáticos»", () => {
+    render(<SchedulingView {...onlyRules()} />);
+    const articles = screen.getAllByRole("article");
+    const names = ["Guía creada", "Pedido en camino", "Disponible en agencia", "En reparto hoy"];
+    for (const [index, name] of names.entries()) expect(articles[index]).toHaveTextContent(name);
+    const others = screen.getByText("Otros avisos automáticos").closest("details");
+    expect(others).not.toBeNull();
+    const inOthers = within(others as HTMLElement).getAllByRole("article");
+    expect(inOthers).toHaveLength(5);
+    for (const name of [
+      "Pedido entregado",
+      "Incidencia en el envío",
+      "Comprobante emitido",
+      "Encuesta post-entrega",
+      "Saldo pendiente",
+    ]) {
+      expect(within(others as HTMLElement).getByText(name)).toBeInTheDocument();
+    }
+    // Los cuatro del mockup no están dentro del bloque plegable.
+    for (const article of articles.slice(0, 4)) expect(others).not.toContainElement(article);
   });
 
   it("al encender una regla abre la vista previa y no la activa", async () => {
@@ -170,14 +195,8 @@ describe("Avisos automáticos", () => {
 
   it("con cero coincidencias lo dice y no ofrece pedidos actuales", async () => {
     const user = userEvent.setup({ delay: null });
-    const withoutMatches: SchedulingViewProps["getRulePreview"] = (rule) => {
-      const preview = getRulePreviewFixture(rule);
-      return preview.kind === "ready"
-        ? { kind: "ready", data: { ...preview.data, matchingOrders: 0 } }
-        : preview;
-    };
-    render(<SchedulingView {...onlyRules({ getRulePreview: withoutMatches })} />);
-    await user.click(within(ruleCard("Pedido en camino")).getByRole("switch"));
+    render(<SchedulingView {...onlyRules()} />);
+    await user.click(within(ruleCard("Comprobante emitido")).getByRole("switch"));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Hoy no hay pedidos que cumplan esta regla.");
     expect(
@@ -241,13 +260,8 @@ describe("Avisos automáticos", () => {
 
   it("marca valores guardados que ya no existen en el catálogo", async () => {
     const user = userEvent.setup({ delay: null });
-    const rules = rulesDataFixture.rules.map((rule) =>
-      rule.key === "guia_creada"
-        ? { ...rule, scope: { ...rule.scope, storeIds: ["store-livii", "store-eliminada"] } }
-        : rule,
-    );
-    render(<SchedulingView {...onlyRules({ rules: { kind: "ready", data: { ...rulesDataFixture, rules } } })} />);
-    const card = ruleCard("Guía creada");
+    render(<SchedulingView {...onlyRules()} />);
+    const card = ruleCard("Comprobante emitido");
     await user.click(within(card).getByText("A qué pedidos"));
     expect(
       within(card).getByRole("button", { name: "store-eliminada (no disponible)" }),

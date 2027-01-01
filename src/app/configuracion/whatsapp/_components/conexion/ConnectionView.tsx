@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -8,8 +8,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { WaPill } from "@/components/whatsapp/ui/WaPill";
 import { waSelectTrigger } from "@/components/whatsapp/ui/wa-classes";
 import {
+  WHATSAPP_CONNECTION_STATES,
   WHATSAPP_CONNECTION_TYPES,
   WHATSAPP_PERMISSION_CODES,
   type WhatsAppConnectionType,
@@ -29,6 +31,10 @@ import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp
 import type { WhatsAppEffectivePermissions } from "@/features/whatsapp/models/settings-tab.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
 import {
+  describeConnectionStatus,
+  resolveTestProgress,
+} from "@/features/whatsapp/utils/connection.util";
+import {
   combineBlockReasons,
   getPermissionBlockReason,
 } from "@/features/whatsapp/utils/whatsapp-permissions.util";
@@ -38,16 +44,20 @@ import { QrConnectDialog } from "./QrConnectDialog";
 import { QrSessionsSection } from "./QrSessionsSection";
 import { AssistedQueueSection } from "./AssistedQueueSection";
 import { ChangeConnectionTypeDialog, changeWarnings } from "./ChangeConnectionTypeDialog";
+import { ConnectedNumberSection } from "./ConnectedNumberSection";
 import { ConnectionTypeSection } from "./ConnectionTypeSection";
 import { ConnectNumberDialog, type SignupPhase } from "./ConnectNumberDialog";
+import { ContingencySection } from "./ContingencySection";
 import {
   CONNECTION_PENDING_REASON,
   type ConnectionMutations,
   SIGNUP_UNAVAILABLE_REASON,
 } from "./connection-types";
 import { ManualNumberDialog } from "./ManualNumberDialog";
+import { MessagingCostSection } from "./MessagingCostSection";
 import { StoreNumbersSection } from "./StoreNumbersSection";
 import { type AddNumberMode, StoreWhatsAppNumbersSection } from "./StoreWhatsAppNumbersSection";
+import { TestMessageSection } from "./TestMessageSection";
 
 const ADD_MODE_BY_TYPE: Record<WhatsAppConnectionType, AddNumberMode> = {
   [WHATSAPP_CONNECTION_TYPES.API]: "api",
@@ -66,18 +76,13 @@ export interface ConnectionViewProps {
   status: ResourceState<WhatsAppConnectionStatus>;
   account: ResourceState<WhatsAppAccount | null>;
   accounts: ResourceState<WhatsAppAccount[]>;
+  templates: ResourceState<WhatsAppTemplate[]>;
+  testRun: WhatsAppTestRun | null;
+  contingency: ResourceState<WhatsAppContingencySettings | null>;
   agents: ResourceState<WhatsAppAgentOption[]>;
-  /** Bandeja de envío asistido: se pinta al final si la tienda tiene un número «Solo app» o avisos en cola. */
-  assistedQueue?: ResourceState<WhatsAppAssistedQueue>;
-  /**
-   * Ya no se pintan: el mockup v16_3 no trae Número conectado, mensaje de prueba, contingencia
-   * ni costo. Siguen en el contrato para poder volver a ubicarlos.
-   */
-  templates?: ResourceState<WhatsAppTemplate[]>;
-  testRun?: WhatsAppTestRun | null;
-  contingency?: ResourceState<WhatsAppContingencySettings | null>;
-  pricing?: ResourceState<WhatsAppPricing>;
-  usage?: ResourceState<WhatsAppUsageSummary>;
+  assistedQueue: ResourceState<WhatsAppAssistedQueue>;
+  pricing: ResourceState<WhatsAppPricing>;
+  usage: ResourceState<WhatsAppUsageSummary>;
   signupAvailable: boolean;
   /** Qué falta para habilitar «Conectar con Facebook» (por defecto, el texto genérico). */
   signupUnavailableReason?: string;
@@ -101,11 +106,18 @@ export function ConnectionView({
   storeId,
   onStoreChange,
   now,
+  canManage,
   effectivePermissions,
   status,
+  account,
   accounts,
+  templates,
+  testRun: initialTestRun,
+  contingency,
   agents,
   assistedQueue,
+  pricing,
+  usage,
   signupAvailable,
   signupUnavailableReason,
   mutations,
@@ -130,12 +142,50 @@ export function ConnectionView({
     isCompanyDefault: boolean;
   } | null>(null);
   const [typeNotice, setTypeNotice] = useState<{ storeId: string; text: string } | null>(null);
+  const [testRun, setTestRun] = useState<WhatsAppTestRun | null>(initialTestRun);
+  const refreshTest = mutations.refreshTest;
+  const testInProgress =
+    !!testRun?.messageId && resolveTestProgress(testRun, now).kind === "in-progress";
+  // Mientras la prueba no llegue a leído/fallido, se consulta su estado cada 2 s.
+  useEffect(() => {
+    if (!refreshTest || !testInProgress || !testRun?.messageId) return;
+    const messageId = testRun.messageId;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      refreshTest(messageId)
+        .then((next) => {
+          if (!cancelled) setTestRun(next);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [refreshTest, testInProgress, testRun?.messageId]);
   const store = stores.find((item) => item.id === storeId) ?? null;
   const connectionPermission = getPermissionBlockReason(
     effectivePermissions,
     WHATSAPP_PERMISSION_CODES.CONNECTION,
   );
   const pending = (handler: unknown) => (handler ? null : CONNECTION_PENDING_REASON);
+  const statusLabel =
+    status.kind === "ready"
+      ? describeConnectionStatus(status.data)
+      : status.kind === "pending-integration"
+        ? "Estado de conexión pendiente de integración"
+        : status.kind === "loading"
+          ? "Cargando estado…"
+          : "Estado sin confirmar";
+  const statusTone =
+    status.kind !== "ready" || status.data.state === null
+      ? "neutral"
+      : status.data.state === WHATSAPP_CONNECTION_STATES.CONNECTED
+        ? "connected"
+        : status.data.state === WHATSAPP_CONNECTION_STATES.NAME_IN_REVIEW ||
+            status.data.needsNumberChoice
+          ? "warn"
+          : "err";
   if (stores.length === 0 || !store) {
     return (
       <StoreNumbersSection
@@ -149,6 +199,8 @@ export function ConnectionView({
   }
 
   const signupStore = signup ? stores.find((item) => item.id === signup.storeId) : null;
+  const accountData = account.kind === "ready" ? account.data : null;
+  const isAppOnly = accountData?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL;
   // El principal es el que envía los avisos de la tienda.
   const principal =
     accounts.kind === "ready"
@@ -160,16 +212,18 @@ export function ConnectionView({
 
   const numbers = accounts.kind === "ready" ? accounts.data : [];
   // Bandeja de envío asistido: no está en el mockup, pero no se pierde. Aparece al final cuando
-  // la tienda tiene un número «Solo app» o ya hay avisos en la cola (contingencia).
-  const appOnlyPhone =
-    principal?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL
-      ? (principal.phone ?? null)
-      : null;
+  // la tienda tiene un número «Solo app», ya hay avisos en la cola (contingencia) o la cola no
+  // se pudo cargar (para que el error no quede oculto). Vacía y sin «Solo app» no hay nada que mostrar.
+  const appOnlyAccount =
+    accountData?.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL
+      ? accountData
+      : numbers.find((item) => item.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL);
+  const appOnlyPhone = appOnlyAccount?.phone ?? null;
   const showAssistedQueue =
-    !!assistedQueue &&
-    (numbers.some((item) => item.connectionType === WHATSAPP_CONNECTION_TYPES.APP_MANUAL) ||
-      (assistedQueue.kind === "ready" &&
-        (assistedQueue.data.items.length > 0 || (assistedQueue.data.pendingTotal ?? 0) > 0)));
+    !!appOnlyAccount ||
+    assistedQueue.kind === "error" ||
+    (assistedQueue.kind === "ready" &&
+      (assistedQueue.data.items.length > 0 || (assistedQueue.data.pendingTotal ?? 0) > 0));
   const changeCandidates =
     change?.storeId === store.id
       ? numbers.filter((item) => item.connectionType !== change.target)
@@ -179,7 +233,7 @@ export function ConnectionView({
     if (!item.phone?.startsWith("+")) {
       setTypeNotice({
         storeId: store.id,
-        text: "Powip no tiene el teléfono de este número. Desconéctalo y vuelve a conectarlo.",
+        text: "Powip no tiene el teléfono de este número. Toca «Actualizar» y vuelve a intentar.",
       });
       return;
     }
@@ -243,6 +297,17 @@ export function ConnectionView({
             </SelectContent>
           </Select>
         </div>
+        {statusTone !== "connected" && (
+          <p role="status" className="m-0">
+            <span className="sr-only">Estado: </span>
+            <WaPill
+              tone={statusTone}
+              className="whitespace-normal px-3 py-[7px] text-[13px]"
+            >
+              {statusLabel}
+            </WaPill>
+          </p>
+        )}
       </div>
 
       {renderNotificationNumber?.(store)}
@@ -287,11 +352,13 @@ export function ConnectionView({
         extra={otherChannels}
       />
 
-      {showAssistedQueue && assistedQueue && (
+      {showAssistedQueue && (
         <AssistedQueueSection
           key={`assisted-${store.id}`}
           queue={assistedQueue}
-          contingencyActive={null}
+          contingencyActive={
+            contingency.kind === "ready" ? (contingency.data?.active ?? null) : null
+          }
           blockedReason={combineBlockReasons(
             pending(mutations.markAssistedSent),
             getPermissionBlockReason(effectivePermissions, WHATSAPP_PERMISSION_CODES.REPLY),
@@ -301,6 +368,67 @@ export function ConnectionView({
           onRetry={onRetry}
         />
       )}
+
+      {/* Lo que el mockup no trae pero Powip ya tenía en producción: no se quita, queda plegado. */}
+      <details
+        aria-label="Más opciones del número"
+        className="group rounded-[14px] border border-wa-border bg-wa-surface"
+      >
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-[14px] px-[18px] py-3.5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-wa-primary [&::-webkit-details-marker]:hidden">
+          <span className="text-[15px] font-semibold">Más opciones del número</span>
+          <span className="text-xs text-wa-muted">
+            Estado del número, mensaje de prueba, contingencia y costo de los mensajes
+          </span>
+        </summary>
+        <div className="flex min-w-0 flex-col gap-5 p-4 pt-1">
+          <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <ConnectedNumberSection
+              key={`number-${store.id}`}
+              storeName={store.name}
+              account={account}
+              now={now}
+              blockedReason={combineBlockReasons(
+                pending(mutations.refresh && mutations.disconnect),
+                connectionPermission,
+              )}
+              mutations={mutations}
+              onConnect={() => setSignup({ storeId: store.id })}
+              onRetry={onRetry}
+            />
+            {!isAppOnly && (
+              <TestMessageSection
+                key={`test-${store.id}`}
+                accountId={accountData?.id ?? null}
+                templates={templates}
+                storeId={store.id}
+                testRun={testRun}
+                now={now}
+                blockedReason={combineBlockReasons(
+                  pending(mutations.sendTest),
+                  connectionPermission,
+                )}
+                sendTest={mutations.sendTest}
+                onTestStarted={setTestRun}
+              />
+            )}
+          </div>
+
+          <ContingencySection
+            settings={contingency}
+            agents={agents}
+            storeKey={store.id}
+            canEdit={canManage}
+            blockedReason={combineBlockReasons(
+              pending(mutations.saveContingency),
+              connectionPermission,
+            )}
+            onSave={mutations.saveContingency}
+            onRetry={onRetry}
+          />
+
+          <MessagingCostSection pricing={pricing} usage={usage} now={now} onRetry={onRetry} />
+        </div>
+      </details>
 
       {change && changeCandidates.length > 0 && (
         <ChangeConnectionTypeDialog

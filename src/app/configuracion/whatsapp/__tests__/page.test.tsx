@@ -228,7 +228,10 @@ describe("WhatsAppSettingsPage", () => {
     // Con el backend conectado, muestra "Cargando estado…" mientras carga, o estado sin conexión
     expect(screen.queryByText(/Conectado ·|S\/ \d|USD \d/)).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Enviar prueba" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enviar prueba" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("el historial lee los envíos reales y sin envíos no inventa filas", async () => {

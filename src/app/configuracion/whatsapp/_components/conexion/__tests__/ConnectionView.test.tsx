@@ -20,7 +20,6 @@ import {
 import { conversationAgentsFixture } from "@/mocks/whatsapp/whatsapp-conversation.fixtures";
 import { schedulingTemplatesFixture } from "@/mocks/whatsapp/whatsapp-scheduling.fixtures";
 import { ConnectionView, type ConnectionViewProps } from "../ConnectionView";
-import { LegacyCards } from "./LegacyCards";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -79,7 +78,7 @@ const section = (name: string) => screen.getByRole("region", { name });
 describe("Conexión sin backend", () => {
   it("no da por desconectada ni conectada a la tienda y bloquea acciones", () => {
     render(<ConnectionView {...props()} />);
-    expect(screen.queryByText("Estado de conexión pendiente de integración")).not.toBeInTheDocument();
+    expect(screen.getByText("Estado de conexión pendiente de integración")).toBeInTheDocument();
     expect(within(section("Tipo de conexión")).queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText(/Desconectado|Sin conectar/)).not.toBeInTheDocument();
   });
@@ -144,7 +143,7 @@ describe("Tipo de conexión", () => {
 
 describe("Número conectado", () => {
   it("muestra los datos de Meta y copia IDs", () => {
-    render(<LegacyCards {...connected()} />);
+    render(<ConnectionView {...connected()} />);
     const number = section("Número conectado");
     expect(within(number).getByText("LIVII Store")).toBeInTheDocument();
     expect(within(number).getByText("Alta")).toBeInTheDocument();
@@ -157,7 +156,7 @@ describe("Número conectado", () => {
 
   it("los datos faltantes dicen «Sin dato» y no se convierten en cero", () => {
     render(
-      <LegacyCards
+      <ConnectionView
         {...connected({ account: { kind: "ready", data: partialAccountFixture } })}
       />,
     );
@@ -170,7 +169,7 @@ describe("Número conectado", () => {
 
   it("con el reinicio vencido no inventa uno nuevo", () => {
     render(
-      <LegacyCards
+      <ConnectionView
         {...connected({ account: { kind: "ready", data: redQualityAccountFixture } })}
       />,
     );
@@ -180,7 +179,7 @@ describe("Número conectado", () => {
 
   it("desconectar pide confirmación con su efecto y queda bloqueado", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<LegacyCards {...connected()} />);
+    render(<ConnectionView {...connected()} />);
     await user.click(
       within(section("Número conectado")).getByRole("button", { name: "Desconectar" }),
     );
@@ -197,7 +196,7 @@ describe("Número conectado", () => {
 
 describe("Mensaje de prueba", () => {
   it("con una prueba en curso no permite otra", () => {
-    render(<LegacyCards {...connected({ testRun: testRunFixtures.queued })} />);
+    render(<ConnectionView {...connected({ testRun: testRunFixtures.queued })} />);
     const test = section("Enviar mensaje de prueba");
     expect(within(test).getByRole("button", { name: "Enviar prueba" })).toHaveAccessibleDescription(
       /Pendiente de integración/,
@@ -208,12 +207,12 @@ describe("Mensaje de prueba", () => {
   });
 
   it("termina en entregado aunque Leído no llegue", () => {
-    render(<LegacyCards {...connected({ testRun: testRunFixtures.deliveredWithoutRead })} />);
+    render(<ConnectionView {...connected({ testRun: testRunFixtures.deliveredWithoutRead })} />);
     expect(screen.getByText(/«Leído» puede no aparecer.*la prueba terminó/)).toBeInTheDocument();
   });
 
   it("muestra el fallo informado", () => {
-    render(<LegacyCards {...connected({ testRun: testRunFixtures.failed })} />);
+    render(<ConnectionView {...connected({ testRun: testRunFixtures.failed })} />);
     expect(within(section("Enviar mensaje de prueba")).getByRole("alert")).toHaveTextContent(
       "El número no tiene WhatsApp.",
     );
@@ -221,27 +220,49 @@ describe("Mensaje de prueba", () => {
 });
 
 describe("Orden igual al mockup", () => {
-  it("no repite la insignia de estado junto al selector de tienda", () => {
+  it("no repite la insignia de estado junto al selector cuando ya está conectada", () => {
     render(<ConnectionView {...connected()} />);
     expect(screen.queryByRole("status", { name: /Estado/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
   });
 
-  it("deja Tipo de conexión antes de Números y cuentas por tienda y no pinta las cards que el mockup no trae", () => {
+  it("deja Tipo de conexión antes de Números y cuentas por tienda", () => {
     render(<ConnectionView {...connected()} />);
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     const type = headings.indexOf("Tipo de conexión");
     const stores = headings.indexOf("Números y cuentas por tienda");
     expect(type).toBeGreaterThanOrEqual(0);
     expect(stores).toBeGreaterThan(type);
+  });
+
+  it("conserva estado del número, mensaje de prueba, contingencia y costos en «Más opciones del número»", () => {
+    const { container } = render(<ConnectionView {...connected()} />);
+    const more = container.querySelector('details[aria-label="Más opciones del número"]');
+    expect(more).not.toBeNull();
+    expect(more).toHaveTextContent("Más opciones del número");
     for (const name of [
       "Número conectado",
       "Enviar mensaje de prueba",
       "Número de contingencia",
       "Costo de los mensajes",
     ]) {
-      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+      expect(within(more as HTMLElement).getByRole("region", { name, hidden: true })).toBeInTheDocument();
     }
+    // Van al final de la pestaña, después de los números y de la Bandeja.
+    const all = Array.from(container.querySelectorAll("section, details"));
+    const moreIdx = all.indexOf(more as Element);
+    const storesIdx = all.findIndex((el) => el.getAttribute("aria-label") === "Números y cuentas por tienda" || el.querySelector("h2")?.textContent === "Números y cuentas por tienda");
+    expect(storesIdx).toBeGreaterThanOrEqual(0);
+    expect(moreIdx).toBeGreaterThan(storesIdx);
+  });
+
+  it("pinta la Bandeja aunque la cola falle, para no esconder avisos pendientes", () => {
+    render(
+      <ConnectionView
+        {...connected({ assistedQueue: { kind: "error", message: "boom" } as never })}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Bandeja de envío asistido" })).toBeInTheDocument();
   });
 
   it("deja la Bandeja de envío asistido después de Números y cuentas por tienda cuando hay avisos en cola", () => {
@@ -389,7 +410,7 @@ describe("Contingencia y bandeja asistida", () => {
 
   it("muestra la contingencia activa y valida motivos excluyentes", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<LegacyCards {...connected()} />);
+    render(<ConnectionView {...connected()} />);
     const contingency = section("Número de contingencia");
     expect(contingency).toHaveTextContent(/Contingencia activa desde 08\/10\/2026 10:15/);
     await user.click(
@@ -408,14 +429,14 @@ describe("Contingencia y bandeja asistida", () => {
 
 describe("Costos", () => {
   it("muestra fuente y vigencia, y avisa si no están verificadas", () => {
-    const { rerender } = render(<LegacyCards {...connected()} />);
+    const { rerender } = render(<ConnectionView {...connected()} />);
     const cost = section("Costo de los mensajes");
     expect(cost).toHaveTextContent(
       /vigentes desde 01\/10\/2026 · fuente: Fuente de ejemplo para Storybook/,
     );
     expect(within(cost).queryByText(/no verificadas/)).not.toBeInTheDocument();
     rerender(
-      <LegacyCards {...connected({ pricing: { kind: "ready", data: stalePricingFixture } })} />,
+      <ConnectionView {...connected({ pricing: { kind: "ready", data: stalePricingFixture } })} />,
     );
     expect(
       within(section("Costo de los mensajes")).getByText(/no verificadas recientemente/),
