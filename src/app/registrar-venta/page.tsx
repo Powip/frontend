@@ -1208,6 +1208,8 @@ function RegistrarVentaContent() {
     keepVariantIds?: ReadonlySet<string>;
   } | null>(null);
   const choosingSeq = useRef(0);
+  // DNI/RUC ya buscados en RENIEC/SUNAT en esta pantalla: no se pagan dos veces.
+  const identityLookedUpKeys = useRef(new Set<string>());
 
   const qtyInCartByVariant = useCallback(
     (variantId: string) =>
@@ -3419,6 +3421,7 @@ function RegistrarVentaContent() {
                               className="mt-1"
                               documentType={clientForm.documentType}
                               documentNumber={clientForm.documentNumber}
+                              lookedUpKeys={identityLookedUpKeys.current}
                               autoLookup={
                                 identityAutoLookup &&
                                 clientForm.documentNumber === typedDocumentNumber

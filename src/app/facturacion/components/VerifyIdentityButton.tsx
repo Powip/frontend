@@ -41,6 +41,14 @@ interface VerifyIdentityButtonProps {
    * que escribió la persona, no los que llegan precargados).
    */
   autoLookup?: boolean;
+  /**
+   * Números ya buscados (tipo:número). Si el padre lo pasa, la lista
+   * sobrevive cuando este botón se desmonta y vuelve a montarse (cambiar
+   * el tipo de documento, buscar otro cliente, reintentar una emisión) y
+   * no se paga dos veces por el mismo número. Sin él, vive solo mientras
+   * el botón está montado.
+   */
+  lookedUpKeys?: Set<string>;
 }
 
 /** Espera corta tras el último dígito, por si la persona sigue corrigiendo. */
@@ -60,11 +68,14 @@ export function VerifyIdentityButton({
   onVerified,
   className,
   autoLookup = false,
+  lookedUpKeys,
 }: VerifyIdentityButtonProps) {
   const lookupIdentity = useLookupIdentity();
   // Números ya buscados (tipo:número), con clic o solos: la búsqueda
   // automática no repite ninguno.
-  const lookedUpKeysRef = useRef(new Set<string>());
+  const ownKeysRef = useRef(new Set<string>());
+  const lookedUpKeysRef = useRef(ownKeysRef.current);
+  lookedUpKeysRef.current = lookedUpKeys ?? ownKeysRef.current;
   // Número en pantalla ahora: una respuesta que llega tarde, de un número
   // que ya cambió, no pisa los datos.
   const currentKeyRef = useRef<string | null>(null);
@@ -102,11 +113,12 @@ export function VerifyIdentityButton({
       { documentType: type, documentNumber: number },
       {
         onSuccess: (result) => {
-          if (currentKeyRef.current !== key) return;
+          if (autoLookup && currentKeyRef.current !== key) return;
           onVerified(result);
           toast.success(`Datos encontrados: ${result.fullName}`);
         },
         onError: (error) => {
+          if (autoLookup && currentKeyRef.current !== key) return;
           toast.error(getIdentityLookupErrorMessage(error));
         },
       },

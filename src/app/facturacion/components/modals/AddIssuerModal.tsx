@@ -1,7 +1,7 @@
 "use client";
 
 import { Building2, CreditCard, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +72,8 @@ export function AddIssuerModal({
   initialValues,
   paidUntil = null,
 }: AddIssuerModalProps) {
+  // RUC ya buscados en SUNAT: no se pagan dos veces.
+  const lookedUpKeys = useRef(new Set<string>());
   const [ruc, setRuc] = useState("");
   const [razonSocial, setRazonSocial] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +170,7 @@ export function AddIssuerModal({
             <VerifyIdentityButton
               documentType={IDENTITY_LOOKUP_DOCUMENT_TYPES.RUC}
               documentNumber={ruc}
+              lookedUpKeys={lookedUpKeys.current}
               // Aquí el RUC siempre lo escribe la persona (bloqueado = sin botón).
               autoLookup={identityAutoLookupEnabled}
               onVerified={(result) => {

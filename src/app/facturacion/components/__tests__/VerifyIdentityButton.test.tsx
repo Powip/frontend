@@ -42,6 +42,7 @@ interface Props {
   documentNumber: string;
   documentType?: IdentityLookupDocumentType | null;
   autoLookup?: boolean;
+  lookedUpKeys?: Set<string>;
   onVerified?: (result: IdentityLookupResult) => void;
 }
 
@@ -56,6 +57,7 @@ function setup() {
     documentNumber,
     documentType = IDENTITY_LOOKUP_DOCUMENT_TYPES.DNI,
     autoLookup,
+    lookedUpKeys,
     onVerified: handler = onVerified,
   }: Props) =>
     wrap(
@@ -63,6 +65,7 @@ function setup() {
         documentType={documentType}
         documentNumber={documentNumber}
         autoLookup={autoLookup}
+        lookedUpKeys={lookedUpKeys}
         // Función nueva en cada render, como hacen los formularios reales.
         onVerified={(result) => handler(result)}
       />,
@@ -139,6 +142,33 @@ describe("VerifyIdentityButton - búsqueda automática", () => {
     await waitPastDelay();
 
     expect(lookupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("con la lista del padre no repite el número al desmontar y volver a montar el botón", async () => {
+    const { view } = setup();
+    const lookedUpKeys = new Set<string>();
+    const first = view({ documentNumber: "45678912", autoLookup: true, lookedUpKeys });
+    await waitPastDelay();
+    await waitFor(() => expect(lookupMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    view({ documentNumber: "45678912", autoLookup: true, lookedUpKeys });
+    await waitPastDelay();
+
+    expect(lookupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin la lista del padre, un botón nuevo sí busca (solo vive mientras está montado)", async () => {
+    const { view } = setup();
+    const first = view({ documentNumber: "45678912", autoLookup: true });
+    await waitPastDelay();
+    await waitFor(() => expect(lookupMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    view({ documentNumber: "45678912", autoLookup: true });
+    await waitPastDelay();
+
+    await waitFor(() => expect(lookupMock).toHaveBeenCalledTimes(2));
   });
 
   it("un número distinto sí hace una búsqueda nueva", async () => {

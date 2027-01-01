@@ -229,6 +229,8 @@ export default function EmitirComprobanteModal({
   const [mode, setMode] = useState<EmissionMode>("full");
   const [prepaymentAmountInput, setPrepaymentAmountInput] = useState("");
   const isSubmittingRef = useRef(false);
+  // DNI/RUC ya buscados en RENIEC/SUNAT: no se pagan dos veces (p. ej. al reintentar).
+  const identityLookedUpKeys = useRef(new Set<string>());
   const orderPrepayments = useOrderPrepayments(String(sale.id), isOpen);
 
   const documentType = useWatch({
@@ -739,6 +741,7 @@ export default function EmitirComprobanteModal({
                         <VerifyIdentityButton
                           documentType={toIdentityLookupDocumentType(customerIdentityDocumentType)}
                           documentNumber={customerIdentityDocumentNumber}
+                          lookedUpKeys={identityLookedUpKeys.current}
                           autoLookup={
                             identityAutoLookupEnabled &&
                             customerIdentityDocumentNumber === typedIdentityDocumentNumber
