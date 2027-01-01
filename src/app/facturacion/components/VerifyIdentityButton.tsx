@@ -36,9 +36,10 @@ interface VerifyIdentityButtonProps {
    * Busca solo, sin clic, en cuanto el número tiene formato válido (DNI 8
    * dígitos, RUC 11). Una sola vez por número: re-renders, volver a escribir
    * el mismo número o un error no disparan otra búsqueda; para reintentar
-   * queda el botón. Apagado por defecto: cada búsqueda tiene costo, y quien
-   * lo usa decide cuándo encenderlo (ajuste por empresa y solo para números
-   * que escribió la persona, no los que llegan precargados).
+   * queda el botón. Apagado por defecto en este componente: cada búsqueda
+   * tiene costo, y quien lo usa decide cuándo encenderlo (las pantallas de
+   * Powip lo prenden, salvo ajuste "off" o lista por empresa, y solo para
+   * números que escribió la persona, no los que llegan precargados).
    */
   autoLookup?: boolean;
   /**

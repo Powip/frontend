@@ -472,6 +472,24 @@ const MOCK_AUTH = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // La búsqueda automática de DNI/RUC viene prendida: todo número válido que
+  // se escriba consulta (simulado, nunca sale a la red).
+  (
+    jest.requireMock("@/features/identity-lookup/services/lookup-identity.service") as {
+      lookupIdentity: jest.Mock;
+    }
+  ).lookupIdentity.mockImplementation(async (query: { documentType: string; documentNumber: string }) => ({
+    ...query,
+    fullName: "NOMBRE OFICIAL DE PRUEBA",
+    tradeName: null,
+    status: null,
+    condition: null,
+    address: null,
+    ubigeo: null,
+    district: null,
+    province: null,
+    department: null,
+  }));
   mockStoreAccounts = [];
   mockUseRouter.mockReturnValue({
     push: mockRouterPush,
@@ -2068,24 +2086,6 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
   });
 
   it("registra un adelanto desde el pedido y conserva el envío y el DNI sin guardar", async () => {
-    // Un DNI escrito a mano ahora busca solo (prendida por defecto): respuesta simulada.
-    (
-      jest.requireMock("@/features/identity-lookup/services/lookup-identity.service") as {
-        lookupIdentity: jest.Mock;
-      }
-    ).lookupIdentity.mockResolvedValue({
-      documentType: "DNI",
-      documentNumber: "87654321",
-      fullName: FOUND_CLIENT.fullName,
-      tradeName: null,
-      status: null,
-      condition: null,
-      address: null,
-      ubigeo: null,
-      district: null,
-      province: null,
-      department: null,
-    });
     renderPage();
     await screen.findByDisplayValue(FOUND_CLIENT.fullName);
 
