@@ -161,6 +161,7 @@ import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
+import { isIdentityAutoLookupEnabled } from "@/features/identity-lookup/utils/identity-auto-lookup.util";
 import {
   isClientDocumentRequired,
   validateClientDocument,
@@ -410,6 +411,10 @@ function RegistrarVentaContent() {
   const [queryHint, setQueryHint] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
+  // Último número que la persona escribió a mano: la búsqueda automática
+  // en RENIEC/SUNAT solo corre para ese, no para el que llega precargado
+  // (cliente encontrado, lead), así no gasta ni pisa el nombre guardado.
+  const [typedDocumentNumber, setTypedDocumentNumber] = useState<string | null>(null);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
   // Segunda dirección del pedido (opcional) y cuál de las dos es el destino. Ventas lo decide aquí.
   const [secondAddress, setSecondAddress] = useState<AddressForm | null>(null);
@@ -627,6 +632,7 @@ function RegistrarVentaContent() {
   const canRecordOrderPayment = hasPermission("CREATE_SALE") || hasPermission("APPROVE_PAYMENTS");
 
   const companyId = auth?.company?.id;
+  const identityAutoLookup = isIdentityAutoLookupEnabled(companyId);
   const userId = auth?.user.id;
   const trackedSaleKey = saleOperationKey(companyId ?? "", userId ?? "", orderId);
   useEffect(() => {
@@ -1202,6 +1208,8 @@ function RegistrarVentaContent() {
     keepVariantIds?: ReadonlySet<string>;
   } | null>(null);
   const choosingSeq = useRef(0);
+  // DNI/RUC ya buscados en RENIEC/SUNAT en esta pantalla: no se pagan dos veces.
+  const identityLookedUpKeys = useRef(new Set<string>());
 
   const qtyInCartByVariant = useCallback(
     (variantId: string) =>
@@ -1394,6 +1402,7 @@ function RegistrarVentaContent() {
     setSearchState("idle");
     setClientForm(emptyClientForm);
     setOriginalClient(null);
+    setTypedDocumentNumber(null);
   };
 
   const resetForm = () => {
@@ -1406,6 +1415,7 @@ function RegistrarVentaContent() {
     setSearchState("idle");
     setClientForm(emptyClientForm);
     setOriginalClient(null);
+    setTypedDocumentNumber(null);
 
     // Productos
     setProductQuery("");
@@ -3332,10 +3342,13 @@ function RegistrarVentaContent() {
                                 documentNumber: "",
                               });
                             } else {
+                              const cleaned = cleanDocumentOnTypeChange(v, clientForm.documentNumber);
+                              // Si el número lo escribió la persona, al limpiarlo por el cambio de tipo sigue siendo suyo.
+                              if (typedDocumentNumber === clientForm.documentNumber) setTypedDocumentNumber(cleaned);
                               setClientForm({
                                 ...clientForm,
                                 documentType: v as DocumentType,
-                                documentNumber: cleanDocumentOnTypeChange(v, clientForm.documentNumber),
+                                documentNumber: cleaned,
                               });
                             }
                             if (clientErrors.documentType) {
@@ -3382,10 +3395,13 @@ function RegistrarVentaContent() {
                           value={clientForm.documentNumber}
                           className={clientErrors.documentNumber ? "border-destructive" : ""}
                           onChange={(e) => {
+                            const cleaned = cleanDocumentInput(clientForm.documentType, e.target);
                             setClientForm({
                               ...clientForm,
-                              documentNumber: cleanDocumentInput(clientForm.documentType, e.target),
+                              documentNumber: cleaned,
                             });
+                            // Se guarda el número ya limpio (igual que el formulario) para poder compararlo.
+                            setTypedDocumentNumber(cleaned);
                             if (clientErrors.documentNumber) {
                               setClientErrors({
                                 ...clientErrors,
@@ -3405,6 +3421,11 @@ function RegistrarVentaContent() {
                               className="mt-1"
                               documentType={clientForm.documentType}
                               documentNumber={clientForm.documentNumber}
+                              lookedUpKeys={identityLookedUpKeys.current}
+                              autoLookup={
+                                identityAutoLookup &&
+                                clientForm.documentNumber === typedDocumentNumber
+                              }
                               onVerified={(result) =>
                                 // RENIEC/SUNAT devuelven el nombre o la razón social oficial.
                                 setClientForm((prev) => ({ ...prev, fullName: result.fullName }))

@@ -1,7 +1,7 @@
 "use client";
 
 import { Building2, CreditCard, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { IDENTITY_LOOKUP_DOCUMENT_TYPES } from "@/features/identity-lookup/enums/identity-lookup.enums";
+import { useIdentityAutoLookupEnabled } from "@/features/identity-lookup/hooks/use-identity-auto-lookup-enabled";
 import { formatSoles } from "@/features/sunat/extra-ruc/utils/ruc-slots";
 
 /** El RUC de SUNAT: 11 dígitos y empieza con 10 o 20 (igual que el mockup). */
@@ -71,9 +72,12 @@ export function AddIssuerModal({
   initialValues,
   paidUntil = null,
 }: AddIssuerModalProps) {
+  // RUC ya buscados en SUNAT: no se pagan dos veces.
+  const lookedUpKeys = useRef(new Set<string>());
   const [ruc, setRuc] = useState("");
   const [razonSocial, setRazonSocial] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const identityAutoLookupEnabled = useIdentityAutoLookupEnabled();
 
   useEffect(() => {
     if (isOpen) {
@@ -166,6 +170,9 @@ export function AddIssuerModal({
             <VerifyIdentityButton
               documentType={IDENTITY_LOOKUP_DOCUMENT_TYPES.RUC}
               documentNumber={ruc}
+              lookedUpKeys={lookedUpKeys.current}
+              // Aquí el RUC siempre lo escribe la persona (bloqueado = sin botón).
+              autoLookup={identityAutoLookupEnabled}
               onVerified={(result) => {
                 setRazonSocial(result.fullName);
                 setError(null);
