@@ -5,15 +5,30 @@ import { formatSolesDecimales } from "@/features/panel-control/shared/utils/form
 import { useCobrosFlow } from "@/hooks/useSuperadminData";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import type { CobroFlow, CobroSaltado } from "@/lib/superadmin/types";
+import { BajaDuplicadaDialog } from "./acciones/BajaDuplicadaDialog";
 import { DeshacerNoCobrarDialog, NoCobrarDialog } from "./acciones/NoCobrarDialog";
 import { Seccion } from "./fichaUi";
 import { FranjaFuente, Pastilla } from "./ui";
 
 // «Cobros de Flow» de la ficha (29-dic-2026): todas las suscripciones de Flow del dueño, con o sin empresa, con su
 // próximo cobro y el botón «No cobrar el próximo mes» de cada una. Si el dueño tiene varias, sale una fila por cada una.
+// Si tiene dos o más que siguen cobrando (duplicadas), cada una tiene «Dar de baja solo esta» (31-dic-2026).
 
 const BOTON =
   "whitespace-nowrap rounded-lg border border-pc-border px-2.5 py-1 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
+
+/** Sigue cobrando en Flow: activa, sin baja programada y con renovación. */
+export function sigueCobrando(c: CobroFlow): boolean {
+  return (c.status === "ACTIVE" || c.status === "PENDING_RENEWAL") && !c.canceling && c.autoRenewal && !!c.flowSubscriptionId;
+}
+
+/** Las otras suscripciones de Flow que siguen cobrando. Si hay alguna, esta se puede dar de baja sola (duplicada). */
+export function otrasQueCobran(cobro: CobroFlow, lista: CobroFlow[]): CobroFlow[] {
+  if (!sigueCobrando(cobro)) return [];
+  return lista.filter(
+    (c) => c.subscriptionId !== cobro.subscriptionId && c.flowSubscriptionId !== cobro.flowSubscriptionId && sigueCobrando(c),
+  );
+}
 
 /** La pastilla del «no cobrar» de la fila; null si no hay o ya se deshizo. */
 export function estadoNoCobrar(skip: CobroSaltado | null): { tono: "ok" | "warn" | "info"; texto: string } | null {
@@ -33,7 +48,18 @@ export function estadoNoCobrar(skip: CobroSaltado | null): { tono: "ok" | "warn"
   }
 }
 
-function FilaCobro({ cobro, onMarcar, onDeshacer }: { cobro: CobroFlow; onMarcar: () => void; onDeshacer: () => void }) {
+function FilaCobro({
+  cobro,
+  onMarcar,
+  onDeshacer,
+  onBaja,
+}: {
+  cobro: CobroFlow;
+  onMarcar: () => void;
+  onDeshacer: () => void;
+  /** Solo si hay otra suscripción de Flow que sigue cobrando. */
+  onBaja?: () => void;
+}) {
   const estado = estadoNoCobrar(cobro.skip);
   const programado = cobro.skip?.status === "SCHEDULED";
   return (
@@ -43,7 +69,12 @@ function FilaCobro({ cobro, onMarcar, onDeshacer }: { cobro: CobroFlow; onMarcar
           <span className="block font-semibold text-pc-text">{cobro.planName ?? "Suscripción de Flow"}</span>
           <span className="block break-all text-[11.5px] tabular-nums text-pc-text-muted">{cobro.flowSubscriptionId ?? "Sin id de Flow"}</span>
         </span>
-        {estado && <Pastilla tono={estado.tono}>{estado.texto}</Pastilla>}
+        <span className="flex flex-wrap gap-1">
+          {cobro.canceling && (
+            <Pastilla tono="warn">{cobro.endDate ? `Baja el ${diaCorto(cobro.endDate, true)}` : "Baja programada"}</Pastilla>
+          )}
+          {estado && <Pastilla tono={estado.tono}>{estado.texto}</Pastilla>}
+        </span>
       </div>
       <p className="text-[12.5px] text-pc-text">
         {cobro.nextChargeDate
@@ -68,6 +99,11 @@ function FilaCobro({ cobro, onMarcar, onDeshacer }: { cobro: CobroFlow; onMarcar
         ) : (
           cobro.blockedReason && <p className="text-[11.5px] text-pc-text-muted">{cobro.blockedReason}</p>
         )}
+        {onBaja && (
+          <button type="button" className={BOTON} onClick={onBaja}>
+            Dar de baja solo esta
+          </button>
+        )}
       </div>
     </li>
   );
@@ -76,7 +112,7 @@ function FilaCobro({ cobro, onMarcar, onDeshacer }: { cobro: CobroFlow; onMarcar
 /** Las suscripciones de Flow del dueño (`admin/clients/{userId}/flow-charges`). */
 export function CobrosFlowFicha({ userId }: { userId: string }) {
   const consulta = useCobrosFlow(userId);
-  const [abierto, setAbierto] = useState<{ cobro: CobroFlow; deshacer: boolean } | null>(null);
+  const [abierto, setAbierto] = useState<{ cobro: CobroFlow; accion: "marcar" | "deshacer" | "baja" } | null>(null);
   const lista = consulta.data?.subscriptions;
   return (
     <Seccion titulo="Cobros de Flow">
@@ -92,18 +128,18 @@ export function CobrosFlowFicha({ userId }: { userId: string }) {
             <FilaCobro
               key={c.subscriptionId}
               cobro={c}
-              onMarcar={() => setAbierto({ cobro: c, deshacer: false })}
-              onDeshacer={() => setAbierto({ cobro: c, deshacer: true })}
+              onMarcar={() => setAbierto({ cobro: c, accion: "marcar" })}
+              onDeshacer={() => setAbierto({ cobro: c, accion: "deshacer" })}
+              onBaja={otrasQueCobran(c, lista).length > 0 ? () => setAbierto({ cobro: c, accion: "baja" }) : undefined}
             />
           ))}
         </ul>
       )}
-      {abierto &&
-        (abierto.deshacer ? (
-          <DeshacerNoCobrarDialog cobro={abierto.cobro} onClose={() => setAbierto(null)} />
-        ) : (
-          <NoCobrarDialog cobro={abierto.cobro} onClose={() => setAbierto(null)} />
-        ))}
+      {abierto?.accion === "deshacer" && <DeshacerNoCobrarDialog cobro={abierto.cobro} onClose={() => setAbierto(null)} />}
+      {abierto?.accion === "marcar" && <NoCobrarDialog cobro={abierto.cobro} onClose={() => setAbierto(null)} />}
+      {abierto?.accion === "baja" && (
+        <BajaDuplicadaDialog cobro={abierto.cobro} siguen={otrasQueCobran(abierto.cobro, lista ?? [])} onClose={() => setAbierto(null)} />
+      )}
     </Seccion>
   );
 }
