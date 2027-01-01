@@ -15,19 +15,21 @@ interface Props {
   pending: QuickReplyMaterial | null;
   onPick: (reply: QuickReply) => void;
   onClearPending: () => void;
+  /** CRM v19 (38): «+ Respuestas» abre el panel al lado del chat; sin esto abre el gestor. */
+  onOpenPanel?: () => void;
 }
 
 /**
  * Chips de «Respuestas rápidas» sobre la caja del mensaje (mockup v16, 17.4). Al tocar uno,
  * el texto va a la caja y su adjunto queda esperando hasta que la vendedora envíe.
  */
-export default function QuickRepliesBar({ storeId, text, disabled, pending, onPick, onClearPending }: Props) {
+export default function QuickRepliesBar({ storeId, text, disabled, pending, onPick, onClearPending, onOpenPanel }: Props) {
   const [managing, setManaging] = useState(false);
   const replies = useQuickReplies(storeId);
   const shown = filterReplies(replies.data ?? [], text);
 
   return (
-    <div className="mb-2 space-y-1.5" data-testid="quick-replies-bar">
+    <div className="mb-1 space-y-1.5" data-testid="quick-replies-bar">
       {pending && (
         <div
           className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs"
@@ -56,7 +58,7 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
             title={r.body}
             onClick={() => onPick(r)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs transition-colors",
+              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs transition-colors",
               "hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-50",
               r.scope === "mine" ? "border-dashed bg-background" : "bg-muted/50",
             )}
@@ -67,8 +69,8 @@ export default function QuickRepliesBar({ storeId, text, disabled, pending, onPi
         ))}
         <button
           type="button"
-          onClick={() => setManaging(true)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/5"
+          onClick={() => (onOpenPanel ? onOpenPanel() : setManaging(true))}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/5"
         >
           <Plus className="h-3 w-3" aria-hidden /> Respuestas
         </button>

@@ -10,7 +10,7 @@ import {
   paginateNotaVentaDocument,
 } from "../downloadNotaVentaPdf";
 import type { OrderHeader } from "@/interfaces/IOrder";
-import type { OrderReceipt } from "../printOrderLabel";
+import type { OrderReceipt } from "../orderReceipt";
 
 jest.mock("qrcode", () => ({
   __esModule: true,

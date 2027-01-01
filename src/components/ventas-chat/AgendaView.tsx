@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { CalendarClock, Check, ChevronDown, ChevronRight, Loader2, MessageCircle, Pencil, Phone, Plus, Send, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ function initials(name: string) {
 function TaskRow({ task, now, overdue, canPostpone = true, onDone, onReschedule, onEdit, onDelete, onOpenChat }: RowProps) {
   const { phoneMasked } = useCrmMe();
   const contact = task.contactName || showPhone(task.contactPhone, phoneMasked);
+  const personLabel = usePersonLabel();
   return (
     <li
       data-testid="task-row"
@@ -83,7 +85,7 @@ function TaskRow({ task, now, overdue, canPostpone = true, onDone, onReschedule,
         <p className="whitespace-pre-wrap rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">{task.note}</p>
       )}
       {task.assignedUserName && (
-        <p className="text-xs text-muted-foreground">{`Asignada a ${task.assignedUserName}`}</p>
+        <p className="text-xs text-muted-foreground">{`Asignada a ${personLabel(task.assignedUserId, task.assignedUserName)}`}</p>
       )}
       <div className="flex flex-wrap gap-2 pt-1">
         {task.conversationId && task.type !== "other" && (

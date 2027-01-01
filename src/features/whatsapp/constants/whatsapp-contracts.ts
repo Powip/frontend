@@ -24,7 +24,7 @@ export const WHATSAPP_CONTRACTS = {
   },
   customerServiceAgents: {
     id: "C-E4",
-    label: "Asesoras de Gestión CC",
+    label: "Asesoras de Gestión COD",
     status: CONFIRMED,
     evidence: "src/services/agentesService.ts",
   },

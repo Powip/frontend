@@ -71,7 +71,7 @@ export const LABEL_BLOCK_CATALOG: Record<LabelTipo, Record<string, LabelBlockDis
     cobro: blockDisplay("Cobro", "Visible para el courier y para quien vea el paquete", [["monto", "Monto por cobrar"], ["metodo", "Método de pago"]]),
     ident: blockDisplay("Identificación", "Pedido y guía", [
       ["qr", "QR"], ["barras", "Código de barras"], ["numero", "Nº de pedido"], ["guia", "Nº de guía"],
-      ["items", "Cantidad de ítems"], ["tracking", "Tracking"],
+      ["items", "Cantidad de ítems"], ["tracking", "Tracking"], ["tracking_grande", "Tracking grande"],
     ]),
     pie: blockDisplay("Pie", "Firma y seguimiento", [["powip", "Generado por POWIP"], ["seguimiento", "Link de seguimiento"]]),
     custom: customBlock(),

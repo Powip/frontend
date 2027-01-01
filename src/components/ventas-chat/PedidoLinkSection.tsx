@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, ExternalLink, Loader2, MessageSquarePlus, PackagePlus, Sparkles } from "lucide-react";
@@ -104,7 +105,7 @@ function QuoteRow({
       )}
       <p className="text-[11px] text-muted-foreground">
         Creado {formatTime(link.createdAt)}
-        {link.createdByName ? ` por ${link.createdByName}` : ""}
+        {link.createdByName ? <> por <PersonName name={link.createdByName} /></> : ""}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!url} onClick={copy}>

@@ -51,6 +51,9 @@ export interface SaleExportData {
    * no se agrega (otros módulos no la usan).
    */
   reference?: string | null;
+  /** FEAT-44: solo empresas con v2.3 (`columnasCambio`). */
+  tipoCambio?: string;
+  pedidoOrigen?: string;
 }
 
 export const FILTERED_PRODUCT_UNITS_HEADER = "Unidades del producto filtrado";
@@ -102,11 +105,13 @@ export function exportSalesToExcel(
   // FEAT-31: igual que en pantalla, «N° Externo» solo si algún pedido exportado lo trae.
   const withExternalNumber = hasExternalOrderNumbers(sales);
   const withScheduledDispatch = sales.some((s) => s.scheduledDispatchDate !== undefined);
+  const withCambios = sales.some((s) => s.tipoCambio !== undefined);
   const withReference = sales.some((s) => s.reference !== undefined);
 
   const exportData = sales.map((s, index) => ({
     "N°": index + 1,
     Orden: s.orderNumber,
+    ...(withCambios && { Tipo: s.tipoCambio || "Venta", "Pedido de origen": s.pedidoOrigen || "-" }),
     ...(withExternalNumber && { [EXTERNAL_ORDER_NUMBER_LABEL]: s.externalOrderNumber ?? "" }),
     ...(sales.some((row) => row.commercialStage || row.currency) ? {"Clasificación comercial": s.commercialStage === "LEAD" ? "Lead" : s.commercialStage === "SALE" ? "Venta confirmada" : "Histórico sin clasificar", "Lead ID": s.commercialLeadId || "-", Moneda: s.currency || "No informada"} : {}),
     ...(withOrigin && { Tienda: s.storeName || s.storeId || "-", "ID tienda": s.storeId || "-", "ID almacén": s.inventoryId || "-", "ID tienda de stock": s.stockStoreId || "-" }),

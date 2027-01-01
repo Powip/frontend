@@ -47,6 +47,8 @@ export interface CrmSettingsE extends Omit<CrmSettings, "assignMode"> {
   stickySeller?: boolean;
   showPresence?: boolean;
   sellersSeeCompanyNumber?: boolean;
+  /** CRM v19 (U.6): cada Asesora entra sola al reparto en su primer ingreso. */
+  autoEnrollSellers?: boolean;
   attributionDays?: number;
   attributionPau?: AttributionPau;
   attributionCod?: AttributionCod;

@@ -27,8 +27,8 @@ interface Resumen {
 function resumir(items: PedidoConEstado[]): Resumen {
   return items.reduce(
     (acumulado, { pedido, estado }) => ({
-      ventas: acumulado.ventas + 1,
-      facturacion: acumulado.facturacion + pedido.neto,
+      ventas: acumulado.ventas + (estado.factura ? 1 : 0),
+      facturacion: acumulado.facturacion + (estado.factura ? pedido.neto : 0),
       entregados: acumulado.entregados + (estado.operativo === "entregado" ? 1 : 0),
       rechazados: acumulado.rechazados + (estado.operativo === "rechazado" ? 1 : 0),
     }),
@@ -52,9 +52,11 @@ export const clientesZonasDemoSource: PanelSource<"clientes-zonas"> = {
     "Datos demo deterministas: GET /panel/clientes no existe todavía. El historial demo cubre los últimos 400 días",
   fetch: async (query, context) => {
     const universo = obtenerUniversoDemo(context.catalogo, context.now);
-    const ventas = pedidosEnRango(universo, query, query.desde, query.hasta, context.now).filter(
+    // Los rechazados solo cuentan para la efectividad de entrega.
+    const salieron = pedidosEnRango(universo, query, query.desde, query.hasta, context.now).filter(
       ({ estado }) => estado.venta,
     );
+    const ventas = salieron.filter(({ estado }) => estado.factura);
     const total = resumir(ventas);
     const clientes = new Set(ventas.map(({ pedido }) => pedido.clienteId));
     const muestra = new Map(ventas.map((item) => [item.pedido.clienteId, item.pedido]));
@@ -86,7 +88,7 @@ export const clientesZonasDemoSource: PanelSource<"clientes-zonas"> = {
     const listaNegra = ventas.filter(({ pedido }) => pedido.listaNegra);
     const resumenListaNegra = resumir(listaNegra);
 
-    const zonas: ZonaFila[] = [...agrupar(ventas, ({ pedido }) => pedido.zona).entries()]
+    const zonas: ZonaFila[] = [...agrupar(salieron, ({ pedido }) => pedido.zona).entries()]
       .map(([zona, grupo]) => {
         const valores = resumir(grupo);
         return {
@@ -101,7 +103,7 @@ export const clientesZonasDemoSource: PanelSource<"clientes-zonas"> = {
       .sort((a, b) => b.facturacion - a.facturacion);
 
     const departamentos: DepartamentoFila[] = [
-      ...agrupar(ventas, ({ pedido }) => pedido.departamento).entries(),
+      ...agrupar(salieron, ({ pedido }) => pedido.departamento).entries(),
     ]
       .map(([departamento, grupo]) => {
         const valores = resumir(grupo);

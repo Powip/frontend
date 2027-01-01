@@ -26,6 +26,10 @@ export function labelTemplatesQuery(companyId: string) {
       return fetchLabelTemplates();
     },
     staleTime: 60_000,
+    // La app apaga esto por defecto (QueryProvider). Aquí va prendido: si en otra pestaña u otra PC se guardó una
+    // plantilla, lo que se muestra fuera del modal de impresión (la columna «Etiqueta de despacho» de Preparados,
+    // Couriers y Tarifas, Tiendas) se pone al día al volver a la pestaña. Con menos de 60 s no pide nada.
+    refetchOnWindowFocus: true,
   };
 }
 
@@ -38,13 +42,4 @@ export function useLabelTemplates(): UseQueryResult<LabelTemplatesResponse> {
   const companyId = auth?.company?.id ?? null;
   const client = useContext(QueryClientContext);
   return useQuery({ ...labelTemplatesQuery(companyId ?? ""), enabled: Boolean(client && companyId) }, client ?? DETACHED_CLIENT);
-}
-
-/**
- * `false` mientras carga, sin datos o si la primera carga falla; si una recarga posterior falla, conserva el último
- * valor del servidor para esa empresa. También `false` con la bandera apagada o sin QueryClientProvider: las
- * pantallas imprimen como hoy.
- */
-export function useOrderLabelsEnabled(): boolean {
-  return useLabelTemplates().data?.enabled === true;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { DELIVERY_CODE_SETTINGS_KEY } from "@/components/delivery-codes/DeliveryCodeSettingsCard";
+import { getDeliveryCodeSettings } from "@/services/deliveryCodesService";
 import {
   createDeliveryLink,
   DEFAULT_DELIVERY_LINK_CONFIG,
@@ -18,6 +21,7 @@ import {
   type DeliveryLinkSummary,
   type DeliveryLinkValidity,
 } from "@/services/deliveryLinksService";
+import { admiteLinkRepartidor } from "@/utils/courierNormalizer";
 
 export interface DeliveryLinkGuideOption {
   id: string;
@@ -44,6 +48,9 @@ const CONFIG_OPTIONS: Array<{ key: keyof DeliveryLinkConfig; label: string; hint
   { key: "showDni", label: "Mostrar DNI del cliente", hint: "Solo los 3 últimos dígitos." },
 ];
 
+/** Qué pide el repartidor al entregar. `null` = igual que el ajuste de la tienda; true/false = elegido para esta guía. */
+type DeliveryAsk = boolean | null;
+
 interface NuevoLinkDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,6 +59,8 @@ interface NuevoLinkDialogProps {
   guides?: DeliveryLinkGuideOption[];
   /** Pedidos por guía. Si una guía no los trae, el link lleva todos sus pedidos listos. */
   ordersByGuide?: Record<string, DeliveryLinkOrderOption[]>;
+  /** FEAT-43 C1 (v2.3): solo guías y couriers de motorizado propio o courier manual. */
+  soloManual?: boolean;
   onCreated: (link: DeliveryLinkSummary, url: string) => void;
 }
 
@@ -61,16 +70,33 @@ function initialCourier(name?: string | null) {
   return match ?? name.trim();
 }
 
-export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES, ordersByGuide = NO_ORDERS_BY_GUIDE, onCreated }: NuevoLinkDialogProps) {
+export function NuevoLinkDialog({ open, onOpenChange, guide, guides: allGuides = NO_GUIDES, ordersByGuide = NO_ORDERS_BY_GUIDE, soloManual = false, onCreated }: NuevoLinkDialogProps) {
   const [guideId, setGuideId] = useState("");
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
   const [courierName, setCourierName] = useState("");
   const [validity, setValidity] = useState<DeliveryLinkValidity>("TODAY");
   const [config, setConfig] = useState<DeliveryLinkConfig>(DEFAULT_DELIVERY_LINK_CONFIG);
+  const [askCode, setAskCode] = useState<DeliveryAsk>(null);
+  const [askPhoto, setAskPhoto] = useState<DeliveryAsk>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
 
+  // Valor de partida: el ajuste de la tienda (Entregas por validar > Códigos de entrega). Si no se puede leer, se pide todo como hoy.
+  const storeSettings = useQuery({
+    queryKey: DELIVERY_CODE_SETTINGS_KEY,
+    queryFn: getDeliveryCodeSettings,
+    enabled: open,
+    retry: false,
+  });
+  const storeCode = storeSettings.data?.requireDeliveryCode ?? true;
+  const storePhoto = storeSettings.data?.requireDeliveryPhoto ?? true;
+
+  const guides = useMemo(
+    () => (soloManual ? allGuides.filter((option) => admiteLinkRepartidor(option.courierName)) : allGuides),
+    [allGuides, soloManual],
+  );
+  const couriers = soloManual ? DELIVERY_LINK_COURIERS.filter(admiteLinkRepartidor) : DELIVERY_LINK_COURIERS;
   const currentGuide = guide ?? guides.find((option) => option.id === guideId) ?? null;
   const orders = useMemo(() => (currentGuide ? ordersByGuide[currentGuide.id] ?? NO_ORDERS : NO_ORDERS), [currentGuide, ordersByGuide]);
   const readyOrders = useMemo(() => orders.filter((order) => DELIVERY_LINK_READY_ORDER_STATUSES.includes(order.status)), [orders]);
@@ -83,6 +109,8 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
     setCourierName(initialCourier(guide?.courierName));
     setValidity("TODAY");
     setConfig(DEFAULT_DELIVERY_LINK_CONFIG);
+    setAskCode(null);
+    setAskPhoto(null);
     setSaving(false);
   }, [open, guide]);
 
@@ -127,7 +155,12 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
         driverPhone: driverPhone.trim() || undefined,
         courierName: courierName.trim(),
         validity,
-        config,
+        // Solo viaja lo que se cambió para esta guía; sin valor vale el ajuste de la tienda.
+        config: {
+          ...config,
+          ...(askCode === null ? {} : { requireCode: askCode }),
+          ...(askPhoto === null ? {} : { requirePhoto: askPhoto }),
+        },
       });
       try {
         await navigator.clipboard.writeText(result.url);
@@ -177,7 +210,11 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
                 ))}
               </select>
               {guides.length === 0 && (
-                <p className="text-xs text-muted-foreground">No hay guías aprobadas, asignadas ni en ruta.</p>
+                <p className="text-xs text-muted-foreground">
+                  {soloManual
+                    ? "No hay guías de motorizado o courier manual aprobadas, asignadas ni en ruta."
+                    : "No hay guías aprobadas, asignadas ni en ruta."}
+                </p>
               )}
             </div>
           )}
@@ -216,7 +253,7 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
                 onChange={(event) => setCourierName(event.target.value)}
               >
                 <option value="">Seleccionar courier…</option>
-                {[...new Set([...DELIVERY_LINK_COURIERS, ...(courierName ? [courierName] : [])])].map((courier) => (
+                {[...new Set([...couriers, ...(courierName ? [courierName] : [])])].map((courier) => (
                   <option key={courier} value={courier}>
                     {courier}
                   </option>
@@ -292,6 +329,55 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
                 />
               </div>
             ))}
+          </div>
+
+          <div className="space-y-3 rounded-lg border p-3" data-testid="delivery-ask-options">
+            <div>
+              <p className="text-sm font-medium">Qué pide el repartidor al entregar</p>
+              <p className="text-xs text-muted-foreground">
+                Parte de lo que tiene configurado la tienda; aquí lo puedes cambiar solo para esta guía. El cobro siempre se pide.
+              </p>
+            </div>
+            {(
+              [
+                {
+                  key: "code",
+                  label: "Pedir el código del cliente",
+                  value: askCode,
+                  store: storeCode,
+                  set: setAskCode,
+                },
+                {
+                  key: "photo",
+                  label: "Pedir la foto de la entrega",
+                  value: askPhoto,
+                  store: storePhoto,
+                  set: setAskPhoto,
+                },
+              ] as const
+            ).map((option) => {
+              const checked = option.value ?? option.store;
+              return (
+                <div key={option.key} className="flex items-start justify-between gap-4">
+                  <div>
+                    <Label htmlFor={`rep-ask-${option.key}`} className="text-sm">
+                      {option.label}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {option.value === null
+                        ? `Igual que la tienda: ${option.store ? "se pide" : "no se pide"}.`
+                        : `Cambiado solo para esta guía: ${option.value ? "se pide" : "no se pide"}.`}
+                    </p>
+                  </div>
+                  <Switch
+                    id={`rep-ask-${option.key}`}
+                    checked={checked}
+                    disabled={storeSettings.isPending}
+                    onCheckedChange={(next) => option.set(next === option.store ? null : next)}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
 

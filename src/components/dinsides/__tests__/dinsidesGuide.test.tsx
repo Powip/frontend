@@ -9,6 +9,7 @@ import {
   matchDinsidesDistrict,
   pullSummary,
   registrableOrderIds,
+  samePhoneOrderIds,
   shipmentsByOrder,
 } from "@/components/dinsides/dinsidesGuide";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
@@ -84,6 +85,16 @@ describe("Dinsides en la guía", () => {
     });
     expect(dinsidesPhone("51987654321")).toBe("987654321");
     expect(matchDinsidesDistrict([{ name: "Surco", hasCoverage: true }], "Lince")).toBe("");
+    expect(matchDinsidesDistrict([{ name: "Lurigancho", hasCoverage: true }], "Chosica")).toBe("Lurigancho");
+    expect(
+      matchDinsidesDistrict(
+        [
+          { name: "Lurigancho", hasCoverage: true },
+          { name: "Chosica", hasCoverage: true },
+        ],
+        "Chosica",
+      ),
+    ).toBe("Chosica");
   });
 
   it("el botón cuenta solo las ventas que se pueden registrar", () => {
@@ -161,6 +172,41 @@ describe("Traer de Dinsides", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Traer seleccionados de Dinsides" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(pullDinsidesShipments).toHaveBeenCalledWith(["a"]);
+    expect(pullDinsidesShipments).toHaveBeenCalledWith(["a"], []);
+  });
+
+  it("al traer seleccionados manda como contexto las otras ventas de la guía con el mismo celular", async () => {
+    (pullDinsidesShipments as jest.Mock).mockResolvedValue([item("ambiguo")]);
+    const onDone = jest.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DinsidesPullButton
+          guideOrderIds={["a", "b"]}
+          orderIds={["a"]}
+          contextOrderIds={["b"]}
+          hasSelection
+          onDone={onDone}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Traer seleccionados de Dinsides" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(pullDinsidesShipments).toHaveBeenCalledWith(["a"], ["b"]);
+  });
+
+  it("otras ventas de la guía con el mismo celular (con +51, espacios o guiones); sin celular no cuenta", () => {
+    const sale = (id: string, phoneNumber: string | null) =>
+      ({ id, orderNumber: id, customer: { fullName: id, phoneNumber } }) as unknown as OrderDetail;
+    const orders = [
+      sale("a", "987654321"),
+      sale("b", "+51 987 654-321"),
+      sale("c", "912345678"),
+      sale("d", null),
+      sale("e", ""),
+    ];
+    expect(samePhoneOrderIds(orders, ["a"])).toEqual(["b"]);
+    expect(samePhoneOrderIds(orders, ["a", "b"])).toEqual([]);
+    expect(samePhoneOrderIds(orders, ["c"])).toEqual([]);
+    expect(samePhoneOrderIds(orders, ["d"])).toEqual([]);
   });
 });

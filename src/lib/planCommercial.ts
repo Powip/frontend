@@ -103,7 +103,7 @@ export const ADDON_CARDS: AddOnCard[] = [
     icon: MessageCircle,
     where: "Comercial › CRM chat",
     price: 79,
-    note: "Precio provisional",
+    note: "El primer mes se paga al comprar · se renueva cada mes",
     tag: "Tus vendedoras atienden WhatsApp, Instagram y Facebook en una sola bandeja y cierran en 1 minuto.",
     bullets: [
       "Varios números de WhatsApp, Instagram y Facebook en una bandeja",
@@ -120,7 +120,7 @@ export const ADDON_CARDS: AddOnCard[] = [
     icon: Bot,
     where: "Comercial › Ventas por chat",
     price: 119,
-    note: "Precio provisional",
+    note: "El primer mes se paga al comprar · se renueva cada mes",
     tag: "El CRM chat con Pau, la vendedora con IA que responde, cotiza y cobra por ti.",
     bullets: [
       "Todo lo del CRM chat",
@@ -208,7 +208,7 @@ export interface FeatureItem {
 export const CORE_MODULES: FeatureItem[] = [
   { icon: ShoppingCart, title: "Comercial", text: "Ventas multicanal, registrar venta, clientes, packs y promos" },
   { icon: DollarSign, title: "Ventas COD", text: "Pedidos contra entrega, adelantos, por cobrar y liquidaciones" },
-  { icon: Headset, title: "Atención al cliente", text: "Gestión CC: confirmar, llamar, reprogramar y recuperar carritos" },
+  { icon: Headset, title: "Atención al cliente", text: "Gestión COD: confirmar, llamar, reprogramar y recuperar carritos" },
   { icon: Truck, title: "Operaciones", text: "Centro de envíos, moto propia, registro manual y seguimiento" },
   { icon: Box, title: "Inventario", text: "Stock en tiempo real, SKU madre, compras y proveedores" },
   { icon: Warehouse, title: "Gestión de almacenes", text: "Varios almacenes, traslados, almacén courier y conteos" },

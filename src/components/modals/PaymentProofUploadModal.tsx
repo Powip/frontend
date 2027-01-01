@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { Upload, X, FileImage, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
+import { proofDuplicateMessage } from "@/lib/paymentProofDuplicate";
 
 interface Props {
     open: boolean;
@@ -73,7 +74,7 @@ export default function PaymentProofUploadModal({ open, paymentId, onClose, onSu
             handleClose();
         } catch (error) {
             console.error("Error subiendo comprobante", error);
-            toast.error("No se pudo subir el comprobante");
+            toast.error(proofDuplicateMessage(error) ?? "No se pudo subir el comprobante");
         } finally {
             setUploading(false);
         }

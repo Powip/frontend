@@ -113,6 +113,7 @@ export function useCatalogo(pv: PosPuntoVenta | null | undefined, todos = false)
         companyId: companyId as string,
         accessToken: auth?.accessToken ?? "",
         signal,
+        excludeArchived: true,
       }),
     enabled: !!companyId && inventarios.length > 0,
     staleTime: 30_000,

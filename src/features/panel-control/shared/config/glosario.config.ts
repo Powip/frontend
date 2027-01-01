@@ -40,7 +40,7 @@ export const GLOSARIO: Record<GlosarioId, GlosarioEntrada> = {
   venta: {
     termino: "Venta / Facturación",
     definicion:
-      "Pedido que llegó a Confirmado o más (lead confirmado, venta directa registrada o venta POS). Facturación = suma del precio neto (precio − descuentos − cupones).",
+      "Pedido que llegó a Confirmado o más (lead confirmado, venta directa registrada o venta POS) y no fue rechazado. Facturación = suma del precio neto (precio − descuentos − cupones).",
   },
   confirmacion: {
     termino: "Confirmación",

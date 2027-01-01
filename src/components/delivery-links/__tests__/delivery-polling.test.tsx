@@ -65,7 +65,7 @@ describe("auto-refresco del módulo repartidor", () => {
 
   it("tarjeta de guía: se actualiza sola, sin spinner, y con la pestaña oculta no consulta", async () => {
     listByGuide.mockResolvedValue([link(0)]);
-    render(<DeliveryLinkGuideCard guide={GUIDE} orders={[]} />);
+    render(<QueryClientProvider client={new QueryClient()}><DeliveryLinkGuideCard guide={GUIDE} orders={[]} /></QueryClientProvider>);
     await advance(0);
     expect(await screen.findByText(/OLV-02DIC · 2 pedidos/)).toBeInTheDocument();
     expect(listByGuide).toHaveBeenCalledTimes(1);
@@ -83,7 +83,7 @@ describe("auto-refresco del módulo repartidor", () => {
 
   it("tarjeta de guía: un refresco que falla no tapa lo que ya se veía", async () => {
     listByGuide.mockResolvedValue([link(0)]);
-    render(<DeliveryLinkGuideCard guide={GUIDE} orders={[]} />);
+    render(<QueryClientProvider client={new QueryClient()}><DeliveryLinkGuideCard guide={GUIDE} orders={[]} /></QueryClientProvider>);
     await advance(0);
     expect(await screen.findByText(/OLV-02DIC · 2 pedidos/)).toBeInTheDocument();
     listByGuide.mockRejectedValue(new Error("red"));

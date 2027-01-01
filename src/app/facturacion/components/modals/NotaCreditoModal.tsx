@@ -49,8 +49,10 @@ import {
   getCreditableBalance,
   resolveCreditNoteSeries,
 } from "@/features/sunat/sunat-document/utils/build-credit-note-request";
+import { suggestedCredit } from "@/features/sunat/sunat-document/utils/order-credit-status";
 import { roundCurrency } from "@/features/sunat/sunat-document/utils/calculate-sunat-document-totals";
 import { getEmissionErrorMessage } from "@/features/sunat/sunat-document/utils/get-emission-error-message";
+import { useInitializeSunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/hooks/use-initialize-sunat-document-sequence";
 import { useSunatDocumentSequences } from "@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences";
 import type { SunatProfile } from "@/features/sunat/sunat-profile/models/sunat-profile";
 import { findIssuerByRuc } from "@/features/sunat/sunat-profile/utils/issuers";
@@ -66,6 +68,11 @@ interface NotaCreditoModalProps {
   /** Perfiles SUNAT (RUC) activos, para usar las series del RUC del comprobante. */
   profiles: SunatProfile[];
   preselectId?: string;
+  /**
+   * El pedido elegido se anuló y esto quedó en el negocio (0 = nada). Propone el motivo y el monto;
+   * la persona los revisa antes de emitir.
+   */
+  quedaEnNegocio?: number;
   /** La nota se creó y quedó en cola de envío a SUNAT. */
   onEmitida?: (nota: SunatDocument) => void;
   /**
@@ -101,6 +108,7 @@ export default function NotaCreditoModal({
   documents,
   profiles,
   preselectId,
+  quedaEnNegocio,
   onEmitida,
   needsApproval = false,
   onSolicitada,
@@ -135,6 +143,21 @@ export default function NotaCreditoModal({
     ? resolveCreditNoteSeries(sequences, original.taxDocumentType)
     : undefined;
   const seriesPrefix = original?.taxDocumentType === "01" ? "F" : "B";
+  // Boletas need a B-series credit note (BC01) and the «Agregar serie» form
+  // only ever suggests FC01/FC02: let the user create the missing series here.
+  const missingSeriesCode = `${seriesPrefix}C01`;
+  const initializeSequence = useInitializeSunatDocumentSequence();
+  const canCreateMissingSeries =
+    Boolean(original && issuerProfile) && !loadingSequences && !series;
+  const createMissingSeries = () => {
+    if (!issuerProfile || initializeSequence.isPending) return;
+    initializeSequence.mutate({
+      taxDocumentType: "07",
+      series: missingSeriesCode,
+      lastCorrelative: 0,
+      sunatProfileId: issuerProfile.id,
+    });
+  };
   // Nuevo RUS: the note amends a boleta without IGV, so no amount shows IGV.
   const nuevoRus = isNuevoRus(issuerProfile?.taxRegime);
 
@@ -145,6 +168,8 @@ export default function NotaCreditoModal({
   // form resets only when the modal opens, not while the user is typing.
   const aceptadosRef = useRef(aceptados);
   aceptadosRef.current = aceptados;
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -152,7 +177,20 @@ export default function NotaCreditoModal({
     setMotivoCode(MOTIVOS_NC[0].code);
     setDetalle(MOTIVOS_NC[0].label);
     setMontoManual("");
-  }, [isOpen, preselectId]);
+    const elegido = aceptadosRef.current.find((item) => item.sale.id === preselectId)?.taxDocument;
+    if (quedaEnNegocio === undefined || !elegido) return;
+    const propuesta = suggestedCredit(
+      Number(elegido.taxDocumentPayload.totals.grandTotal),
+      getCreditableBalance(elegido, documentsRef.current),
+      quedaEnNegocio,
+    );
+    if (propuesta.total) return;
+    const porMonto = MOTIVOS_NC.find((item) => AMOUNT_CREDIT_REASON_CODES.has(item.code));
+    if (!porMonto) return;
+    setMotivoCode(porMonto.code);
+    setDetalle(porMonto.label);
+    setMontoManual(propuesta.monto.toFixed(2));
+  }, [isOpen, preselectId, quedaEnNegocio]);
 
   // A new reason starts again from its catalog label.
   const changeMotivo = (code: string) => {
@@ -308,6 +346,15 @@ export default function NotaCreditoModal({
           </p>
         )}
 
+        {quedaEnNegocio !== undefined && original && originalId === preselectId && (
+          <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm" data-testid="nc-pedido-anulado">
+            {quedaEnNegocio > 0
+              ? `El pedido se anuló y S/ ${quedaEnNegocio.toFixed(2)} se quedaron en el negocio: proponemos acreditar el resto del comprobante.`
+              : "El pedido se anuló y no quedó nada en el negocio: proponemos acreditar todo el comprobante."}{" "}
+            Revisa el motivo y el monto antes de emitir; si tienes dudas, consúltalo con tu contador.
+          </p>
+        )}
+
         {aceptados.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             Aún no tienes comprobantes aceptados con saldo por acreditar.
@@ -347,10 +394,30 @@ export default function NotaCreditoModal({
                     <b>{series}</b>
                   ) : (
                     <span className="font-medium text-red-600">
-                      falta una serie {seriesPrefix}C01 en Series y Correlativos
+                      falta una serie {missingSeriesCode} en Series y Correlativos
                     </span>
                   )}
                 </p>
+              )}
+              {canCreateMissingSeries && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={createMissingSeries}
+                    disabled={initializeSequence.isPending}
+                  >
+                    {initializeSequence.isPending ? (
+                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                    ) : null}
+                    Crear serie {missingSeriesCode}
+                  </Button>
+                  <span>
+                    Empieza en {missingSeriesCode}-00000001. Si ya emitiste notas {missingSeriesCode}{" "}
+                    fuera de Powip, configúrala en Series y Correlativos con tu último número.
+                  </span>
+                </div>
               )}
             </div>
 

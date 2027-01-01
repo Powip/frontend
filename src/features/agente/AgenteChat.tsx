@@ -1,8 +1,21 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bot, Check, ExternalLink, Loader2, Send, ShieldCheck, X } from "lucide-react";
+import {
+  ArrowRight,
+  Bot,
+  Check,
+  ExternalLink,
+  Loader2,
+  MessageSquarePlus,
+  Send,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
@@ -12,15 +25,19 @@ import {
   cancelarAccion,
   confirmarAccion,
   enviarMensaje,
+  errorPideChatNuevo,
   errorPideClave,
   mensajeDeError,
   RUTA_CLAVE_AGENTE,
 } from "./agenteApi";
 import { contextoPantalla, instalarCaptura } from "./capturaPantalla";
 import {
+  accionesPendientes,
   type ChatGuardado,
+  chatVacio,
   claveChat,
   guardarChat,
+  hayConfirmandose,
   historialPara,
   leerChat,
   MAX_AUTOMATICOS,
@@ -29,6 +46,8 @@ import {
   storeIdsDe,
   sugerenciasActuales,
 } from "./conversacion";
+import { crearFicha, votar } from "./pau/panelApi";
+import { tomarPedido, usePedido, useRanura } from "./pau/ranuraChat";
 import { urlReporteSoporte } from "./soporteWhatsapp";
 import { useAgenteAcceso } from "./useAgenteAcceso";
 
@@ -43,6 +62,8 @@ const ESPERA_ANTES_DE_RECARGAR_MS = 1_500;
 
 const BIENVENIDA =
   "Hola, soy Pau, agente IA de Powip. Puedo llevarte a una pantalla, explicarte cómo hacer algo, ayudarte con una falla o cambiar el estado de tus pedidos (siempre te pido confirmar).";
+const esSoloAdmin = (error: unknown) =>
+  (error as { response?: { data?: { code?: string } } })?.response?.data?.code === "PAU_SOLO_ADMIN";
 const SUGERENCIAS_INICIALES = [
   "Sube a Preparado los pedidos de la última hora",
   "¿Cómo registro una venta?",
@@ -98,8 +119,15 @@ function AgenteChatPanel() {
   const recargaPendienteEn = useRef<number | undefined>(undefined);
   const mensajesRef = useRef(mensajes);
   const enviandoRef = useRef(false);
+  // Sube con cada «Nuevo chat»: los temporizadores y respuestas de la conversación anterior se descartan.
+  const generacion = useRef(0);
   const lista = useRef<HTMLDivElement>(null);
   const entrada = useRef<HTMLTextAreaElement>(null);
+  // En la pantalla de Pau el chat se dibuja dentro de la página; en el resto, flotante.
+  const ranura = useRanura();
+  const enPaginaRef = useRef(false);
+  enPaginaRef.current = ranura !== null;
+  const visible = abierto || ranura !== null;
 
   useEffect(() => {
     mensajesRef.current = mensajes;
@@ -114,16 +142,17 @@ function AgenteChatPanel() {
 
   const ultimo = mensajes[mensajes.length - 1];
   useEffect(() => {
-    if (!abierto || !ultimo) return;
+    if (!visible || !ultimo) return;
     lista.current?.scrollTo({ top: lista.current.scrollHeight, behavior: "smooth" });
-  }, [abierto, ultimo]);
+  }, [visible, ultimo, ranura]);
 
   useEffect(() => {
-    if (abierto) entrada.current?.focus();
-  }, [abierto]);
+    if (visible) entrada.current?.focus({ preventScroll: true });
+  }, [visible, ranura]);
 
   const privacidadOk = acceso?.privacidadAceptada === true;
-  const sinClave = acceso?.listo === false;
+  /** Sin llave ni créditos Pau igual responde: fichas aprobadas y cifras, sin IA. */
+  const sinIa = acceso?.listo === false;
 
   const actualizar = (id: string, cambio: Partial<MensajeChat>) =>
     setMensajes((prev) => prev.map((m) => (m.id === id ? { ...m, ...cambio } : m)));
@@ -141,6 +170,7 @@ function AgenteChatPanel() {
     if (!limpia || enviandoRef.current) return;
     if (!opciones.automatico) automaticos.current = 0;
     const historial = historialPara(mensajesRef.current);
+    const miGeneracion = generacion.current;
     enviandoRef.current = true;
     setMensajes((prev) => [
       ...prev,
@@ -159,6 +189,8 @@ function AgenteChatPanel() {
         contexto: contextoPantalla(),
         trasRecarga: opciones.trasRecarga || undefined,
       });
+      // Si empezó un chat nuevo mientras tanto, esta respuesta ya no le toca.
+      if (miGeneracion !== generacion.current) return;
       conversacionId.current = r.conversacionId;
       setMensajes((prev) => [
         ...prev,
@@ -171,8 +203,14 @@ function AgenteChatPanel() {
           estadoAccion: r.accion ? "pendiente" : undefined,
           reporte: r.reporte,
           sugerencias: r.sugerencias,
+          fuente: r.fuente,
+          enlace: r.enlace,
+          aviso: r.aviso,
+          aprendizaje: r.aprendizaje,
         },
       ]);
+      // La salud del negocio, el consumo y el historial cambian con cada respuesta.
+      void queryClient.invalidateQueries({ queryKey: ["pau-panel"] });
       const puedeSeguir = automaticos.current < MAX_AUTOMATICOS;
       if (r.recargar && puedeSeguir) {
         // Se guarda la conversación con la marca de recarga y luego se recarga.
@@ -180,6 +218,7 @@ function AgenteChatPanel() {
         recargaPendienteEn.current = Date.now();
         setRecargando(true);
         window.setTimeout(() => {
+          if (miGeneracion !== generacion.current) return;
           guardarChat(clave, {
             mensajes: mensajesRef.current,
             conversacionId: conversacionId.current,
@@ -191,19 +230,19 @@ function AgenteChatPanel() {
         }, ESPERA_ANTES_DE_RECARGAR_MS);
       } else if (r.navegar?.ruta) {
         const destino = r.navegar;
+        // Si sale de la pantalla de Pau, la conversación sigue abierta en el chat flotante.
+        if (enPaginaRef.current && destino.ruta !== actual) setAbierto(true);
         if (destino.ruta !== actual) router.push(destino.ruta);
         if (destino.seguir && puedeSeguir) {
           automaticos.current += 1;
-          window.setTimeout(
-            () =>
-              void preguntar(`Ya estoy en ${destino.nombre}. Sigue revisando.`, {
-                automatico: true,
-              }),
-            ESPERA_TRAS_NAVEGAR_MS,
-          );
+          window.setTimeout(() => {
+            if (miGeneracion !== generacion.current) return;
+            void preguntar(`Ya estoy en ${destino.nombre}. Sigue revisando.`, { automatico: true });
+          }, ESPERA_TRAS_NAVEGAR_MS);
         }
       }
     } catch (error) {
+      if (miGeneracion !== generacion.current) return;
       // La pregunta vuelve a la caja: para reintentar basta con Enter.
       if (!opciones.automatico) setTexto((escrito) => escrito || limpia);
       setMensajes((prev) => [
@@ -217,6 +256,8 @@ function AgenteChatPanel() {
           ...(errorPideClave(error)
             ? { navegar: { ruta: RUTA_CLAVE_AGENTE, nombre: "Clave API del agente Pau principal" } }
             : {}),
+          // Conversación demasiado larga para el modelo: la salida es un chat nuevo.
+          ...(errorPideChatNuevo(error) ? { ofreceChatNuevo: true } : {}),
         },
       ]);
     } finally {
@@ -235,6 +276,81 @@ function AgenteChatPanel() {
     );
     return () => window.clearTimeout(t);
   }, []);
+
+  // Lo que pide la pantalla de Pau («Hacerlo con Pau»). Sin aceptar privacidad queda escrito en la caja.
+  const pedido = usePedido();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: solo cuando llega un pedido y hay hueco.
+  useEffect(() => {
+    if (!pedido || !ranura) return;
+    const pedida = tomarPedido();
+    if (!pedida) return;
+    const { texto: pregunta, respuesta } = pedida;
+    if (respuesta) {
+      // Guion fijo: se muestra sin enviar nada al servidor.
+      setMensajes((prev) => [
+        ...prev,
+        { id: nuevoId(), rol: "usuario", texto: pregunta, automatico: true },
+        { id: nuevoId(), rol: "agente", texto: respuesta },
+      ]);
+    } else if (privacidadOk && !enviandoRef.current) void preguntar(pregunta);
+    else setTexto(pregunta);
+  }, [pedido, ranura]);
+
+  /**
+   * Empieza una conversación de cero. Borra mensajes, conversación del servidor, contador de automáticos,
+   * recarga pendiente y lo guardado en la pestaña. Las acciones que esperaban confirmación se cancelan:
+   * ya no se pueden confirmar desde el chat nuevo. Lo que hay escrito en la caja se conserva.
+   */
+  const nuevoChat = () => {
+    if (enviandoRef.current) return;
+    if (hayConfirmandose(mensajesRef.current)) return;
+    for (const id of accionesPendientes(mensajesRef.current)) {
+      // Si ya venció o se resolvió, no pasa nada: igual no se ejecuta.
+      void cancelarAccion(id).catch(() => undefined);
+    }
+    generacion.current += 1;
+    conversacionId.current = undefined;
+    automaticos.current = 0;
+    recargaPendienteEn.current = undefined;
+    mensajesRef.current = [];
+    setRecargando(false);
+    setMensajes([]);
+    guardarChat(clave, chatVacio(abierto));
+    entrada.current?.focus({ preventScroll: true });
+  };
+  const puedeNuevoChat = !enviando && !recargando && !hayConfirmandose(mensajes);
+
+  const guardarAprendizaje = async (m: MensajeChat) => {
+    if (!m.aprendizaje || m.estadoAprendizaje) return;
+    actualizar(m.id, { estadoAprendizaje: "guardando", errorAprendizaje: undefined });
+    const ficha = { categoria: m.aprendizaje.categoria, contenido: m.aprendizaje.texto, sinIa: false };
+    try {
+      // El dueño o administrador la deja aprobada; los demás la proponen.
+      let estado: "guardada" | "propuesta" = "guardada";
+      try {
+        await crearFicha({ ...ficha, origen: "manual" });
+      } catch (error) {
+        if (!esSoloAdmin(error)) throw error;
+        await crearFicha({ ...ficha, origen: "chat" });
+        estado = "propuesta";
+      }
+      actualizar(m.id, { estadoAprendizaje: estado });
+      void queryClient.invalidateQueries({ queryKey: ["pau-panel"] });
+    } catch (error) {
+      actualizar(m.id, { estadoAprendizaje: undefined, errorAprendizaje: mensajeDeError(error) });
+    }
+  };
+
+  const opinar = async (m: MensajeChat, pregunta: string, util: boolean) => {
+    if (m.voto) return;
+    actualizar(m.id, { voto: util ? "util" : "no_util" });
+    try {
+      await votar(util, pregunta);
+      if (!util) void queryClient.invalidateQueries({ queryKey: ["pau-panel"] });
+    } catch {
+      actualizar(m.id, { voto: undefined });
+    }
+  };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -286,7 +402,9 @@ function AgenteChatPanel() {
 
   const sugerencias = mensajes.length === 0 ? SUGERENCIAS_INICIALES : sugerenciasActuales(mensajes);
 
-  if (!abierto) {
+  if (!visible) {
+    // En la pantalla de Pau el chat tiene su pestaña: el botón flotante solo taparía contenido.
+    if (pathname === "/pau" || pathname === "/configuracion/pau-principal") return null;
     return (
       <button
         type="button"
@@ -299,11 +417,15 @@ function AgenteChatPanel() {
     );
   }
 
-  return (
+  const panel = (
     <section
-      role="dialog"
+      role={ranura ? "region" : "dialog"}
       aria-label="Pau, agente IA de Powip"
-      className="fixed bottom-5 right-5 z-50 flex h-[min(600px,calc(100vh-2.5rem))] w-[min(400px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl"
+      className={
+        ranura
+          ? "flex h-[max(440px,calc(100vh-17rem))] w-full flex-col overflow-hidden rounded-2xl border bg-background shadow-sm"
+          : "fixed bottom-5 right-5 z-50 flex h-[min(600px,calc(100vh-2.5rem))] w-[min(400px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl"
+      }
     >
       <header className="flex items-center gap-3 bg-primary px-4 py-3 text-primary-foreground">
         <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15">
@@ -311,17 +433,45 @@ function AgenteChatPanel() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="font-heading text-base font-bold leading-tight">Pau</p>
-          <p className="text-xs text-white/80">Agente IA de Powip · te pide confirmar antes de cambiar algo</p>
+          <p className="text-xs text-white/80">
+            {sinIa
+              ? "Pau básica · respuestas aprobadas y cifras de tu negocio"
+              : "Agente IA de Powip · te pide confirmar antes de cambiar algo"}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAbierto(false)}
-          aria-label="Cerrar Pau"
-          className="rounded-lg p-1.5 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
+        {privacidadOk && mensajes.length > 0 ? (
+          <button
+            type="button"
+            onClick={nuevoChat}
+            disabled={!puedeNuevoChat}
+            aria-label="Nuevo chat"
+            title="Empezar una conversación nueva"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+            Nuevo chat
+          </button>
+        ) : null}
+        {ranura ? null : (
+          <button
+            type="button"
+            onClick={() => setAbierto(false)}
+            aria-label="Cerrar Pau"
+            className="rounded-lg p-1.5 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
       </header>
+
+      {sinIa && privacidadOk ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <span>Falta la clave de IA. Pau responde en modo básico: fichas aprobadas y cifras, sin conversación libre.</span>
+          <button type="button" onClick={() => router.push(RUTA_CLAVE_AGENTE)} className={BOTON_CHAT}>
+            Poner la clave de IA o comprar créditos
+          </button>
+        </div>
+      ) : null}
 
       {!privacidadOk ? (
         <div className="flex flex-1 flex-col justify-center gap-4 p-6 text-sm">
@@ -356,27 +506,58 @@ function AgenteChatPanel() {
             aria-live="polite"
           >
             <Burbuja rol="agente" texto={BIENVENIDA} />
-            {sinClave ? (
-              <div className="space-y-2">
-                <Burbuja rol="agente" error texto="Falta la clave de IA. Ponla en Configuración > Clave API del agente Pau principal." />
-                <button
-                  type="button"
-                  onClick={() => router.push(RUTA_CLAVE_AGENTE)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 dark:bg-muted dark:hover:bg-primary/15"
-                >
-                  Poner la clave de IA
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
-            {mensajes.map((m) => (
+            {mensajes.map((m, i) => (
               <div key={m.id} className="space-y-2">
                 <Burbuja rol={m.rol} texto={m.texto} error={m.error} automatico={m.automatico} />
+                {m.fuente ? (
+                  <p className="max-w-[85%] border-t border-dashed pl-1 pt-1 text-[11px] text-muted-foreground">
+                    Fuente: {m.fuente}
+                  </p>
+                ) : null}
+                {m.aviso ? (
+                  <p
+                    role="status"
+                    className="max-w-[85%] rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                  >
+                    {m.aviso}
+                  </p>
+                ) : null}
+                {m.enlace ? (
+                  <button
+                    type="button"
+                    onClick={() => m.enlace && router.push(m.enlace)}
+                    className={BOTON_CHAT}
+                  >
+                    Conectar llave o comprar créditos
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
+                {m.aprendizaje ? (
+                  <Aprendizaje
+                    mensaje={m}
+                    onGuardar={() => void guardarAprendizaje(m)}
+                    onDescartar={() => actualizar(m.id, { estadoAprendizaje: "descartada" })}
+                  />
+                ) : null}
+                {m.rol === "agente" && !m.error && !m.enlace && mensajes[i - 1]?.rol === "usuario" && !mensajes[i - 1]?.automatico ? (
+                  <Opinion voto={m.voto} onOpinar={(util) => void opinar(m, mensajes[i - 1].texto, util)} />
+                ) : null}
+                {m.ofreceChatNuevo ? (
+                  <button
+                    type="button"
+                    onClick={nuevoChat}
+                    disabled={!puedeNuevoChat}
+                    className={`${BOTON_CHAT} disabled:cursor-not-allowed disabled:opacity-50`}
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Empezar un chat nuevo
+                  </button>
+                ) : null}
                 {m.navegar ? (
                   <button
                     type="button"
                     onClick={() => m.navegar && router.push(m.navegar.ruta)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 dark:bg-muted dark:hover:bg-primary/15"
+                    className={BOTON_CHAT}
                   >
                     Ir a {m.navegar.nombre}
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -427,14 +608,13 @@ function AgenteChatPanel() {
               onKeyDown={onKeyDown}
               rows={1}
               placeholder="Escribe qué necesitas…"
-              disabled={sinClave}
               className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-60"
             />
             <Button
               type="submit"
               size="icon"
               aria-label="Enviar"
-              disabled={!texto.trim() || enviando || sinClave}
+              disabled={!texto.trim() || enviando}
             >
               <Send className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -442,6 +622,76 @@ function AgenteChatPanel() {
         </>
       )}
     </section>
+  );
+
+  return ranura ? createPortal(panel, ranura) : panel;
+}
+
+const BOTON_CHAT =
+  "inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 dark:bg-muted dark:hover:bg-primary/15";
+
+/** Pau propone guardar una regla que contó el usuario; no se guarda sola. */
+function Aprendizaje({
+  mensaje,
+  onGuardar,
+  onDescartar,
+}: {
+  mensaje: MensajeChat;
+  onGuardar: () => void;
+  onDescartar: () => void;
+}) {
+  const estado = mensaje.estadoAprendizaje;
+  if (estado === "descartada") return null;
+  if (estado === "guardada" || estado === "propuesta") {
+    return (
+      <p className="max-w-[85%] rounded-lg bg-green-50 p-2 text-xs text-green-800 dark:bg-green-950 dark:text-green-200" role="status">
+        {estado === "guardada"
+          ? "Guardado en «Lo que Pau sabe»: ya lo usa."
+          : "Quedó propuesto en «Lo que Pau sabe». Pau lo usará cuando un administrador lo apruebe."}
+      </p>
+    );
+  }
+  return (
+    <div className="max-w-[85%] space-y-2 rounded-xl border border-primary/30 bg-white p-3 text-xs text-gray-900 dark:bg-muted dark:text-foreground">
+      <p className="font-medium">¿Lo guardo en lo que sé de tu negocio?</p>
+      <p className="text-muted-foreground">{mensaje.aprendizaje?.texto}</p>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={onGuardar} disabled={estado === "guardando"}>
+          {estado === "guardando" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+          Guardar ficha
+        </Button>
+        <Button size="sm" variant="outline" onClick={onDescartar} disabled={estado === "guardando"} className="border-primary text-primary">
+          No
+        </Button>
+      </div>
+      {mensaje.errorAprendizaje ? (
+        <p role="alert" className="text-red-600">
+          {mensaje.errorAprendizaje}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Opinion({ voto, onOpinar }: { voto?: MensajeChat["voto"]; onOpinar: (util: boolean) => void }) {
+  if (voto) {
+    return (
+      <p className="pl-1 text-[11px] text-muted-foreground" role="status">
+        {voto === "util" ? "Gracias: Pau lo toma en cuenta." : "Anotado: quedó una propuesta en «Lo que Pau sabe» para corregirlo."}
+      </p>
+    );
+  }
+  const clase =
+    "rounded-md p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  return (
+    <div className="flex gap-1">
+      <button type="button" onClick={() => onOpinar(true)} aria-label="Respuesta útil" className={clase}>
+        <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <button type="button" onClick={() => onOpinar(false)} aria-label="Respuesta no útil" className={clase}>
+        <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 

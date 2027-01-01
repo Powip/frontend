@@ -18,8 +18,10 @@ export interface StoreProduct {
   /** Null = el Core no confirmó el stock. */
   stock: number | null;
   variants: number;
-  /** 3 o menos en stock. */
+  /** Stock menor o igual al umbral de Reglas de cierre (3 por defecto). */
   lastUnits: boolean;
+  /** CRM v19 (U.4): sin fila de inventario en los almacenes de la tienda: «Sin almacén asignado», no «agotado». */
+  noWarehouse?: boolean;
   active: boolean;
   pautaPrice: number | null;
   /** Precio que ofrecen la vendedora y Pau: el de pauta, o el de tienda si no hay. */

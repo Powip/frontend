@@ -124,6 +124,27 @@ describe("renderPdf (encabezado y pie comunes)", () => {
     expect(first.join(" ")).not.toContain("20601234567");
   });
 
+  it("un dato clave largo (varias líneas) baja la fila siguiente: no se monta sobre la etiqueta de abajo", () => {
+    const { deps, doc, texts } = fakeDeps();
+    doc.splitTextToSize = (text) => (text.startsWith("RAZÓN SOCIAL MUY LARGA") ? ["RAZÓN SOCIAL MUY LARGA", "S.A.C. · RUC 20111111111"] : [text]);
+    const meta: Array<[string, string]> = [
+      ["Emisor", "RAZÓN SOCIAL MUY LARGA S.A.C. · RUC 20111111111"],
+      ["Estado", "Aceptada"],
+      ["Motivo", "Venta"],
+      ["Modalidad", "Transporte público"],
+    ];
+    const yOf = (text: string) => texts.find((item) => item.text === text)?.y ?? Number.NaN;
+
+    renderPdf({ ...SPEC, landscape: false, meta }, CTX, deps);
+    // En vertical hay 3 columnas: «Modalidad» va en la fila 2, debajo de «Emisor».
+    const shortRow = 10;
+    expect(yOf("MODALIDAD") - yOf("EMISOR")).toBeGreaterThanOrEqual(shortRow + 3.5);
+
+    texts.length = 0;
+    renderPdf({ ...SPEC, landscape: false, meta: meta.map(([label, value], index) => [label, index === 0 ? "ACME" : value]) }, CTX, deps);
+    expect(yOf("MODALIDAD") - yOf("EMISOR")).toBe(shortRow);
+  });
+
   it("sin logo escribe solo el nombre de la empresa; una tabla vacía dice «Sin datos.»", () => {
     const { deps, images, tables } = fakeDeps();
     renderPdf({ ...SPEC, tables: [{ head: ["A", "B"], rows: [] }] }, { ...CTX, company: { name: "KUNCA SAC" } }, deps);

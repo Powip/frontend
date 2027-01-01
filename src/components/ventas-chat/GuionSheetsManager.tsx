@@ -22,6 +22,11 @@ import ConfirmDialog from "./ConfirmDialog";
 import { SHEET_NAME_MAX, SHEET_TEXT_MAX } from "./ContentLib";
 import { ContentError, ContentLoading } from "./ContentStatus";
 import GuionMaterialList from "./GuionMaterialList";
+import Link from "next/link";
+
+/** Productos en venta con el diálogo «Agregar productos» abierto. */
+export const NEW_PRODUCT_HREF = "/comercial/ventas-chat/productos?agregar=1";
+import VariablesHint from "./VariablesHint";
 
 const TEXT_FIELDS: Array<{ key: "forWhom" | "highlights" | "alternatives" | "complements" | "offers"; label: string; hint?: string }> = [
   { key: "forWhom", label: "Para quién es" },
@@ -110,6 +115,7 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
         <Label htmlFor="sh-price">Precio</Label>
         <Input id="sh-price" maxLength={SHEET_TEXT_MAX} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Ej.: S/ 89" />
       </div>
+      <VariablesHint text="" testId="sh-variables" />
       {TEXT_FIELDS.map((f) => (
         <div key={f.key} className="space-y-1">
           <Label htmlFor={`sh-${f.key}`}>{f.label}</Label>
@@ -121,6 +127,7 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
             onChange={(e) => setTexts((t) => ({ ...t, [f.key]: e.target.value }))}
           />
           {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
+          <VariablesHint text={texts[f.key]} showHelp={false} testId={`sh-${f.key}-variables`} />
         </div>
       ))}
       {sheet && (
@@ -162,9 +169,18 @@ export default function GuionSheetsManager() {
             Lo que el equipo ve en la pestaña Ficha y en el chat. Pau también lee las fichas activas.
           </p>
         </div>
-        <Button size="sm" onClick={() => setEditing("new")}>
-          <Plus /> Nuevo producto
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          {/* CRM v19 (U.3): una sola lista. «Nuevo producto» abre Productos en venta › Agregar productos. */}
+          <Button size="sm" asChild>
+            <Link href={NEW_PRODUCT_HREF} data-testid="guion-nuevo-producto">
+              <Plus /> Nuevo producto
+            </Link>
+          </Button>
+          {/* Lo de antes no se quita (regla de Joel): ficha suelta sin producto de Powip. */}
+          <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setEditing("new")}>
+            Ficha sin producto de Powip
+          </button>
+        </div>
       </div>
       <Input
         icon={Search}

@@ -17,6 +17,8 @@ import axiosAuth from "@/lib/axiosAuth";
 import { getVariantCosts, setVariantCosts } from "@/services/purchasesService";
 
 let mockRole = "ADMINISTRADOR";
+// La pregunta del IGV se prueba en create-product.costs; acá no hace falta.
+jest.mock("@/components/products/InitialCostIgv", () => ({ InitialCostIgv: () => null, InventoryCostHint: () => null }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: {
@@ -125,7 +127,7 @@ function mockCatalog() {
                     id: "v-2",
                     sku: "POLO-AZUL",
                     attributeValues: { Color: "Azul" },
-                    priceBase: 10,
+                    priceBase: 0,
                     priceVta: 20,
                     isActive: true,
                     mergedInto: null,
@@ -193,7 +195,7 @@ async function fillNewProduct() {
     target: { value: "Rojo" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Generar variantes" }));
-  fireEvent.change(screen.getByLabelText("Precio base"), {
+  fireEvent.change(screen.getByLabelText("Costo"), {
     target: { value: "10" },
   });
   fireEvent.change(screen.getByLabelText("Precio venta"), {

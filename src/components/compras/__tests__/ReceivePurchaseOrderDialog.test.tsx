@@ -161,15 +161,33 @@ describe("recibir OC con lotes (FEAT-24 H5-L)", () => {
     jest.mocked(receivePurchaseOrder).mockResolvedValue({ duplicate: false, reception: {} as never, purchaseOrder: order });
   });
 
-  it("pide lote y vencimiento: sin ellos no deja confirmar", async () => {
+  it("el lote es opcional: vacío deja confirmar y manda la línea sin lote", async () => {
     const user = userEvent.setup();
     await setup();
     expect(fetchVariantsByIds).toHaveBeenCalledWith(["v-1", "v-2"], "c-1");
+    const lots = screen.getByRole("group", { name: "Lotes: Gorra" });
+    expect(lots).toHaveTextContent("Maneja lotes: si llega sin lote, deja el lote y la fecha vacíos; lo registras después en la ficha del producto.");
+    expect(lots).not.toHaveTextContent("Escribe el número de lote.");
+    expect(screen.getByRole("button", { name: "Confirmar recepción (9)" })).toBeEnabled();
+    // A medias no deja; vacío de nuevo, sí.
+    await user.type(within(lots).getByLabelText("Lote: Gorra"), "L2410");
+    expect(lots).toHaveTextContent("Elige la fecha de vencimiento.");
+    expect(screen.getByRole("button", { name: /Confirmar recepción/ })).toBeDisabled();
+    await user.clear(within(lots).getByLabelText("Lote: Gorra"));
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción (9)" }));
+    await waitFor(() => expect(onReceived).toHaveBeenCalled());
+    expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1].lines).toEqual([
+      { itemId: "item-1", quantity: 4 },
+      { itemId: "item-2", quantity: 5 },
+    ]);
+  });
+
+  it("con lote y vencimiento manda el lote con su comentario", async () => {
+    const user = userEvent.setup();
+    await setup();
     expect(screen.getByLabelText("Recibe ahora: Polo")).toHaveValue(4);
     const lots = screen.getByRole("group", { name: "Lotes: Gorra" });
     expect(within(lots).getByLabelText("Unidades: Gorra")).toHaveValue(5);
-    expect(lots).toHaveTextContent("Escribe el número de lote.");
-    expect(screen.getByRole("button", { name: /Confirmar recepción/ })).toBeDisabled();
     await user.type(within(lots).getByLabelText("Lote: Gorra"), "L2410");
     expect(lots).toHaveTextContent("Elige la fecha de vencimiento.");
     fireEvent.change(within(lots).getByLabelText("Vencimiento: Gorra"), { target: { value: "2027-10-31" } });

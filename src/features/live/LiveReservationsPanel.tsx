@@ -17,7 +17,19 @@ import {
   LivePanel,
   LiveReservationTimer,
 } from "./LiveShared";
-import type { LiveConsoleData, LiveReservation } from "./types";
+import LiveBagsPanel from "./LiveBagsPanel";
+import type { LiveAdminBag, LiveConsoleData, LiveReservation } from "./types";
+
+/** Punto 18: «Bolsas abiertas» es una pestaña más de Apartados, con su propia lista. */
+export interface LiveBagsTab {
+  bags: LiveAdminBag[] | null;
+  error: string;
+  onLink: (bag: LiveAdminBag) => void;
+  onClose: (bag: LiveAdminBag) => void;
+  onConfig: () => void;
+  onRetry: () => void;
+}
+type PanelTab = LiveReservationTab | "BAGS";
 
 const TABS: {
   tab: LiveReservationTab;
@@ -81,6 +93,7 @@ export default function LiveReservationsPanel({
   onTrust,
   onTrustPhone,
   onPaymentLink,
+  bagsTab,
 }: {
   data: LiveConsoleData;
   canManage: boolean;
@@ -90,15 +103,17 @@ export default function LiveReservationsPanel({
   onTrust: (customerId: string, remove?: boolean) => void;
   onTrustPhone: (input: { name: string; phone: string }) => Promise<boolean>;
   onPaymentLink: (item: LiveReservation) => void;
+  bagsTab?: LiveBagsTab;
 }) {
-  const [tab, setTab] = useState<LiveReservationTab>("TIMED");
+  const [tab, setTab] = useState<PanelTab>("TIMED");
   const byTab = Object.fromEntries(
     TABS.map(({ tab: key }) => [
       key,
       groupReservations(data.reservations, key),
     ]),
   ) as Record<LiveReservationTab, LiveReservationGroup[]>;
-  const current = TABS.find((item) => item.tab === tab)!;
+  const view: LiveReservationTab = tab === "BAGS" ? "TIMED" : tab;
+  const current = TABS.find((item) => item.tab === view) ?? TABS[0];
   const trustedIds = new Set(
     data.trustedCustomers.map((customer) => customer.id),
   );
@@ -137,10 +152,44 @@ export default function LiveReservationsPanel({
             </span>
           </button>
         ))}
+        {bagsTab ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "BAGS"}
+            onClick={() => setTab("BAGS")}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium ${
+              tab === "BAGS" ? "border-teal-700 bg-teal-700 text-white" : "bg-background"
+            }`}
+          >
+            🛍 Bolsas abiertas
+            <span className={`rounded-full px-1.5 text-xs ${tab === "BAGS" ? "bg-white/25" : "bg-black/5"}`}>
+              {bagsTab.bags?.length ?? 0}
+            </span>
+          </button>
+        ) : null}
       </div>
+      {tab === "BAGS" && bagsTab ? (
+        <div role="tabpanel" aria-label="Bolsas abiertas">
+          <LiveBagsPanel
+            bags={bagsTab.bags}
+            error={bagsTab.error}
+            bagConfig={data.config.bag}
+            allowAccumulation={data.config.allowAccumulation}
+            serverNow={data.serverNow}
+            canOperate={canOperate}
+            busy={busy}
+            onLink={bagsTab.onLink}
+            onClose={bagsTab.onClose}
+            onConfig={bagsTab.onConfig}
+            onRetry={bagsTab.onRetry}
+          />
+        </div>
+      ) : (
+      <>
       <p
         className={`rounded-xl p-4 text-sm ${
-          tab === "REVIEW"
+          view === "REVIEW"
             ? "border border-amber-200 bg-amber-50 text-amber-900"
             : "bg-teal-50 text-teal-900"
         }`}
@@ -148,8 +197,8 @@ export default function LiveReservationsPanel({
         {current.banner}
       </p>
       <div role="tabpanel" aria-label={current.label} className="space-y-4">
-        {byTab[tab].length ? (
-          byTab[tab].map((group) => {
+        {byTab[view].length ? (
+          byTab[view].map((group) => {
             const headingId = `live-reservation-${group.key}`;
             const releasable = group.items.filter((item) => !item.checkoutId);
             const linkTarget =
@@ -175,20 +224,20 @@ export default function LiveReservationsPanel({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    {tab === "TIMED" && group.timer ? (
+                    {view === "TIMED" && group.timer ? (
                       <LiveReservationTimer
                         reservation={group.timer}
                         serverNow={data.serverNow}
                       />
-                    ) : tab === "TRUSTED" ? (
+                    ) : view === "TRUSTED" ? (
                       <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                         ⭐ Acumula
                       </span>
-                    ) : tab === "REVIEW" ? (
+                    ) : view === "REVIEW" ? (
                       <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
                         Comprobante en revisión
                       </span>
-                    ) : tab === "PAID" ? (
+                    ) : view === "PAID" ? (
                       <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                         Pagado
                       </span>
@@ -215,7 +264,7 @@ export default function LiveReservationsPanel({
                     </li>
                   ))}
                 </ul>
-                {tab === "TIMED" || tab === "TRUSTED" ? (
+                {view === "TIMED" || view === "TRUSTED" ? (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
@@ -223,7 +272,7 @@ export default function LiveReservationsPanel({
                       onClick={() => onPaymentLink(linkTarget)}
                     >
                       <Link2 className="h-4 w-4" aria-hidden="true" />
-                      {tab === "TRUSTED"
+                      {view === "TRUSTED"
                         ? "Enviar link de pago"
                         : "Link de pago"}
                     </Button>
@@ -236,7 +285,7 @@ export default function LiveReservationsPanel({
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                       Liberar
                     </Button>
-                    {tab === "TIMED" &&
+                    {view === "TIMED" &&
                     group.customer.id &&
                     !trustedIds.has(group.customer.id) ? (
                       <Button
@@ -250,7 +299,7 @@ export default function LiveReservationsPanel({
                       </Button>
                     ) : null}
                   </div>
-                ) : tab === "REVIEW" ? (
+                ) : view === "REVIEW" ? (
                   <Button size="sm" asChild>
                     <Link href={LIVE_PAYMENTS_HREF}>Validar en Finanzas →</Link>
                   </Button>
@@ -261,7 +310,7 @@ export default function LiveReservationsPanel({
         ) : (
           <LiveEmpty>{current.empty}</LiveEmpty>
         )}
-        {tab === "TRUSTED" ? (
+        {view === "TRUSTED" ? (
           <TrustedCustomers
             data={data}
             canManage={canManage}
@@ -271,6 +320,8 @@ export default function LiveReservationsPanel({
           />
         ) : null}
       </div>
+      </>
+      )}
     </div>
   );
 }
@@ -329,8 +380,8 @@ function TrustedCustomers({
     >
       {!data.config.allowAccumulation ? (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          Está apagado en Configuración: activa «Clientes de confianza acumulan
-          sin vencimiento» para que puedan separar sin pagar.
+          Está apagado en Configuración: activa «Separan sin pagar» para que puedan
+          separar sin pagar.
         </p>
       ) : null}
       {data.trustedCustomers.length ? (

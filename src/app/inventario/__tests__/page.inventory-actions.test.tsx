@@ -266,6 +266,18 @@ describe("Warehouse product actions with business inventory queries", () => {
       expect(screen.getByText("Unificada")).toBeInTheDocument();
     });
 
+    it("un producto archivado con stock no se lista: un aviso permite verlo", async () => {
+      fetchItems.mockResolvedValue([item("activa"), item("archivada", { productId: "p-arch", productArchived: true, physicalStock: 37, availableStock: 37 })]);
+      setup(); await screen.findByText("Producto activa");
+      expect(screen.queryByText("Producto archivada")).not.toBeInTheDocument();
+      expect(screen.getByTestId("aviso-archivados")).toHaveTextContent("1 producto archivado todavía tiene stock o reservas.");
+      fireEvent.click(screen.getByRole("button", { name: "Ver" }));
+      expect(await screen.findByText("Producto archivada")).toBeInTheDocument();
+      expect(screen.getByText("Archivado")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Ocultar" }));
+      expect(screen.queryByText("Producto archivada")).not.toBeInTheDocument();
+    });
+
     // F2: tras M2 una variante puede tener fila en varios almacenes; las acciones son de cada posición.
     it("una variante en dos almacenes ofrece sus acciones por almacén en el detalle", async () => {
       fetchItems.mockResolvedValue([

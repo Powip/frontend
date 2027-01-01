@@ -22,7 +22,7 @@ import { saveEditor, type SaveFailure } from "./saveEditor";
 import { restoredTemplate } from "./templateEdits";
 
 export interface LabelEditor {
-  status: "loading" | "error" | "disabled" | "ready";
+  status: "loading" | "error" | "ready";
   retry(): void;
   data: LabelTemplatesResponse | undefined;
   draft: EditorState | null;
@@ -104,7 +104,6 @@ export function useLabelEditor(): LabelEditor {
   if (!companyId || isPending) status = "loading";
   else if (isError && !data) status = "error";   // una recarga que falla conserva los datos: el editor sigue
   else if (!data) status = "loading";
-  else if (data.enabled === false) status = "disabled";
   else status = draft ? "ready" : "loading";
 
   /** La sesión sigue en la empresa del borrador y el borrador no pasó a otra empresa entre medio. */

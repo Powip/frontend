@@ -7,19 +7,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseBulkPrice, type BulkPriceField } from "@/lib/catalog/variantBulkPrice";
 
-const FIELD_LABEL: Record<BulkPriceField, string> = { priceBase: "Precio base", priceVta: "Precio venta" };
+const FIELD_LABEL: Record<BulkPriceField, string> = { priceBase: "Costo", priceVta: "Precio venta" };
 
 interface Props {
   /** Variantes que se pueden editar (sin las unificadas). */
   editableCount: number;
-  /** El costo (Precio base) solo lo ven Administrador y Operaciones. */
-  canSeeCosts: boolean;
+  /** Variantes que reciben el costo (las nuevas). 0 si no hay ninguna o el rol no ve costos: el campo no aparece. */
+  costCount: number;
   onApply: (field: BulkPriceField, price: number) => void;
 }
 
 /** «Mismo precio para todas»: un precio de venta o un costo se copia a todas las variantes de una vez. */
-export function VariantBulkPrice({ editableCount, canSeeCosts, onApply }: Props) {
-  const fields: BulkPriceField[] = canSeeCosts ? ["priceBase", "priceVta"] : ["priceVta"];
+export function VariantBulkPrice({ editableCount, costCount, onApply }: Props) {
+  const fields: BulkPriceField[] = costCount > 0 ? ["priceBase", "priceVta"] : ["priceVta"];
   return (
     <div className="space-y-2 rounded-lg border border-dashed p-3">
       <div>
@@ -27,6 +27,9 @@ export function VariantBulkPrice({ editableCount, canSeeCosts, onApply }: Props)
         <p className="text-xs text-muted-foreground">
           Escribe un precio y aplícalo a las {editableCount} variantes. Después puedes cambiar cualquiera a mano.
         </p>
+        {costCount > 0 && costCount < editableCount ? (
+          <p className="text-xs text-muted-foreground">El costo se aplica solo a las variantes nuevas ({costCount}).</p>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-4">
         {fields.map((field) => (

@@ -13,6 +13,7 @@ export default function WhatsAppCallButton({
   contactName,
   available = true,
   askLabel = "Pedir llamada",
+  labelClassName = "max-sm:sr-only",
 }: {
   conversationId: string;
   contactName?: string | null;
@@ -20,6 +21,8 @@ export default function WhatsAppCallButton({
   available?: boolean;
   /** Texto cuando el cliente aún no dio permiso. */
   askLabel?: string;
+  /** Cuándo el texto queda solo para lectores de pantalla (el botón muestra el ícono). */
+  labelClassName?: string;
 }) {
   const { data } = useCallPermission(available ? conversationId : null);
   const hours = useCallsConfig().data?.hours;
@@ -46,7 +49,7 @@ export default function WhatsAppCallButton({
         })
       }
     >
-      <PhoneCall /> {mustAsk ? askLabel : "Llamar"}
+      <PhoneCall /> <span className={labelClassName}>{mustAsk ? askLabel : "Llamar"}</span>
     </Button>
   );
 }

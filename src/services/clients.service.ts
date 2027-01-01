@@ -17,14 +17,20 @@ export async function fetchClientHistory(clientId: string): Promise<ClientHistor
   return (await axiosAuth.get<ClientHistory>(`${API_VENTAS}/clients/${clientId}/history`)).data;
 }
 
+/**
+ * Parámetros extra de la petición. `{ crmPhoneHidden: "1" }`: venta desde un chat con el
+ * teléfono oculto, ms-ventas devuelve los teléfonos tapados.
+ */
+export type ClientRequestParams = Record<string, string>;
+
 export async function fetchClientByPhone(
   companyId: string,
-  phone: string
+  phone: string,
+  params?: ClientRequestParams,
 ): Promise<Client | null> {
   try {
-    const res = await axiosAuth.get(
-      `${API_VENTAS}/clients/company/${companyId}/phone/${encodeURIComponent(phone)}`
-    );
+    const url = `${API_VENTAS}/clients/company/${companyId}/phone/${encodeURIComponent(phone)}`;
+    const res = params ? await axiosAuth.get(url, { params }) : await axiosAuth.get(url);
     const data = res.data;
     return {
       id: data.id,
@@ -54,8 +60,9 @@ export async function fetchClientByPhone(
 }
 
 /** Todos los clientes de la empresa; la búsqueda por nombre o documento se filtra en el frontend. */
-export async function fetchClientsByCompany(companyId: string): Promise<Client[]> {
-  const res = await axiosAuth.get<Client[]>(`${API_VENTAS}/clients/company/${companyId}`);
+export async function fetchClientsByCompany(companyId: string, params?: ClientRequestParams): Promise<Client[]> {
+  const url = `${API_VENTAS}/clients/company/${companyId}`;
+  const res = params ? await axiosAuth.get<Client[]>(url, { params }) : await axiosAuth.get<Client[]>(url);
   return res.data ?? [];
 }
 
@@ -103,7 +110,9 @@ export type UpdateClientPayload = Partial<{
 export async function updateClient(
   id: string,
   payload: UpdateClientPayload,
+  params?: ClientRequestParams,
 ): Promise<Client> {
-  const res = await axiosAuth.patch(`${API_VENTAS}/clients/${id}`, payload);
+  const url = `${API_VENTAS}/clients/${id}`;
+  const res = params ? await axiosAuth.patch(url, payload, { params }) : await axiosAuth.patch(url, payload);
   return res.data;
 }

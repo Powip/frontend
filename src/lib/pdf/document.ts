@@ -95,6 +95,8 @@ const defaultDeps: PdfDeps = {
 
 const BRAND: [number, number, number] = [2, 119, 120];
 const MARGIN = 14;
+/** Alto de una línea de valor en los datos clave (letra de 9 pt, en mm). */
+const META_LINE = 3.8;
 
 // Las fuentes estándar de jsPDF solo tienen Latin-1 (más los signos de WinAnsi): lo demás se reemplaza.
 const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
@@ -198,17 +200,25 @@ function drawHeader(doc: PdfDoc, spec: PdfDocSpec, ctx: PdfContext): number {
   if (meta.length) {
     const columns = spec.landscape ? 4 : 3;
     const colWidth = (width - MARGIN * 2) / columns;
+    // Un valor largo (razón social, destinatario) ocupa varias líneas: la fila
+    // siguiente baja lo necesario para no montarse sobre él.
+    let extra = 0;
     meta.forEach(([label, value], index) => {
       const x = MARGIN + (index % columns) * colWidth;
-      if (index % columns === 0 && index > 0) y += 10;
+      if (index % columns === 0 && index > 0) {
+        y += 10 + extra;
+        extra = 0;
+      }
       doc.setFontSize(7.5);
       doc.setTextColor(120, 120, 120);
       doc.text(pdfText(label.toUpperCase()), x, y);
       doc.setFontSize(9);
       doc.setTextColor(20, 20, 20);
-      doc.text(pdfText(value || "—"), x, y + 4.5, { maxWidth: colWidth - 3 });
+      const lines = doc.splitTextToSize(pdfText(value || "—"), colWidth - 3);
+      doc.text(lines, x, y + 4.5);
+      extra = Math.max(extra, (lines.length - 1) * META_LINE);
     });
-    y += 12;
+    y += 12 + extra;
   }
   return y;
 }

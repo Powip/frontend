@@ -1,5 +1,6 @@
 "use client";
 import { Loader2 } from "lucide-react";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,8 +15,19 @@ import { crmKeys } from "@/lib/crmSse";
 import { CHAT_QUEUES, QUEUE_LABELS, type ChatQueue, type TeamScopeMember } from "@/types/crmQueues";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
+import CrmHealthBanner from "./CrmHealthBanner";
+import PermisosVentaCard from "./PermisosVentaCard";
 import { StoreDot } from "./QueueBar";
-import { AgenciasCard, AtencionCard, PermisosChatCard, RepartoCard, RescateCard, ZonaCard } from "./EquipoReglasCards";
+import {
+  AgenciasCard,
+  AtencionCard,
+  CodCard,
+  NumerosCard,
+  PermisosChatCard,
+  RepartoCard,
+  RescateCard,
+  ZonaCard,
+} from "./EquipoReglasCards";
 
 export const NEED_ONE_STORE = "Cada persona necesita al menos una tienda.";
 export const NEED_ONE_QUEUE = "Elige al menos una cola para esta persona.";
@@ -84,6 +96,7 @@ function MemberRow({
   canEdit: boolean;
 }) {
   const save = useSetUserScope();
+  const personLabel = usePersonLabel();
   const allIds = stores.map((s) => s.id);
   const storeIds = member.storeIds.length === 0 ? allIds : member.storeIds;
   const send = (input: { storeIds: string[]; queues: ChatQueue[] }) =>
@@ -91,7 +104,7 @@ function MemberRow({
       { userId: member.userId, input },
       { onError: (err) => toast.error(crmError(err).message) },
     );
-  const name = (member.userName ?? "Sin nombre").split("@")[0];
+  const name = personLabel(member.userId, member.userName) || "Sin nombre";
   return (
     <tr className="border-t" data-testid="scope-row">
       <td className="py-1.5 pr-3">
@@ -198,6 +211,8 @@ function RulesCards() {
     <div className="grid gap-4 lg:grid-cols-2" data-testid="team-rules">
       <RepartoCard settings={settings.data} />
       <PermisosChatCard settings={settings.data} />
+      <NumerosCard settings={settings.data} />
+      <CodCard settings={settings.data} />
       <div className="lg:col-span-2">
         <RescateCard settings={settings.data} />
       </div>
@@ -216,9 +231,11 @@ export default function EquipoColasView() {
     <EquipoAdminGate>
       <div className="w-full space-y-4">
         <h1 className="text-lg font-semibold">Equipo y colas</h1>
+        <CrmHealthBanner />
         <QueuesSwitch />
         <ScopeMatrix />
         <RulesCards />
+        <PermisosVentaCard />
       </div>
     </EquipoAdminGate>
   );

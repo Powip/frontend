@@ -129,12 +129,21 @@ export async function listMessages(
 }
 
 /** Chat de Ventas por chat del que salió un pedido del Core (null = la venta no vino de un chat). */
-export async function getOrderConversation(orderId: string): Promise<Conversation | null> {
-  return (
-    await axiosAuth.get<{ conversation: Conversation | null }>(
-      `${BASE}/orders/${encodeURIComponent(orderId)}/conversation`,
-    )
-  ).data.conversation;
+/** Cómo se unió el pedido al chat (CRM v19, U.2 / cap. 46). «byPhone» = unido solo por el teléfono. */
+export interface OrderChatLink {
+  source: string;
+  byPhone: boolean;
+  phone: string | null;
+  sellerName: string | null;
+}
+
+export type OrderConversation = Conversation & { orderLink?: OrderChatLink | null };
+
+export async function getOrderConversation(orderId: string): Promise<OrderConversation | null> {
+  const { data } = await axiosAuth.get<{ conversation: Conversation | null; link?: OrderChatLink }>(
+    `${BASE}/orders/${encodeURIComponent(orderId)}/conversation`,
+  );
+  return data.conversation ? { ...data.conversation, orderLink: data.link ?? null } : null;
 }
 
 /**
@@ -173,6 +182,16 @@ export async function sendImageMessage(id: string, file: File, caption?: string)
   form.append("file", file);
   if (caption?.trim()) form.append("caption", caption.trim());
   return (await axiosAuth.post<Message>(`${conv(id)}/messages/image`, form)).data;
+}
+
+/**
+ * Audio o nota de voz (archivo o grabado en el navegador, hasta 16 MB). El servidor pasa la
+ * grabación WebM de Chrome a OGG, que es lo que acepta WhatsApp.
+ */
+export async function sendAudioMessage(id: string, file: File): Promise<Message> {
+  const form = new FormData();
+  form.append("file", file);
+  return (await axiosAuth.post<Message>(`${conv(id)}/messages/audio`, form)).data;
 }
 
 /** CRM v16, 18.2: envía la foto (si la tienda lo pide) y el precio de un pack de Core al cliente. */
@@ -629,6 +648,12 @@ export function crmError(err: unknown): CrmError {
     message: err instanceof Error ? err.message : "Error desconocido",
     unreachable: false,
   };
+}
+
+/** Baja la foto de un contacto de Messenger/Instagram con el token del usuario. */
+export async function getContactPhoto(photoUrl: string): Promise<Blob> {
+  const url = photoUrl.startsWith("/crm/") ? `${API.crm}${photoUrl}` : photoUrl;
+  return (await axiosAuth.get<Blob>(url, { responseType: "blob" })).data;
 }
 
 /** Baja el adjunto de un mensaje con el token del usuario (un <img src> no puede enviarlo). */

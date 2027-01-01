@@ -15,7 +15,18 @@ const nextConfig = {
 
   output: "standalone",
 
+  // Los tipos NO se revisan en `next build`: en Vercel (8 GB) ese paso se quedaba sin
+  // memoria (OOM) y el deploy fallaba aunque el código compilara. Los revisa GitHub:
+  // «Frontend verification» corre `npm run typecheck` (tsc --noEmit) en cada PR que toca src/.
+  // El lint sigue corriendo en el build.
+  typescript: {
+    ignoreBuildErrors: true,
+  },
+
   images: {
+    // Sin el optimizador de Vercel: al agotarse el cupo del plan respondía 402 a toda foto
+    // que no estuviera en caché y se veían rotas. El navegador pide la foto original.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",

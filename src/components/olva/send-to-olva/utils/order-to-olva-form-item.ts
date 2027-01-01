@@ -1,3 +1,4 @@
+import { indicacionRecojo } from "@/components/guides-v23/cambios";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import type { BulkCreateOlvaShipmentsFormInput } from "@/features/olva/olva-shipment/schemas/olva-bulk-shipments.schema";
 import {
@@ -48,7 +49,7 @@ export function orderToOlvaFormItem(
       agencyLabel: "",
       ubigeoCode: "",
       address: customer?.address ?? "",
-      reference: "",
+      reference: indicacionRecojo(order.cambios, 200),
     },
     package: {
       weightKg: String(SEND_TO_OLVA_DEFAULT_WEIGHT_KG),

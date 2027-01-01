@@ -54,7 +54,7 @@ function formatDateTime(iso: string) {
   });
 }
 
-/** Solo administrador: descarga de la base de clientes y pedidos, con registro. */
+/** Descarga de la base de clientes y pedidos, con registro (permiso «crm.data.export»). */
 export default function AjustesExportCard() {
   const { stores } = useCrmMe();
   const log = useExportLog();
@@ -98,8 +98,9 @@ export default function AjustesExportCard() {
           Descargar base de datos
         </h2>
         <p className="text-xs text-muted-foreground">
-          Excel con tus clientes y pedidos del chat. Solo el administrador puede descargarla y cada
-          descarga queda registrada abajo con quién, cuándo y qué filtros usó.
+          Excel con tus clientes y pedidos del chat. La descarga el administrador y quien tenga «Descargar
+          la base de clientes» en Permisos de venta por rol; cada descarga queda registrada abajo con
+          quién, cuándo y qué filtros usó.
         </p>
       </div>
       <fieldset className="space-y-2">

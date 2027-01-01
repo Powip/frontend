@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AxiosError, AxiosHeaders } from "axios";
-import OrderChatConversation, { authorOf, bandejaHref } from "@/components/orders/OrderChatConversation";
+import OrderChatConversation, { authorOf, autoLinkText, bandejaHref } from "@/components/orders/OrderChatConversation";
 import * as crm from "@/services/crmService";
 import * as panel from "@/services/crmOrderPanelService";
 import type { Conversation, Message } from "@/types/crm";
@@ -100,6 +100,26 @@ describe("pestaña Conversación del detalle de la venta", () => {
     expect(row).toHaveTextContent("Aprobado");
   });
 
+  it("pedido unido solo por el teléfono: texto verde con teléfono y vendedora (v19 U.2)", async () => {
+    c.getOrderConversation.mockResolvedValue({
+      ...conv,
+      orderLink: { source: "auto", byPhone: true, phone: "51999111222", sellerName: "Lucía" },
+    });
+    c.listAllMessages.mockResolvedValue({ hasMore: false, items: [msg({})] });
+    renderTab();
+    expect(await screen.findByTestId("order-chat-autolink")).toHaveTextContent(
+      "Registrada a mano y unida sola al chat por el teléfono 51999111222 · la venta cuenta para Lucía",
+    );
+  });
+
+  it("pedido unido a mano: sin texto verde", async () => {
+    c.getOrderConversation.mockResolvedValue({ ...conv, orderLink: { source: "manual", byPhone: false, phone: null, sellerName: "Lucía" } });
+    c.listAllMessages.mockResolvedValue({ hasMore: false, items: [msg({})] });
+    renderTab();
+    expect(await screen.findByText("hola")).toBeInTheDocument();
+    expect(screen.queryByTestId("order-chat-autolink")).not.toBeInTheDocument();
+  });
+
   it("venta sin chat: aviso tranquilo, sin error", async () => {
     c.getOrderConversation.mockResolvedValue(null);
     renderTab();
@@ -126,6 +146,15 @@ describe("pestaña Conversación del detalle de la venta", () => {
     renderTab();
     expect(await screen.findByTestId("wa-image")).toBeInTheDocument();
     expect(screen.queryByText(/Usar como comprobante/)).not.toBeInTheDocument();
+  });
+});
+
+describe("texto del pedido unido por teléfono", () => {
+  it("sin vendedora dice «la vendedora del chat»", () => {
+    expect(autoLinkText({ source: "auto", byPhone: true, phone: "51999", sellerName: null })).toBe(
+      "Registrada a mano y unida sola al chat por el teléfono 51999 · la venta cuenta para la vendedora del chat",
+    );
+    expect(autoLinkText(null)).toBeNull();
   });
 });
 

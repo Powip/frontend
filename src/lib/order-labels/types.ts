@@ -14,9 +14,15 @@ export type BuiltinSize = "10x10" | "10x15" | "t80" | "a4";
 /** BuiltinSize o el id (uuid) de una fila de label_paper_sizes */
 export type SizeKey = BuiltinSize | string;
 
+/** Tamaño del texto de un bloque: «Grande» (`l`, ×1.25) o «Muy grande» (`xl`, ×1.5). Sin la clave = Normal (como siempre). */
+export type BlockTextSize = "l" | "xl";
+export const BLOCK_TEXT_SCALE: Record<BlockTextSize, number> = { l: 1.25, xl: 1.5 };
+export const isBlockTextSize = (v: unknown): v is BlockTextSize => v === "l" || v === "xl";
+
 export interface LabelBlock {
   id: string;                       // id de bloque del catálogo del tipo (contratos §2)
   on: boolean;
+  size?: BlockTextSize;             // ausente = Normal; ms-courier solo guarda "l" | "xl"
   fields: Record<string, boolean>;  // claves = campos del catálogo de ese bloque
 }
 
@@ -25,7 +31,7 @@ export type CustomFieldType = "text" | "img" | "data";
 export type DataFieldKey =
   | "numero" | "fecha" | "entrega" | "estado" | "tienda" | "canal" | "cliente" | "telefono" | "dni" | "direccion" | "referencia"
   | "distrito" | "provincia" | "departamento" | "courier" | "modalidad" | "almacen" | "guia" | "tracking"
-  | "oficina" | "codigo_envio" | "metodo" | "total" | "adelanto" | "cobrar" | "items" | "unidades" | "nota";
+  | "oficina" | "codigo_envio" | "metodo" | "total" | "adelanto" | "cobrar" | "items" | "unidades" | "nota" | "asesora";
 export interface CustomField {
   type: CustomFieldType;
   text?: string;           // text: texto con variables {clave}
@@ -90,6 +96,7 @@ export interface LabelOrderMontos {     // TODOS en céntimos enteros
 export interface LabelOrder {
   id: string;
   numero: string;               // orderNumber
+  cambio?: { tipo: "CAMBIO" | "FALTANTE" | "RECOJO" | "CANCELACION"; origen: string; entrega?: string[]; recoge?: string[] } | null; // FEAT-44: pedido vinculado; un ms-ventas viejo no lo manda
   fecha: string;                // "dd/mm/aa", created_at en America/Lima
   entrega: string | null;       // "dd/mm/aa", callbackAt (entrega programada) en America/Lima; null si no hay fecha
   estado: string;               // estado operativo (código, p. ej. "PENDIENTE"); el renderer lo rotula
@@ -121,10 +128,10 @@ export interface LabelOrder {
   adelanto_metodo: string | null; // código del sistema (YAPE, MERCADO_PAGO…); el renderer lo rotula
   metodo_pago: string | null;   // ídem; sin «contra entrega»
   nota: string | null;          // customerNotes: la nota que hoy imprime la etiqueta (F0); NUNCA `notes` (nota interna)
+  asesora?: string | null;     // seller_name del pedido (quien vendió); vacío → null. Opcional: un ms-ventas viejo no lo manda
 }
 
 export interface LabelTemplatesResponse {
-  enabled: boolean;                    // ORDER_LABELS_V2_COMPANIES incluye la empresa (o es "*")
   picking: LabelTemplate;
   despacho: { general: LabelTemplate; variants: LabelTemplate[] };  // solo de couriers activos (un courier desactivado vuelve a la General)
   couriers: { id: string; name: string }[];                         // couriers ACTIVOS de la empresa ("isActive")

@@ -35,8 +35,14 @@ function formatShippingCost(cost: number): string {
 export function ShippingCostCell({
   order,
   onSaved,
+  readOnly = false,
+  nota = null,
 }: {
   order: OrderHeader;
+  /** FEAT-43: el costo de un courier integrado lo trae su API. Mientras no haya costo se puede seguir cargando. */
+  readOnly?: boolean;
+  /** FEAT-43 C2: por qué todavía no hay costo («Trayendo de API», «No encontrada en Shalom»). */
+  nota?: string | null;
   onSaved: (orderId: string, patch: { carrierShippingCost: number }) => void;
 }) {
   const current = Number(order.carrierShippingCost) || 0;
@@ -67,13 +73,24 @@ export function ShippingCostCell({
       toast.success("Costo de envío guardado");
       setValue(formatShippingCost(parsed));
       onSaved(order.id, { carrierShippingCost: parsed });
-    } catch {
-      toast.error("No se pudo guardar el costo de envío");
+    } catch (error) {
+      // 409: el servidor explica por qué no se puede (el costo lo informa el courier).
+      const response = (error as { response?: { status?: number; data?: { message?: unknown } } })?.response;
+      const message = response?.status === 409 ? response.data?.message : null;
+      toast.error(typeof message === "string" ? message : "No se pudo guardar el costo de envío");
       setValue(formatShippingCost(current));
     } finally {
       setSaving(false);
     }
   };
+
+  if (readOnly && current > 0) {
+    return (
+      <TableCell className="px-4 py-2 text-right text-xs tabular-nums" title="Lo informa la API de Shalom.">
+        {current.toFixed(2)}
+      </TableCell>
+    );
+  }
 
   return (
     <TableCell className="px-2 py-2 text-right">
@@ -94,6 +111,7 @@ export function ShippingCostCell({
         />
         {saving && <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />}
       </div>
+      {nota && current <= 0 && <p className="mt-0.5 text-[10px] text-muted-foreground">{nota}</p>}
     </TableCell>
   );
 }

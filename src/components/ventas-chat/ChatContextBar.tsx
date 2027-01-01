@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, MapPin, Package, Truck } from "lucide-react";
 import { toast } from "sonner";
 
@@ -14,12 +14,21 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useAgencies, useConversationContext, useSetAgency, useSetZone } from "@/hooks/useCrmContext";
+import { useAgencies, useConversationContext, useSetAgency, useSetConversationProduct, useSetZone } from "@/hooks/useCrmContext";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { useStorePolicy } from "@/hooks/useCrmOrderPanel";
 import type { Conversation } from "@/types/crm";
-import type { AgencyCourier, AgencyOption, ChatZone, ConversationContext, OpenOrder } from "@/types/crmContext";
+import type {
+  AgencyCourier,
+  AgencyOption,
+  ChatZone,
+  ConversationContext,
+  ConversationProduct,
+  OpenOrder,
+} from "@/types/crmContext";
 import type { StorePolicy } from "@/types/crmOrderPanel";
+import OrderMoreActions, { OrderProgressChips } from "./OrderMoreActions";
 
 const PILL = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap";
 const PILL_NEUTRAL = `${PILL} border-border bg-muted/50 text-muted-foreground`;
@@ -36,6 +45,8 @@ const STATUS_LABEL: Record<string, string> = {
   ASIGNADO_A_GUIA: "En preparación de envío",
   EN_ENVIO: "En camino",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "En retorno",
+  DEVUELTO_POR_RESOLVER: "Devuelto, por resolver",
 };
 
 export const orderStatusLabel = (s: string) => STATUS_LABEL[s] ?? s.toLowerCase();
@@ -64,39 +75,100 @@ export function provinciaPolicyText(p: Pick<StorePolicy, "firstOffer" | "deposit
   return `Política ${store}: ${first}${extra}`;
 }
 
-function zoneText(z: NonNullable<ConversationContext["zone"]>) {
-  return z.zone === "lima" ? `Lima · ${z.label}` : `Provincia${z.city ? ` · ${z.city}` : ""} · ${z.label}`;
+/** «Producto del anuncio: Faja reductora · S/ 89.90». */
+function adProductText(p: NonNullable<ConversationContext["adProduct"]>) {
+  return `Producto del anuncio: ${p.name}${p.price != null ? ` · ${money(p.price)}` : ""}`;
+}
+
+function zoneText(z: NonNullable<ConversationContext["zone"]>, withSource = true) {
+  const place = z.zone === "lima" ? "Lima" : `Provincia${z.city ? ` · ${z.city}` : ""}`;
+  return withSource ? `${place} · ${z.label}` : place;
+}
+
+/** El producto del anuncio es el mismo que el de la conversación: se muestra una sola vez. */
+function sameAsAd(ctx: ConversationContext): boolean {
+  const p = ctx.product;
+  const ad = ctx.adProduct;
+  if (!p?.productId || !ad?.name) return false;
+  return ad.productId ? ad.productId === p.productId : ad.name === p.name;
 }
 
 /**
  * Contexto del cliente en el chat (CRM v16, capítulos 10 a 13): pedido abierto por teléfono,
  * Lima o provincia con su fuente, producto del anuncio y agencias cerca. Lo que escribe
  * («Enviar estado», agencia elegida) va a la caja de texto: nunca se envía solo.
+ * v19: una o dos líneas; la fuente del producto, la política y el resto quedan detrás de «más»,
+ * para que el hilo de mensajes tenga alto.
  */
 export default function ChatContextBar({
   conversation,
   windowOpen,
   onFill,
+  extra,
+  trailing,
 }: {
   conversation: Conversation;
   windowOpen: boolean;
   onFill: (text: string) => void;
+  /** Controles que van al final de la fila de contexto (cap. 8: «Pau activo / pausado en este chat»). */
+  extra?: ReactNode;
+  /** Va al final de la fila, a la derecha (la cola del chat cuando no hay motivo que avisar). */
+  trailing?: ReactNode;
 }) {
   const q = useConversationContext(conversation.id);
+  const [more, setMore] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  // El panel de «más» flota encima del hilo: se cierra al hacer clic fuera o con Escape.
+  useEffect(() => {
+    if (!more) return;
+    const onDown = (e: MouseEvent) => {
+      if (barRef.current && !barRef.current.contains(e.target as Node)) setMore(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [more]);
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
+  const [productOpen, setProductOpen] = useState(false);
+  const setProduct = useSetConversationProduct(conversation.id);
   const [agencyCourier, setAgencyCourier] = useState<AgencyCourier | null>(null);
   const { stores } = useCrmMe();
   const storeId = conversation.storeId ?? null;
   const provincia = q.data?.zone?.zone === "provincia";
   const policy = useStorePolicy(storeId, provincia && !!storeId).data;
   const ctx = q.data;
-  if (!ctx) return null;
+  // Sin contexto (cargando o ms-crm no responde) el interruptor de Pau sigue a mano; vacío no ocupa alto.
+  if (!ctx)
+    return extra || trailing ? (
+      <div data-testid="chat-context-bar" className="flex flex-wrap items-center gap-1.5 border-b px-3 py-1 empty:hidden">
+        {extra}
+        {trailing && <span className="ml-auto inline-flex items-center gap-1.5">{trailing}</span>}
+      </div>
+    ) : null;
   const order = ctx.openOrder;
   const city = ctx.zone?.zone === "provincia" ? (ctx.zone.city ?? "") : "";
-
+  // Con el mismo producto en el chat y en el anuncio, una sola pastilla con el precio de pauta.
+  const adIsProduct = sameAsAd(ctx);
+  const adPrice = adIsProduct && ctx.adProduct?.price != null ? ctx.adProduct.price : null;
+  // El anuncio con otro producto se ve en «más» si ya hay producto; si no, es lo único y va a la vista.
+  const adPill = !!ctx.adProduct?.name && !adIsProduct;
+  const adInMore = adPill && !!ctx.product;
+  const hasMore =
+    !!ctx.zone || // la fuente de la zona y «Lima: contraentrega»
+    !!ctx.product?.productId ||
+    (provincia && !!policy) ||
+    adInMore ||
+    ctx.coreUnavailable ||
+    ctx.showAgencies;
   return (
-    <div data-testid="chat-context-bar" className="border-b">
+    // Revisión 3: «más» abre un panel que flota encima del hilo (no hace crecer la franja).
+    // En celular la fila va en una línea y se desliza de lado: la caja de escribir queda a la vista.
+    <div ref={barRef} data-testid="chat-context-bar" className="relative border-b">
       {order && (
         <div
           data-testid="open-order-bar"
@@ -134,10 +206,24 @@ export default function ChatContextBar({
           >
             Enviar estado
           </Button>
+          <OrderMoreActions conversationId={conversation.id} order={order} />
         </div>
       )}
+      <OrderProgressChips conversationId={conversation.id} orderId={order?.id ?? null} />
 
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none]">
+        {ctx.product && (
+          <ProductChip
+            product={ctx.product}
+            price={adPrice}
+            showReason={false}
+            onOpen={() => setProductOpen(true)}
+            onPick={(productId, name) => setProduct.mutate({ productId, name })}
+            busy={setProduct.isPending}
+          />
+        )}
+        {/* Mockup v19: «Pau activo en este chat» va junto al producto, en la primera fila. */}
+        {extra}
         {ctx.zone ? (
           <button
             type="button"
@@ -146,7 +232,8 @@ export default function ChatContextBar({
             onClick={() => setZoneOpen(true)}
           >
             <MapPin className="h-3 w-3" aria-hidden />
-            {zoneText(ctx.zone)}
+            {/* La fuente («según el anuncio») va en el title y en el panel de «más». */}
+            {zoneText(ctx.zone, false)}
           </button>
         ) : (
           <button type="button" className={PILL_AMBER} onClick={() => setZoneOpen(true)} title="Ponerla a mano">
@@ -154,17 +241,9 @@ export default function ChatContextBar({
             Zona sin confirmar
           </button>
         )}
-        {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
-        {provincia && policy && (
-          <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
-            {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
-          </span>
-        )}
-        {ctx.adProduct?.name && (
-          <span className={PILL_PURPLE}>
-            Producto del anuncio: {ctx.adProduct.name}
-            {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
-          </span>
+        {ctx.showAgencies && <AgenciesBar ctx={ctx} city={city} onPick={(courier) => setAgencyCourier(courier)} />}
+        {adPill && ctx.adProduct && !adInMore && (
+          <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>{adProductText(ctx.adProduct)}</span>
         )}
         {ctx.adWithoutProduct && (
           <span className={PILL_AMBER} title="Asígnale un producto en Publicidad para que Pau lo use">
@@ -173,20 +252,53 @@ export default function ChatContextBar({
           </span>
         )}
         {ctx.agencyLabel && <span className={PILL_NEUTRAL}>Agencia: {ctx.agencyLabel}</span>}
-        {ctx.coreUnavailable && (
-          <span className="text-[11px] text-muted-foreground">No se pudo leer los pedidos ahora</span>
+        {hasMore && (
+          <button
+            type="button"
+            aria-expanded={more}
+            data-testid="context-more"
+            onClick={() => setMore((v) => !v)}
+            className="text-[11px] font-semibold text-primary hover:underline"
+          >
+            {more ? "menos" : "más"}
+          </button>
         )}
+        {trailing && <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">{trailing}</span>}
       </div>
-
-      {ctx.showAgencies && (
-        <AgenciesBar
-          ctx={ctx}
-          city={city}
-          onPick={(courier) => setAgencyCourier(courier)}
-        />
+      {hasMore && (
+        <div
+          data-testid="context-more-panel"
+          className={cn(
+            "absolute inset-x-3 top-full z-30 mt-1 flex flex-wrap items-center gap-1.5 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg",
+            !more && "hidden",
+          )}
+        >
+          {ctx.product?.productId && <span className="text-[11px] text-muted-foreground">{ctx.product.reason}</span>}
+          {ctx.zone && <span className={PILL_NEUTRAL}>{zoneText(ctx.zone, true)}</span>}
+          {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
+          {provincia && policy && (
+            <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
+              {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
+            </span>
+          )}
+          {adInMore && ctx.adProduct && (
+            <span className={cn(PILL_PURPLE, "max-w-full whitespace-normal")}>{adProductText(ctx.adProduct)}</span>
+          )}
+          {ctx.coreUnavailable && <span className="text-[11px] text-muted-foreground">No se pudo leer los pedidos ahora</span>}
+          {ctx.showAgencies && more && <AgenciesBar ctx={ctx} city={city} onPick={() => {}} errorOnly />}
+        </div>
       )}
 
       {order && <OrderDialog open={orderOpen} onClose={() => setOrderOpen(false)} order={order} contact={conversation} />}
+      {ctx.product && (
+        <ProductDialog
+          open={productOpen}
+          onClose={() => setProductOpen(false)}
+          conversationId={conversation.id}
+          storeId={storeId ?? stores[0]?.id ?? null}
+          current={ctx.product}
+        />
+      )}
       <ZoneDialog
         open={zoneOpen}
         onClose={() => setZoneOpen(false)}
@@ -207,14 +319,20 @@ export default function ChatContextBar({
   );
 }
 
+/**
+ * Agencias cerca, en la misma línea del contexto (v19). Si la consulta al courier falla no ocupa
+ * lugar: el aviso queda en «más» (`errorOnly`).
+ */
 function AgenciesBar({
   ctx,
   city,
   onPick,
+  errorOnly = false,
 }: {
   ctx: ConversationContext;
   city: string;
   onPick: (c: AgencyCourier) => void;
+  errorOnly?: boolean;
 }) {
   const shalom = useAgencies("shalom", city, ctx.agencies.shalom);
   const olva = useAgencies("olva", city, ctx.agencies.olva);
@@ -223,35 +341,45 @@ function AgenciesBar({
   if (ctx.agencies.olva) counts.push(["olva", olva.data ? olva.data.length : null]);
   const loading = (ctx.agencies.shalom && shalom.isLoading) || (ctx.agencies.olva && olva.isLoading);
   const none = !loading && (!city || counts.every(([, n]) => !n));
-  return (
-    <div
-      data-testid="agencies-bar"
-      className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-blue-500/45 bg-blue-50 px-3 py-1.5 text-[12.8px] dark:bg-blue-950/30"
-    >
-      <Truck className="h-4 w-4 shrink-0 text-blue-700" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <b>Agencias cerca de {city || "su ciudad"}</b>
-        {ctx.agencyLabel && (
-          <>
-            {" "}
-            · elegida: <b>{ctx.agencyLabel}</b>
-          </>
-        )}
+  // Si la consulta al courier falló (API caída o sin configurar) no es lo mismo que «no hay agencias».
+  const failed =
+    !!city &&
+    counts.every(([, n]) => !n) &&
+    ((ctx.agencies.shalom && shalom.isError) || (ctx.agencies.olva && olva.isError));
+  if (errorOnly)
+    return failed ? (
+      <span className="text-[11px] text-muted-foreground" data-testid="agencies-error">
+        No se pudo consultar las agencias ahora · pide la dirección
       </span>
+    ) : null;
+  if (failed) return null;
+  return (
+    <span
+      data-testid="agencies-bar"
+      title={`Agencias cerca de ${city || "su ciudad"}${ctx.agencyLabel ? ` · elegida: ${ctx.agencyLabel}` : ""}`}
+      className="inline-flex flex-wrap items-center gap-1 rounded-full border border-dashed border-blue-500/45 bg-blue-50 py-px pl-2 pr-1 text-[11px] dark:bg-blue-950/30"
+    >
+      <Truck className="h-3 w-3 shrink-0 text-blue-700" aria-hidden />
+      <b className="font-semibold">Agencias{city ? ` ${city}` : ""}</b>
       {loading ? (
-        <span className="text-xs text-muted-foreground">Buscando agencias…</span>
+        <span className="text-muted-foreground">· buscando…</span>
       ) : none ? (
-        <span className="text-xs text-muted-foreground">Sin agencias en la API para esta ciudad · pide la dirección</span>
+        <span className="text-muted-foreground">· Sin agencias en la API para esta ciudad · pide la dirección</span>
       ) : (
         counts
           .filter(([, n]) => !!n)
           .map(([courier, n]) => (
-            <Button key={courier} size="sm" variant="outline" className="h-7" onClick={() => onPick(courier)}>
+            <button
+              key={courier}
+              type="button"
+              onClick={() => onPick(courier)}
+              className="rounded-full border bg-background px-1.5 font-medium hover:bg-muted"
+            >
               {COURIER_NAME[courier]} ({n})
-            </Button>
+            </button>
           ))
       )}
-    </div>
+    </span>
   );
 }
 
@@ -303,6 +431,132 @@ function OrderDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cerrar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** CRM v19 (cap. 35): «Producto:» primero en la línea de contexto, con su fuente en gris. */
+function ProductChip({
+  product,
+  price = null,
+  showReason = true,
+  onOpen,
+  onPick,
+  busy,
+}: {
+  product: ConversationProduct;
+  /** Precio del anuncio cuando el anuncio es de este mismo producto (no se repite en otra pastilla). */
+  price?: number | null;
+  /** La fuente en gris («Llegó por el anuncio…»); en la fila de contexto va en el panel de «más». */
+  showReason?: boolean;
+  onOpen: () => void;
+  onPick: (productId: string, name: string | null) => void;
+  busy?: boolean;
+}) {
+  const detected = !!product.productId;
+  const inactive = detected && !!product.inactive;
+  const mentioned = product.mentioned ?? [];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1" data-testid="conversation-product">
+      <button
+        type="button"
+        className={detected && !inactive ? PILL_PURPLE : PILL_AMBER}
+        onClick={onOpen}
+        title="Cambiar el producto de la conversación"
+      >
+        <Package className="h-3 w-3" aria-hidden />
+        Producto: {detected ? product.name || "elegido" : PRODUCT_UNDETECTED}
+        {detected && price != null ? ` · ${money(price)}` : ""}
+      </button>
+      {inactive && (
+        <span className={PILL_AMBER} data-testid="product-inactive">
+          {PRODUCT_INACTIVE}
+        </span>
+      )}
+      {detected && showReason && <span className="text-[11px] text-muted-foreground">{product.reason}</span>}
+      {mentioned.length > 0 && (
+        <span className="inline-flex flex-wrap items-center gap-1" data-testid="product-mentioned">
+          <span className="text-[11px] text-muted-foreground">También preguntó por</span>
+          {mentioned.map((m) => (
+            <button
+              key={m.productId}
+              type="button"
+              className={PILL_NEUTRAL}
+              disabled={busy}
+              title="Usar este producto en la conversación"
+              onClick={() => onPick(m.productId, m.name)}
+            >
+              {m.name ?? "Producto"}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export const PRODUCT_UNDETECTED = "Sin detectar";
+export const PRODUCT_INACTIVE = "Ya no está en venta";
+
+function ProductDialog({
+  open,
+  onClose,
+  conversationId,
+  storeId,
+  current,
+}: {
+  open: boolean;
+  onClose: () => void;
+  conversationId: string;
+  storeId: string | null;
+  current: ConversationProduct;
+}) {
+  const set = useSetConversationProduct(conversationId);
+  const list = useStoreProducts(open ? storeId : null);
+  const active = (list.data ?? []).filter((p) => p.active && p.inCatalog);
+  const pick = (productId: string | null, name?: string | null) =>
+    set.mutate({ productId, name: name ?? null }, { onSuccess: onClose });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Producto de la conversación</DialogTitle>
+          <DialogDescription>
+            Lo que elijas manda sobre el anuncio. Respuestas, guion y material se adaptan a este producto.
+          </DialogDescription>
+        </DialogHeader>
+        {list.isLoading ? (
+          <p className="text-sm text-muted-foreground">Cargando productos…</p>
+        ) : active.length === 0 ? (
+          <p className="text-sm text-muted-foreground">La tienda no tiene productos activos en Productos en venta.</p>
+        ) : (
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {active.map((p) => (
+              <Button
+                key={p.productId}
+                variant={current.productId === p.productId ? "default" : "outline"}
+                size="sm"
+                className="justify-start"
+                disabled={set.isPending}
+                onClick={() => pick(p.productId, p.name)}
+              >
+                {p.name ?? p.productId}
+                {p.salePrice != null ? ` · ${money(p.salePrice)}` : ""}
+              </Button>
+            ))}
+          </div>
+        )}
+        <DialogFooter className="gap-2">
+          {current.source === "manual" ? (
+            <Button variant="ghost" disabled={set.isPending} onClick={() => pick(null)}>
+              Volver a automático
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -77,7 +77,11 @@ export const detalleDemoSource: PanelSource<"detalle"> = {
     const grupoCompleto = seleccionarGrupo(universo, panelQuery, grupo, params, context.now);
     const verCostos = context.capabilities.has("ver_costos");
 
-    const ventas = grupoCompleto.filter(({ estado }) => estado.venta);
+    // Un grupo que solo tiene rechazados muestra lo perdido; en uno mixto no suman.
+    const facturadas = grupoCompleto.filter(({ estado }) => estado.factura);
+    const ventas = facturadas.length
+      ? facturadas
+      : grupoCompleto.filter(({ estado }) => estado.venta);
     const facturacion = ventas.reduce((total, { pedido }) => total + pedido.neto, 0);
 
     const productos = new Map<

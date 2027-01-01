@@ -3,7 +3,7 @@ import { ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Quote, Ruler, V
 import { Badge } from "@/components/ui/badge";
 import { useObjections, useScript } from "@/hooks/useCrmContent";
 import type { Material, Script, ScriptStep, Sheet } from "@/types/crmContent";
-import { MATERIAL_KIND_LABEL, type MaterialKindAll } from "./ContentLib";
+import { MATERIAL_KIND_LABEL, objectionsForProduct, type MaterialKindAll } from "./ContentLib";
 import { FichaCopyButton } from "./FichaView";
 
 export type ViewAs = "seller" | "pau" | "admin";
@@ -142,10 +142,15 @@ export function MaterialCards({ sheet }: { sheet: Sheet }) {
   );
 }
 
-/** Respuestas oficiales a objeciones dentro de la ficha (F5). Solo activas. */
-export function FichaObjections() {
+/**
+ * Respuestas oficiales a objeciones dentro de la ficha (F5). Solo activas. CRM v19 (cap. 39): con
+ * producto, primero las suyas («De [producto]») y después todas las oficiales de la tienda.
+ */
+export function FichaObjections({ productId, productName }: { productId?: string | null; productName?: string } = {}) {
   const list = useObjections(true);
-  const active = (list.data ?? []).filter((o) => o.active);
+  const all = (list.data ?? []).filter((o) => o.active);
+  const own = productId ? objectionsForProduct(all, productId).filter((o) => !!o.productId) : [];
+  const active = productId ? [...own, ...all.filter((o) => !own.includes(o))] : all;
   if (active.length === 0) return null;
   return (
     <section aria-labelledby="ficha-objeciones" className="space-y-2 rounded-md border bg-card p-4">
@@ -156,7 +161,12 @@ export function FichaObjections() {
         {active.map((o) => (
           <li key={o.id} className="space-y-1 rounded-md border p-3" data-testid="ficha-objection">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-semibold">«{o.name}»</p>
+              <p className="text-sm font-semibold">
+                «{o.name}»
+                {own.includes(o) && productName && (
+                  <span className="ml-1 text-xs font-normal text-primary" data-testid="ficha-objection-own">De {productName}</span>
+                )}
+              </p>
               <FichaCopyButton text={o.response} label={`respuesta a ${o.name}`} />
             </div>
             <p className="whitespace-pre-wrap text-sm">{o.response}</p>

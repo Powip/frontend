@@ -1,3 +1,5 @@
+import type { RetornoEtiqueta } from "@/services/retornosService";
+import type { EtiquetaCambio } from "@/services/cambiosService";
 import type { InventoryUnit, TrackingMode } from "@/services/inventoryTrackingService";
 import type { UnitAssignmentState } from "@/services/saleTrackingService";
 import type { Client } from "./ICliente";
@@ -135,6 +137,9 @@ export type OrderStatus =
   | "ASIGNADO_A_GUIA"
   | "EN_ENVIO"
   | "DESPACHADO"
+  /** FEAT-48: nadie lo recogió. Solo los pone el flujo de retornos, nunca una persona. */
+  | "EN_RETORNO"
+  | "DEVUELTO_POR_RESOLVER"
   | "ENTREGADO"
   | "ANULADO"
   | "PAGADO";
@@ -273,6 +278,19 @@ export interface CcPedidoPrevio {
   createdAt: string;
 }
 
+/**
+ * Pedido de Shopify que Flujos Inteligentes confirmó por su lado (FEAT-41). Sale de la tabla de
+ * vínculos de ms-ventas.
+ * - `CONFIRMED`: Powip confirmó la compra solo.
+ * - `REVIEW`: la asesora tiene que revisar y confirmar; `notice` dice por qué («Confirmado por Flujos…»).
+ * - `ALREADY_HANDLED`: el pedido ya estaba gestionado, cancelado o anulado; solo se vinculó.
+ */
+export interface FlujosConfirmation {
+  outcome: "CONFIRMED" | "REVIEW" | "ALREADY_HANDLED";
+  notice: string | null;
+  linkedAt: string;
+}
+
 export interface OrderHeader extends UnitAssignmentState {
   id: string;
   waLastNotice?: unknown;
@@ -296,6 +314,12 @@ export interface OrderHeader extends UnitAssignmentState {
   /** FEAT-24 H12: pedido original si este es un pedido de cambio (`orderType` CAMBIO). */
   parentOrderId?: string | null;
   parentOrderNumber?: string | null;
+  /** FEAT-44: faltantes y cambios del pedido. Sin el campo, la empresa no tiene la v2.3. */
+  cambios?: EtiquetaCambio[];
+  /** FEAT-48: el retorno abierto o el último reenvío. */
+  retorno?: RetornoEtiqueta | null;
+  /** FEAT-44: lo que se cobra en su pedido vinculado, no en este. */
+  saldoVinculado?: number | string | null;
   /** FEAT-31: N° con el que el cliente identifica el pedido fuera de Powip (Shopify, Excel o API). */
   externalOrderNumber?: string | null;
   storeId: string;
@@ -320,6 +344,8 @@ export interface OrderHeader extends UnitAssignmentState {
   paymentCondition?: "COD" | "PREPAID" | null;
   /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
   shippingRule?: string | null;
+  /** FEAT-43 T2: quién paga el flete; null = sin definir (el negocio). */
+  fletePaga?: "negocio" | "cliente" | null;
   guideNumber?: string | null;
   subtotal: string;
   taxTotal: string;
@@ -333,6 +359,8 @@ export interface OrderHeader extends UnitAssignmentState {
   taxMode?: "AUTOMATICO" | "INCLUIDO";
   callStatus?: "PENDING" | "NO_ANSWER" | "CONFIRMED" | "SCHEDULED" | null;
   callbackAt?: string | null;
+  /** POWIP Live, punto 18: bolsa abierta (OPEN/CLOSING) del pedido; el pedido sale como «Acumulando». */
+  liveBag?: { status: string; expiresAt: string } | null;
   callAttempts?: number;
   cancellationReason: string | null;
   notes: string | null;
@@ -388,6 +416,8 @@ export interface OrderHeader extends UnitAssignmentState {
   // ✅ NUEVOS CAMPOS DE SHALOM
   // ========================================
   shalomStatus?: ShalomStatus | null;
+  /** Cuándo cambió el estado de Shalom (con EN_DESTINO: desde cuándo está en agencia). */
+  shalomStatusAt?: string | null;
   shalomError?: string | null;
   shalomSerie?: string | null;
   shalomOriginAgency?: string | null;
@@ -406,6 +436,8 @@ export interface OrderHeader extends UnitAssignmentState {
   syncErrors?: Record<string, string> | null;
   externalData?: Record<string, unknown> | null;
   deliverySnapshot?: OrderDeliverySnapshot | null;
+  /** Agencia de Shalom elegida del catálogo; null = no se eligió. */
+  shalomAgencyId?: string | null;
   pickupContact?: OrderPickupContact | null;
   created_at: string;
   updated_at: string;
@@ -419,6 +451,8 @@ export interface OrderHeader extends UnitAssignmentState {
   ccEtiqueta?: "compra_confirmada_pendiente_despacho" | null;
   /** Solo respuesta de Atención al cliente: el mismo cliente ya tiene un pedido en camino, despachado o entregado. */
   ccPedidoPrevio?: CcPedidoPrevio | null;
+  /** Solo respuesta de Atención al cliente (lista y detalle): vínculo con Flujos; null sin vínculo y en pedidos que no son de Shopify. */
+  flujosConfirmation?: FlujosConfirmation | null;
   ccAgenteId?: string | null;
   ccConfirmadoAt?: string | null;
   ccConfirmadoBy?: string | null;

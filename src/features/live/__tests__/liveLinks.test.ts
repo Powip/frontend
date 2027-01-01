@@ -1,4 +1,4 @@
-import { liveLinks } from "../liveLinks";
+import { catalogRedirectTarget, liveLinks } from "../liveLinks";
 
 // FEAT-33 A12: un solo formato de link para el negocio y para cada asesora o creadora.
 const storeId = "1042cd44-14dd-47e3-9503-ce24f6090853";
@@ -43,4 +43,51 @@ describe("liveLinks", () => {
     expect(sub.portalUrl).toBe("https://kunca.powip.lat/vendedor");
     expect(liveLinks({ origin: "https://www.powip.tech", slug: "", storeId }).portalUrl).toBe("");
   });
+});
+
+// Punto 21: /catalogo/{tienda} ya compartido sigue abriendo: pasa al formato único sin cambiar canal ni precio.
+describe("catalogRedirectTarget", () => {
+  test("without a code: /live/{tienda}?canal=link (POWIP Link, normal price)", () => {
+    expect(catalogRedirectTarget({ slug: "kunca", query: {} })).toBe("/live/kunca?canal=link");
+  });
+  test("with a code: /live/{tienda}?a=CÓDIGO, no extra marker", () => {
+    expect(catalogRedirectTarget({ slug: "kunca", query: { a: "ana-111111" } })).toBe("/live/kunca?a=ana-111111");
+  });
+  test("an empty code counts as no code", () => {
+    expect(catalogRedirectTarget({ slug: "kunca", query: { a: "" } })).toBe("/live/kunca?canal=link");
+  });
+  test("keeps the other params (utm, repeated values)", () => {
+    expect(catalogRedirectTarget({ slug: "kunca", query: { utm_source: "ig", x: ["1", "2"] } })).toBe(
+      "/live/kunca?utm_source=ig&x=1&x=2&canal=link",
+    );
+  });
+  test("on the store subdomain the path is /live", () => {
+    expect(catalogRedirectTarget({ slug: "kunca", query: { a: "ana-111111" }, onStoreSubdomain: true })).toBe(
+      "/live?a=ana-111111",
+    );
+    expect(catalogRedirectTarget({ slug: "kunca", query: {}, onStoreSubdomain: true })).toBe("/live?canal=link");
+  });
+  test("the slug is encoded", () => {
+    expect(catalogRedirectTarget({ slug: "a b", query: {} })).toBe("/live/a%20b?canal=link");
+  });
+});
+
+// Punto 21: ninguna pantalla del módulo arma enlaces `/catalogo/...`; todo sale de liveLinks.
+test("no live screen builds a /catalogo/ link", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs") as typeof import("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("path") as typeof import("path");
+  const root = path.join(__dirname, "..");
+  const offenders = fs
+    .readdirSync(root)
+    .filter((f) => /\.tsx?$/.test(f))
+    .filter((f) =>
+      fs
+        .readFileSync(path.join(root, f), "utf8")
+        .split("\n")
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .some((line) => /\/catalogo\/\$\{|["'`]\/catalogo\//.test(line)),
+    );
+  expect(offenders).toEqual([]);
 });

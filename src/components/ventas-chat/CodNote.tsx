@@ -37,11 +37,11 @@ export default function CodNote({ storeIds }: { storeIds: string[] }) {
       className="mt-2 flex items-center gap-1.5 rounded-lg border border-teal-600/25 bg-teal-600/[0.09] px-2 py-1 text-[11.5px] leading-tight"
     >
       <Phone className="h-3.5 w-3.5 flex-none text-teal-600" aria-hidden />
-      <span className="min-w-0 flex-1 truncate" title={`${n} ${n === 1 ? "pedido COD va" : "pedidos COD van"} a Gestión CC${team ? ` con ${team}` : ""}`}>
+      <span className="min-w-0 flex-1 truncate" title={`${n} ${n === 1 ? "pedido COD va" : "pedidos COD van"} a Gestión COD${team ? ` con ${team}` : ""}`}>
         <b>
           {n} {n === 1 ? "pedido COD va" : "pedidos COD van"}
         </b>{" "}
-        a Gestión CC{team ? ` con ${team}` : ""}
+        a Gestión COD{team ? ` con ${team}` : ""}
       </span>
       <Link href="/atencion-cliente" className="flex-none text-[11.5px] font-semibold text-primary hover:underline">
         Ver

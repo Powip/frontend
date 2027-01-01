@@ -48,6 +48,9 @@ export interface ProductKpis {
   pautaDiff: number;
 }
 
+/** CRM v19 (U.4): el producto no tiene fila de inventario en los almacenes de la tienda. */
+export const NO_WAREHOUSE_TEXT = "Sin almacén asignado";
+
 export function productKpis(list: StoreProduct[]): ProductKpis {
   return {
     active: list.filter((p) => p.active && p.inCatalog).length,

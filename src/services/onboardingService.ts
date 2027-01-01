@@ -52,11 +52,14 @@ export async function fetchPlans(signal?: AbortSignal): Promise<BackendPlan[]> {
   return Array.isArray(data) ? data : [];
 }
 
+/** Créditos POWIP de Pau: solo se compran desde la pantalla de Pau, nunca en el catálogo normal. */
+export const ADDONS_SOLO_DESDE_PAU = ["pau_basico", "pau_pro"];
+
 export async function fetchAddOns(signal?: AbortSignal): Promise<BackendAddOn[]> {
   const { data } = await axiosAuth.get<BackendAddOn[]>(`${GATEWAY.subscription}/add-ons`, {
     signal,
   });
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data.filter((a) => !ADDONS_SOLO_DESDE_PAU.includes(a.code)) : [];
 }
 
 /**

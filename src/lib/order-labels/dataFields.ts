@@ -17,7 +17,7 @@ import type { DataFieldKey } from "./types";
 export const DATA_FIELD_KEYS: readonly DataFieldKey[] = [
   "numero", "fecha", "entrega", "estado", "tienda", "canal", "cliente", "telefono", "dni", "direccion", "referencia",
   "distrito", "provincia", "departamento", "courier", "modalidad", "almacen", "guia", "tracking",
-  "oficina", "codigo_envio", "metodo", "total", "adelanto", "cobrar", "items", "unidades", "nota",
+  "oficina", "codigo_envio", "metodo", "total", "adelanto", "cobrar", "items", "unidades", "nota", "asesora",
 ];
 
 /** Nombre que muestra el editor y que usa un campo propio sin título propio. */
@@ -50,6 +50,7 @@ export const DATA_FIELD_NAMES: Record<DataFieldKey, string> = {
   items: "Cantidad de ítems",
   unidades: "Cantidad de unidades",
   nota: "Nota del pedido",
+  asesora: "Asesora",
 };
 
 /** Texto recortado; nulo, vacío o algo que no es texto → "". */
@@ -94,6 +95,7 @@ export function dataFieldValue(key: DataFieldKey, order: LabelRenderOrder): stri
     case "items": return count(order.items.length);
     case "unidades": return count(order.unidades);
     case "nota": return str(order.nota);
+    case "asesora": return str(order.asesora);
     default: return "";
   }
 }

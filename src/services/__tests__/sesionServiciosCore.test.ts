@@ -1,10 +1,9 @@
-/** Subir imagen y leer el costo usan axiosAuth. */
+/** Subir imagen usa axiosAuth. */
 import axiosAuth from "@/lib/axiosAuth";
-import { uploadImage } from "@/services/uploadService";
-import { fetchVariantCost } from "@/services/cierreDiaProductosService";
+import { uploadErrorText, uploadImage } from "@/services/uploadService";
 
-jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
-const client = axiosAuth as unknown as { get: jest.Mock; post: jest.Mock };
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { post: jest.fn() } }));
+const client = axiosAuth as unknown as { post: jest.Mock };
 
 describe("uploadImage", () => {
   const file = new File(["x"], "foto.png", { type: "image/png" });
@@ -34,17 +33,26 @@ describe("uploadImage", () => {
   });
 });
 
-describe("fetchVariantCost (Cierre del día)", () => {
-  beforeEach(() => client.get.mockReset());
+describe("uploadErrorText", () => {
+  const file = new File(["x"], "foto.png", { type: "image/png" });
+  beforeEach(() => client.post.mockReset());
 
-  it("lee el costo con axiosAuth", async () => {
-    client.get.mockResolvedValue({ data: { priceBase: "12.50" } });
-    await expect(fetchVariantCost("v-1")).resolves.toBe(12.5);
-    expect(client.get.mock.calls[0][0]).toMatch(/\/product-variant\/v-1$/);
+  it.each([
+    [413, "La foto pesa demasiado"],
+    [400, "No se pudo leer el archivo como foto"],
+    [403, "Tu sesión no tiene permiso para subir fotos"],
+    [500, "No pudimos guardar la foto ahora"],
+  ])("con estado %s da un texto simple y nunca el del servidor", async (status, text) => {
+    client.post.mockRejectedValue({ isAxiosError: true, response: { status, data: '{"message":"Error uploading to storage: fetch failed"}' } });
+    const error = await uploadImage(file).catch((e) => e);
+    const out = uploadErrorText(error);
+    expect(out).toContain(text);
+    expect(out).not.toMatch(/storage|fetch failed|Error/);
   });
 
-  it("si no se puede leer, sigue valiendo 0 (como antes)", async () => {
-    client.get.mockRejectedValue({ response: { status: 404 } });
-    await expect(fetchVariantCost("v-1")).resolves.toBe(0);
+  it("sin respuesta del servidor avisa de la conexión (no muestra «Network Error»)", async () => {
+    client.post.mockRejectedValue(new Error("Network Error"));
+    const error = await uploadImage(file).catch((e) => e);
+    expect(uploadErrorText(error)).toBe("No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.");
   });
 });

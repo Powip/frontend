@@ -30,6 +30,19 @@ export const SHALOM_STEPS = [
   { key: "entregado", label: "Entregado" },
 ] as const;
 
+/** Un paso de `statuses.data`. Shalom puede mandar un paso completo sin fecha (visto en «En destino»). */
+export interface ShalomStepData {
+  fecha?: string | null;
+  completo?: boolean;
+}
+
+export const shalomStepDone = (step: ShalomStepData | null | undefined): boolean => !!step?.fecha || step?.completo === true;
+
+/** Último paso alcanzado (-1 si ninguno), con la misma regla que marca cada paso en la línea de tiempo. */
+export function reachedShalomStep(data: Record<string, ShalomStepData | null | undefined>): number {
+  return SHALOM_STEPS.reduce((last, step, i) => (shalomStepDone(data[step.key]) ? i : last), -1);
+}
+
 export const SHALOM_STEP_STYLES: Record<string, string> = {
   "Registrado": "bg-green-50 text-green-700 border-green-200",
   "En origen": "bg-teal-50 text-teal-700 border-teal-200",
@@ -94,13 +107,15 @@ function getShalomStateLabel(rawState: unknown): string | null {
     .replace(/^_+|_+$/g, "");
 
   if (!state) return null;
-  if (state.includes("ENTREGAD")) return "Entregado";
+  // «No entregado», «No fue entregado» no son la entrega (igual que ms-integrations).
+  if (state.includes("ENTREGAD") && !/(^|_)NO_(FUE_)?ENTREGAD/.test(state)) return "Entregado";
   if (state.includes("REPART")) return "En reparto";
   if (state.includes("DESTIN")) return "En destino";
   if (state.includes("CAMINO") || state.includes("TRANSIT")) {
     return "En tránsito";
   }
   if (state.includes("ORIGEN")) return "En origen";
+  // Antes que AGENCIA: «Registrado en agencia» o «Pendiente en agencia» siguen registrados (igual que ms-integrations).
   if (
     state.includes("REGISTR") ||
     state.includes("PENDIENT") ||
@@ -110,6 +125,8 @@ function getShalomStateLabel(rawState: unknown): string | null {
   ) {
     return "Registrado";
   }
+  // «En agencia», «Llegó a agencia»: agencia de destino (la de origen ya cayó en ORIGEN).
+  if (state.includes("AGENCIA")) return "En destino";
   return null;
 }
 

@@ -7,6 +7,7 @@ import {
   useController,
   useFieldArray,
   useFormContext,
+  useFormState,
   useWatch,
 } from "react-hook-form";
 
@@ -366,5 +367,56 @@ export function ItemsEditTable({ taxRegime }: { taxRegime?: string } = {}) {
         Agregar ítem
       </button>
     </div>
+  );
+}
+
+const ITEM_FIELD_LABELS: Record<string, string> = {
+  sku: "código",
+  productName: "descripción",
+  quantity: "cantidad",
+  unitPrice: "precio unitario",
+  subtotal: "subtotal",
+  discountAmount: "descuento",
+  unitCode: "unidad",
+  taxType: "tipo de IGV",
+};
+
+/**
+ * Line errors of "documents.0.items", in words. FormMessage only shows the
+ * array's own message: with a wrong line it showed nothing and only the label
+ * turned red, so nobody knew what to fix.
+ */
+export function ItemsErrorsList() {
+  const { control } = useFormContext<CreateSunatDocumentsFormValues>();
+  const { errors } = useFormState({ control, name: "documents.0.items" });
+  const itemErrors = errors.documents?.[0]?.items;
+
+  if (!Array.isArray(itemErrors)) {
+    return null;
+  }
+
+  const lines = itemErrors.flatMap((lineErrors, index) => {
+    if (!lineErrors) {
+      return [];
+    }
+
+    return Object.entries(lineErrors as Record<string, { message?: unknown }>)
+      .filter(([, error]) => typeof error?.message === "string" && error.message)
+      .map(([field, error]) => ({
+        key: `${index}-${field}`,
+        text: `Ítem ${index + 1} (${ITEM_FIELD_LABELS[field] ?? field}): ${String(error.message)}`,
+      }));
+  });
+
+  if (lines.length === 0) {
+    return null;
+  }
+
+  return (
+    <ul role="alert" className="space-y-0.5 text-sm text-destructive">
+      {lines.map((line) => (
+        <li key={line.key}>{line.text}</li>
+      ))}
+    </ul>
   );
 }

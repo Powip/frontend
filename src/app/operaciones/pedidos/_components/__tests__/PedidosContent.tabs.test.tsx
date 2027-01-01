@@ -4,14 +4,19 @@
  */
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 import type { OperationsPedidosQuery } from "@/services/operationsPedidosService";
 
 const mockHookCalls: OperationsPedidosQuery[] = [];
-/** FEAT-40: las plantillas de etiquetas (y la bandera, que sale de ellas). Por defecto, sin cargar: bandera apagada. */
-let mockLabelTemplates: { isSuccess: boolean; data?: { enabled: boolean } } = { isSuccess: false };
+/** FEAT-40: las plantillas de etiquetas. Por defecto, sin cargar. */
+let mockLabelTemplates: { isSuccess: boolean; data?: LabelTemplatesResponse } = { isSuccess: false };
+/** Los pedidos que devuelve la consulta del servidor. Por defecto, ninguno. */
+let mockOrders: unknown[] = [];
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
+jest.mock("@/components/guides-v23/CambiosPorAtender", () => ({ CambiosPorAtender: () => null }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn(), promise: jest.fn() } }));
 jest.mock("@/hooks/useOperationsPedidos", () => ({
@@ -20,7 +25,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
     mockHookCalls.push(query);
     return {
       data: {
-        data: [], total: 0, page: query.page, totalPages: 1,
+        data: mockOrders, total: mockOrders.length, page: query.page, totalPages: 1,
         counts: { preparados: 32, preparadosContactados: 24, preparadosNoContactados: 8, enCamino: 41, despachados: 18, entregados: 156, anulados: 12, historial: 168, atencion: 3 },
         window: { days: 30, from: null, to: null, explicit: false },
       },
@@ -29,11 +34,12 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   },
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
+jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
 jest.mock("@/hooks/useOrderLabels", () => ({
   ...jest.requireActual("@/hooks/useOrderLabels"),
   useLabelTemplates: () => mockLabelTemplates,
-  useOrderLabelsEnabled: () => mockLabelTemplates.data?.enabled === true,
 }));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" }, user: { id: "user-1" } } }) }));
@@ -59,7 +65,6 @@ jest.mock("@/components/modals/CancellationModal", () => ({ __esModule: true, de
 jest.mock("@/components/ventas/RescheduleDialog", () => ({ RescheduleDialog: () => null }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/utils/exportSalesExcel", () => ({ exportSalesToExcel: jest.fn() }));
-jest.mock("@/utils/bulk-receipt-printer", () => ({ openPrintWindow: jest.fn(), printReceipts: jest.fn() }));
 
 import { PedidosContent } from "../PedidosContent";
 
@@ -71,6 +76,7 @@ beforeEach(() => {
   mockHookCalls.length = 0;
   mockSearch = "";
   mockLabelTemplates = { isSuccess: false };
+  mockOrders = [];
 });
 
 describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
@@ -110,6 +116,39 @@ describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
 
     expect(heading()).toHaveTextContent("Despachados");
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
+  });
+
+  it("?tab=camino&qf=en-agencia abre En camino con «En agencia» (no remapea a Despachados)", () => {
+    mockSearch = "tab=camino&qf=en-agencia";
+    render(<PedidosContent />);
+
+    expect(heading()).toHaveTextContent("En camino");
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+  });
+
+  it("el chip «En agencia» manda quick=en-agencia al servidor en En camino y en Despachados; los otros chips siguen solo en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery().quick).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /por confirmar entrega/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
+  });
+
+  it("el chip «Retornos Shalom» manda quick=retornos-shalom al servidor en En camino y en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "retornos-shalom" });
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "retornos-shalom" });
   });
 
   it("?tab=camino&qf=listos-escanear abre En camino filtrando EN_ENVIO con guía", () => {
@@ -191,29 +230,26 @@ describe("PedidosContent — estados vacíos y cargas", () => {
   });
 });
 
-// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale solo con la bandera de etiquetas.
+// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale siempre, con las plantillas llegadas o no.
 describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
-  const column = () => screen.queryByRole("columnheader", { name: "Etiqueta de despacho" });
+  const preparado = {
+    id: "o-1", orderNumber: "ORD-1", customer: { id: "c-1", fullName: "Cliente 1", phoneNumber: "999111222" },
+    deliveryType: "DOMICILIO", grandTotal: "50.00", status: "PREPARADO", salesRegion: "LIMA", items: [], payments: [],
+    created_at: "2026-10-01T12:00:00.000Z", updated_at: "2026-10-01T12:00:00.000Z",
+  };
 
-  it("con la bandera apagada (o las plantillas sin cargar) no está", () => {
+  it.each([
+    ["cargadas (la celda dice «General»)", { isSuccess: true, data: templatesResponse() }, /^General$/],
+    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }, /^—$/],
+  ])("está con las plantillas %s", (_name, templates, expectedCell) => {
+    mockLabelTemplates = templates;
+    mockOrders = [preparado];
     render(<PedidosContent />);
-    expect(column()).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Etiqueta de despacho" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Subestado" })).toBeInTheDocument();
-  });
 
-  it("con la bandera prendida está, también si la última carga de plantillas falló (la celda dice «—»)", () => {
-    mockLabelTemplates = { isSuccess: true, data: { enabled: true } };
-    const view = render(<PedidosContent />);
-    expect(column()).toBeInTheDocument();
-    view.unmount();
-    mockLabelTemplates = { isSuccess: false, data: { enabled: true } };
-    render(<PedidosContent />);
-    expect(column()).toBeInTheDocument();
-  });
-
-  it("con la bandera apagada en la respuesta, no está aunque las plantillas hayan cargado", () => {
-    mockLabelTemplates = { isSuccess: true, data: { enabled: false } };
-    render(<PedidosContent />);
-    expect(column()).not.toBeInTheDocument();
+    const column = screen.getAllByRole("columnheader").findIndex((h) => h.textContent === "Etiqueta de despacho");
+    const row = screen.getByText("ORD-1").closest("tr") as HTMLElement;
+    expect(within(row).getAllByRole("cell")[column]).toHaveTextContent(expectedCell);
   });
 });

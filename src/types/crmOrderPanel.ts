@@ -287,4 +287,8 @@ export interface CodOrder {
   courier: string | null;
   total: number;
   paymentMethod: string | null;
+  /** Condición de cobro del Core: COD, PREPAID o null en pedidos antiguos. */
+  paymentCondition?: string | null;
+  /** Confirmado por Gestión CC (cc_confirmado_at): el pedido pasó por Gestión CC aunque ya no tenga sub-estado. */
+  ccConfirmed?: boolean;
 }

@@ -13,6 +13,9 @@ import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel
 import { PanelShell } from "../shell/PanelShell";
 import { COMISIONES, COURIERS, fuentesConfig, GASTOS, METAS_REALES } from "./config-test-utils";
 
+// El bloque Equipo (Comisiones v7) usa la sesión real; aquí no se prueba.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
+
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
 jest.mock("next/link", () => ({
   __esModule: true,

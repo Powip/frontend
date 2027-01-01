@@ -91,6 +91,13 @@ function WindowClosedBanner({ conversation, canCall }: { conversation: Conversat
 }
 
 function WindowOpenBanner({ conversation }: { conversation: Conversation }) {
+  if (conversation.windowless) {
+    return (
+      <Banner tone="ok" icon={Clock} testId="window-banner">
+        WhatsApp por QR: puedes escribirle cuando quieras, sin límite de 24 h. Escribe uno a uno: los envíos masivos pueden bloquear el número.
+      </Banner>
+    );
+  }
   if (isHumanAgentOnly(conversation)) {
     return (
       <Banner tone="warn" icon={Clock} testId="human-agent-banner">

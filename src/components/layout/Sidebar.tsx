@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { PAGINAS_FUERA_DE_MENU, SECCIONES_ADMIN } from "@/app/administracion/_components/secciones";
 import Link from "next/link";
 import { useState, useEffect, useMemo } from "react";
@@ -9,6 +10,7 @@ import { adsGet, type AdsSettings } from "@/services/advertisingV22Service";
 import { getLiveAvailability } from "@/lib/liveAvailability";
 import { useTheme } from "next-themes";
 import {
+  Bot,
   Menu,
   Sun,
   Moon,
@@ -20,7 +22,6 @@ import {
   Users,
   Building2,
   Link2,
-  KeyRound,
   Truck,
   UserCog,
   DollarSign,
@@ -41,6 +42,7 @@ import {
   Zap,
   Megaphone,
   Landmark,
+  BadgeCheck,
   Handshake,
   LayoutList,
   Plug,
@@ -55,6 +57,7 @@ import {
   StickyNote,
   SlidersHorizontal,
   TrendingUp,
+  PiggyBank,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -69,11 +72,14 @@ import {
 } from "@/components/ui/layout/avatar";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
+import { useSaleAccess } from "@/components/ventas-chat/salePermissions";
 import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
-import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CRM_VIEW_EVENT, CRM_WIDE_MIN_WIDTH, readCrmFocused } from "@/components/ventas-chat/VistaContext";
+import { CrmNavCount } from "@/components/ventas-chat/CrmNavCounts";
 import { useRouter, usePathname } from "next/navigation";
 import {
   SIDEBAR_ITEMS_PERMISSIONS,
@@ -94,13 +100,12 @@ import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
-import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
-import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
+import { useCompRol, useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
+import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
-const CODIGOS_ENTREGA_HREF = "/operaciones/codigos-entrega";
 // Punto de Venta: pantallas que solo ve el dueño; vender, cajas, ventas y cuentas por cobrar las ve el cajero.
 const POS_SOLO_ADMIN = ["dashboard", "puntos-venta", "caja-chica", "auditoria", "mi-plan"].map(
   (p) => `/punto-de-venta/${p}`,
@@ -124,6 +129,8 @@ interface NavigationItem {
   icon: React.ElementType;
   /** Módulo que se contrata aparte: lleva la etiqueta «Add-on» junto al nombre. */
   addon?: boolean;
+  /** Enlace directo que sigue activo en todas las rutas bajo este prefijo. */
+  activePrefix?: string;
   children?: {
     name: string;
     href: string;
@@ -227,17 +234,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
   const crmMe = useCrmMe(canAccessCrm);
   const crmPauPaid = crmAccess.data?.pau === true;
+  const crmExport = useSaleAccess(canAccessCrm && !crmMe.isAdmin).can("crm.data.export") === true;
   const crmChildren = useMemo(
     () =>
       canAccessCrm
-        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid }).map((t) => ({
+        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid, canExport: crmExport }).map((t) => ({
             name: t.label,
             href: t.href,
             icon: t.icon,
             group: t.group,
+            badge: t.badge,
+            badgeUntil: t.badgeUntil,
           }))
         : [],
-    [canAccessCrm, crmMe.isAdmin, crmPauPaid],
+    [canAccessCrm, crmMe.isAdmin, crmPauPaid, crmExport],
   );
   const commercialAccess = useQuery({
     queryKey: ["commercial-leads-capabilities", auth?.user.id, auth?.company?.id, auth?.user.role, auth?.user.permissions],
@@ -272,6 +282,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       router.push("/login");
     });
 
+  // Dentro del CRM su menú propio ya lista las pantallas: aquí queda una sola entrada.
+  const insideCrm = !!pathname?.startsWith(VENTAS_CHAT_ROOT);
+
   const navigation: NavigationItem[] = useMemo(
     () => [
       {
@@ -289,6 +302,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      { name: "Pau", icon: Bot, href: "/pau" },
       {
         name: "Comercial",
         icon: ShoppingCart,
@@ -306,6 +320,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             badge: "Nuevo",
             badgeUntil: "2026-11-28T23:59:59-05:00",
           },
+          // Anticipos: módulo en prueba; lo muestra ms-ventas (GET /anticipos/acceso).
+          { name: "Anticipos", href: "/anticipos", icon: PiggyBank, badge: "Nuevo", badgeUntil: "2027-01-31T23:59:59-05:00" },
           {
             name: "Registrar venta",
             href: "/registrar-venta",
@@ -335,9 +351,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         ],
       },
       // CRM: un módulo más del menú, con sus pantallas en desplegable por grupo (v16, capítulo 5).
-      // Solo con acceso confirmado por ms-crm (correo permitido y pago).
+      // Solo con acceso confirmado por ms-crm (correo permitido y pago). Dentro del CRM el menú
+      // propio muestra las pantallas, así que aquí queda un solo enlace a la bandeja (v19).
       ...(crmChildren.length > 0
-        ? [{ name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren }]
+        ? [
+            insideCrm
+              ? {
+                  name: CRM_MODULE_NAME,
+                  icon: MessageCircle,
+                  addon: true,
+                  href: crmChildren[0]?.href ?? `${VENTAS_CHAT_ROOT}/bandeja`,
+                  activePrefix: VENTAS_CHAT_ROOT,
+                }
+              : { name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren },
+          ]
         : []),
       {
         name: "Operaciones",
@@ -375,12 +402,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             icon: Link2,
           },
           {
-            // Módulo Repartidor (item 140), parte 3: solo el dueño del negocio (el servidor también lo valida).
-            name: "Códigos de entrega",
-            href: CODIGOS_ENTREGA_HREF,
-            icon: KeyRound,
-          },
-          {
             // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Quién puede
             // usarla lo valida el servidor.
             name: "Entregas por validar",
@@ -410,7 +431,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: Headphones,
         children: [
           {
-            name: "Gestión CC",
+            name: "Gestión COD",
             href: "/atencion-cliente",
             icon: Headphones,
             badge: "Nuevo",
@@ -424,6 +445,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: DollarSign,
         children: [
           { name: "Resumen", href: "/finanzas", icon: BarChart },
+          { name: "Validar pagos", href: "/finanzas/validar-pagos", icon: BadgeCheck },
           {
             name: "Facturación",
             href: "/facturacion",
@@ -460,6 +482,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Campañas", href: "/equipo/campanas", icon: Trophy },
           { name: "Notas al equipo", href: "/equipo/notas", icon: StickyNote },
           { name: "Config. colaboradores", href: "/equipo/configuracion", icon: SlidersHorizontal },
+          { name: "Lo que llega a Administración", href: "/equipo/administracion", icon: Landmark },
           { name: "Mi rendimiento", href: "/equipo/mi-rendimiento", icon: TrendingUp },
         ],
       },
@@ -511,16 +534,21 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         href: "/superadmin",
       },
     ],
-    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren],
+    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren, insideCrm],
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
+  // CRM v19: dentro de Ventas por chat, bajo 1440 px, también en vista completa (el chat no queda angosto).
   useEffect(() => {
-    let crmFocused = window.location.pathname.startsWith("/comercial/ventas-chat") && readCrmFocused();
-    const apply = () => setIsCollapsed(window.innerWidth < 1024 || crmFocused);
+    let inCrm = window.location.pathname.startsWith(VENTAS_CHAT_ROOT);
+    let crmFocused = inCrm && readCrmFocused();
+    const apply = () =>
+      setIsCollapsed(window.innerWidth < 1024 || crmFocused || (inCrm && window.innerWidth < CRM_WIDE_MIN_WIDTH));
     const handleResize = () => apply();
     const handleView = (e: Event) => {
-      crmFocused = Boolean((e as CustomEvent<{ focused: boolean }>).detail?.focused);
+      const d = (e as CustomEvent<{ focused: boolean; inCrm?: boolean }>).detail;
+      crmFocused = Boolean(d?.focused);
+      if (typeof d?.inCrm === "boolean") inCrm = d.inCrm;
       apply();
     };
 
@@ -591,14 +619,24 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
   const creditNoteApproval = useCreditNoteApprovalSettings(!isCompanyAdmin && !courierOnly);
+  // FEAT-43: quien pide un cambio de un pedido recibe en la campanita la respuesta del administrador.
+  const guiasV23 = useGuiasV23(!isCompanyAdmin && !courierOnly);
   const showWhatsAppBell =
-    isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
+    isCompanyAdmin || (!courierOnly && (creditNoteApproval.data?.approvalRequired === true || guiasV23));
 
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
+  // Quien aprueba comisiones (lo marca el dueño en Reglas generales) ve Cuotas y Configuración en solo lectura.
+  const compRol = useCompRol(!!equipoAcceso.data && !isTeamAdmin);
+  const isTeamAprobador = isTeamAdmin || compRol.data?.esAprobador === true;
   // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
   const posAcceso = usePosAcceso(!courierOnly);
+  // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
+  const anticiposAcceso = useAnticiposAcceso(!courierOnly);
+
+  // Pantalla de la Pau principal: solo quien ya usa Pau (lo decide ms-agente).
+  const verPau = useVerPau();
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
@@ -612,6 +650,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return isSuperadmin(auth?.user);
       }
 
+      if (item.name === "Pau") return verPau;
       if (item.name === "Equipo") return !!equipoAcceso.data;
       if (item.name === "Punto de Venta") return !!posAcceso.data;
 
@@ -639,6 +678,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user, routeExtras);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
+            if (child.href === "/equipo/cuotas" || child.href === "/equipo/configuracion")
+              return isTeamAprobador;
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
               return isTeamAdmin;
             if (child.href?.startsWith("/punto-de-venta/"))
@@ -646,7 +687,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 !!posAcceso.data &&
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
-            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user, routeExtras) && isCompanyOwnerAuth(auth);
+            if (child.href === "/anticipos") return anticiposAcceso.data?.acceso === true;
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.
@@ -740,7 +781,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             const hasChildren = item.children && item.children.length > 0;
             const isOpen = openSubmenus[item.name] || false;
             const isActive = item.href
-              ? pathname === item.href
+              ? pathname === item.href ||
+                (!!item.activePrefix && !!pathname?.startsWith(item.activePrefix))
               : item.children?.some(
                   (c: { href: string }) => isChildActive(pathname, c.href),
                 );
@@ -838,7 +880,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                           </Link>
                         </DropdownMenuItem>,
                       ])}
@@ -936,7 +978,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : child.href.startsWith(`${VENTAS_CHAT_ROOT}/`) ? <CrmNavCount href={child.href} /> : null}
                               </Button>
                             </Link>
                           </div>
@@ -947,6 +989,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 ) : (
                   <Link
                     href={item.href || "#"}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(isCollapsed ? "w-auto" : "w-full")}
                   >
                     <Button
@@ -972,6 +1015,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                           {item.name}
                         </span>
                       )}
+                      {!isCollapsed && item.addon && <AddonBadge compact />}
                     </Button>
                   </Link>
                 )}

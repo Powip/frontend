@@ -18,9 +18,11 @@ import ConversationPills from "./ConversationPills";
 import { INDICATOR_PARAMS, type InboxIndicator } from "./InboxIndicators";
 import { contactLabel, relativeTime } from "./format";
 import { StoreBadge } from "./ChatHeader";
-import { formatWait, initials, waitMinutes, waitTone } from "./conversationWait";
+import { formatWait, waitMinutes, waitTone } from "./conversationWait";
+import { ContactAvatar } from "./ContactAvatar";
 import { PresenceFlag, usePresenceViewers } from "./Presence";
 import QueueBar, { StoreDot } from "./QueueBar";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import type { ChatQueue } from "@/types/crmQueues";
 
 export const CRM_UNREACHABLE = "No se pudo conectar con el servicio de chat";
@@ -101,6 +103,7 @@ export default function ConversationList({
 }: Props) {
   const router = useRouter();
   const { phoneMasked, stores, isSupervisor, level } = useCrmMe();
+  const personLabel = usePersonLabel();
   const isAgent = level === "agent";
   const summary = useInboxSummary(storeId, queue).data;
   // Con colas activas, la tienda se elige con las pestañas de color (no en «Filtros»).
@@ -229,7 +232,7 @@ export default function ConversationList({
             )}
           >
             <SlidersHorizontal className="h-4 w-4" aria-hidden />
-            Filtros
+            <span className="max-sm:sr-only">Filtros</span>
             {activeFilters > 0 && (
               <span
                 data-testid="filters-count"
@@ -393,12 +396,11 @@ export default function ConversationList({
                   tone === "warn" && c.id !== selectedId && "border-l-amber-400",
                 )}
               >
-                <span
-                  aria-hidden
-                  className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-teal-100 text-[11px] font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
-                >
-                  {initials(contactLabel(c, phoneMasked))}
-                </span>
+                <ContactAvatar
+                  photoUrl={c.contactPhotoUrl}
+                  label={contactLabel(c, phoneMasked)}
+                  className="mt-0.5 h-8 w-8 text-[11px]"
+                />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={cn("truncate text-sm", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>
@@ -471,8 +473,8 @@ export default function ConversationList({
                     )}
                     {c.assignedUserName && (
                       <span className="text-[11px] text-muted-foreground">
-                        {/* Si el nombre es un correo, solo la parte antes de @ (el mockup muestra nombres). */}
-                        Asignada a {c.assignedUserName.split("@")[0]}
+                        {/* CRM v19 (U.10): nombre de Usuarios y roles; si no se conoce, la parte antes de @. */}
+                        Asignada a {personLabel(c.assignedUserId, c.assignedUserName)}
                       </span>
                     )}
                   </span>

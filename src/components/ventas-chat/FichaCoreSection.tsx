@@ -20,6 +20,38 @@ function stockLabel(item: CatalogItem) {
   return <span>{item.stockAvailable}</span>;
 }
 
+/** Pocas unidades: la variante sale en ámbar («últimas N»). [ASUMIDO] 3, como el mockup. */
+export const FEW_UNITS = 3;
+
+/** CRM v19 (mockup, Ficha de venta): stock por variante en la cabecera de la ficha. */
+export function FichaStockChips({ sheetId, linked }: { sheetId: string; linked: boolean }) {
+  const core = useSheetCore(linked ? sheetId : null);
+  const items = core.data?.items ?? [];
+  if (!linked || items.length === 0) return null;
+  return (
+    <ul aria-label="Stock por variante" className="flex flex-wrap gap-1.5" data-testid="ficha-stock-chips">
+      {items.map((it) => {
+        const n = it.stockAvailable;
+        const label = it.variant || it.name;
+        const tone =
+          n === null
+            ? "bg-muted text-muted-foreground"
+            : n <= 0
+              ? "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300"
+              : n <= FEW_UNITS
+                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300";
+        const text = n === null ? "sin dato" : n <= 0 ? "agotado" : n <= FEW_UNITS ? `últimas ${n}` : `${n} en stock`;
+        return (
+          <li key={it.productVariantId} className={`rounded-md px-2 py-0.5 text-xs font-medium ${tone}`}>
+            {label} · {text}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Precios y stock en vivo del producto vinculado en Powip Core (fila 49). */
 export function FichaCoreStock({ sheetId, linked }: { sheetId: string; linked: boolean }) {
   const core = useSheetCore(linked ? sheetId : null);

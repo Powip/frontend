@@ -2,6 +2,7 @@ import type { OrderHeader, SubEstadoCc } from "@/interfaces/IOrder";
 import { DISPATCH_STATUS_MAP } from "@/components/aliclik/AliclikStatusBadge";
 import { STATUS_LABEL as EVA_STATUS_LABEL } from "@/components/eva/EvaStatusBadge";
 import { isEvaCourier } from "@/utils/courierNormalizer";
+import { guideOrderBalance } from "@/utils/guideOrderBalance";
 
 /**
  * Valores derivados de un pedido CC que comparten la tabla (CcPedidosTable),
@@ -97,11 +98,8 @@ export function resolvePowipStoreName(
 
 export function getPedidoMontos(order: OrderHeader) {
   const grandTotal = Number(order.grandTotal ?? 0);
-  const totalPaid = (order.payments ?? [])
-    .filter((p) => p.status === "PAID")
-    .reduce((s, p) => s + Number(p.amount), 0);
-  const porCobrar = Math.max(grandTotal - totalPaid, 0);
-  return { grandTotal, totalPaid, porCobrar };
+  const { paid, pending } = guideOrderBalance(order);
+  return { grandTotal, totalPaid: paid, porCobrar: pending };
 }
 
 export function getUpsellCount(order: OrderHeader): number {

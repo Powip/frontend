@@ -76,3 +76,25 @@ test("a pending reservation refreshes by itself until it is confirmed", async ()
     jest.useRealTimers();
   }
 });
+
+test("desde un chat que oculta el teléfono, la venta pendiente se conserva y se consulta con la marca", async () => {
+  const hidden = { ...operation, url: `${GATEWAY.ventas}/order-header/manual?crmPhoneHidden=1` };
+  persistSaleOperation("hidden", hidden);
+  expect(readSaleOperation("hidden")).toEqual(hidden);
+  jest.mocked(getSaleOperation).mockResolvedValue(saved);
+  const onResolved = jest.fn();
+  render(<PendingSaleRecovery operation={hidden} storageKey="hidden" requestParams={{ crmPhoneHidden: "1" }} onResolved={onResolved} onCorrect={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Consultar y recuperar venta" }));
+  await waitFor(() => expect(onResolved).toHaveBeenCalledWith(saved));
+  expect(getSaleOperation).toHaveBeenCalledWith("same-uuid", { crmPhoneHidden: "1" });
+});
+
+test("una venta pendiente de un chat que oculta el teléfono se consulta con la marca aunque se abra sin el chat", async () => {
+  const hidden = { ...operation, url: `${GATEWAY.ventas}/order-header/manual?crmPhoneHidden=1` };
+  jest.mocked(getSaleOperation).mockResolvedValue(saved);
+  const onResolved = jest.fn();
+  render(<PendingSaleRecovery operation={hidden} storageKey="hidden" onResolved={onResolved} onCorrect={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Consultar y recuperar venta" }));
+  await waitFor(() => expect(onResolved).toHaveBeenCalledWith(saved));
+  expect(getSaleOperation).toHaveBeenCalledWith("same-uuid", { crmPhoneHidden: "1" });
+});

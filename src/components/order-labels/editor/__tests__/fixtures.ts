@@ -12,10 +12,9 @@ export const labelTemplateFixture = (tipo: LabelTipo, patch: Partial<LabelTempla
 
 /** Respuesta de `GET /label-templates` con los couriers `c-shalom` y `c-olva`; sin medidas propias salvo que se pasen. */
 export const templatesResponseFixture = (
-  patch: { variants?: LabelTemplate[]; paper_sizes?: LabelPaperSize[]; enabled?: boolean } = {},
+  patch: { variants?: LabelTemplate[]; paper_sizes?: LabelPaperSize[] } = {},
 ): LabelTemplatesResponse =>
   templatesResponse({
-    enabled: patch.enabled ?? true,
     picking: labelTemplateFixture("picking"),
     despacho: { general: labelTemplateFixture("despacho"), variants: patch.variants ?? [] },
     couriers: [{ id: "c-shalom", name: "Shalom" }, { id: "c-olva", name: "Olva Courier" }],

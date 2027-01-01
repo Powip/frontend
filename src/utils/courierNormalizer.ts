@@ -76,3 +76,24 @@ export function isDinsidesCourier(courierName?: string | null): boolean {
   if (!courierName) return false;
   return /^din[\s_-]?sides(?:[\s_-]+courier)?$/.test(courierName.trim().toLowerCase());
 }
+
+/** Couriers de agencia sin integración: el cliente recoge en su oficina. Nombre entero: «Flores Juan» puede ser un motorizado. */
+const AGENCY_COURIER = /^(?:(?:transportes?|expreso)\s+)?(?:marvisur\b|flores(?:[\s_-]+cou?rr?ier)?$)/i;
+
+/**
+ * FEAT-43 C1: el link de repartidor es para motorizado propio o courier manual. Un courier integrado o de agencia
+ * entrega con su propio rastreo. Una guía sin courier todavía puede ser de un motorizado.
+ */
+export function admiteLinkRepartidor(courierName?: string | null): boolean {
+  const name = courierName?.trim();
+  if (!name) return true;
+  return !(
+    /\bshalom\b/i.test(name) ||
+    isOlvaCourier(name) ||
+    isAliclikCourier(name) ||
+    isEvaCourier(name) ||
+    isMercourierCourier(name) ||
+    isDinsidesCourier(name) ||
+    AGENCY_COURIER.test(name)
+  );
+}

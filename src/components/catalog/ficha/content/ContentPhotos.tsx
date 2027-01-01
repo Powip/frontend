@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { uploadImage } from "@/services/uploadService";
+import { uploadErrorText, uploadImage } from "@/services/uploadService";
 import {
   MAX_PHOTOS,
   PHOTO_TYPES,
@@ -87,7 +87,7 @@ export default function ContentPhotos({
           sizeBytes: file.size,
         });
       } catch (error) {
-        toast.error(`No se pudo subir «${file.name}». ${error instanceof Error ? error.message : ""}`);
+        toast.error(`No se pudo subir «${file.name}». ${uploadErrorText(error)}`);
       } finally {
         setUploading((count) => Math.max(0, count - 1));
       }

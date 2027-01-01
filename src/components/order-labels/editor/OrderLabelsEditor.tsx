@@ -4,8 +4,7 @@
  * FEAT-40 F3 — pantalla «Etiquetas e impresión» (`/configuracion/etiquetas`, mockup `vEtq`).
  *
  * Junta los paneles del editor sobre el borrador de `useLabelEditor`: todo cambio (plantillas, medidas, logos) queda
- * pendiente hasta «Guardar cambios». Solo para administradores (`hasAdminAccess`) y con la bandera `enabled` de la
- * empresa (contratos §7, §9).
+ * pendiente hasta «Guardar cambios». Solo para administradores (`hasAdminAccess`; contratos §7, §9).
  *
  * Cabecera del mockup (`vEtq`, auditoría #4 y #5): miga «Configuración › Etiquetas e impresión» (Configuración es un
  * enlace a `/configuracion`), título con su bajada a la izquierda y, a la derecha, la barra «Cambios sin guardar» (solo
@@ -86,7 +85,6 @@ const LEAVE_GUARD: UnsavedChangesGuardOptions = {
   guardHistory: { fallbackHref: CONFIG_HREF },
   guardLogout: true,
 };
-const DISABLED = "Todavía no está disponible para tu empresa";
 const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
 const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
 const USES_GENERAL = "Este courier usa la General: elige General o crea una variante";
@@ -214,9 +212,9 @@ export function OrderLabelsEditor() {
 
   // La vista previa recalcula cuando cambia la identidad de `company`: solo con otra sesión o con otros logos.
   const logos = draft?.logos;
-  // Las tiendas comerciales (las de «Logos por tienda») van primero: la vista previa arma el pedido ficticio con la
-  // primera. El renderer busca las tiendas por id, así que el orden no le importa; las legadas y las desactivadas
-  // se quedan al final porque un pedido real puede ser de una de ellas.
+  // Las tiendas comerciales van primero: la vista previa arma el pedido ficticio con la primera. Después van la legada
+  // (la sucursal principal, que «Logos por tienda» también lista) y las desactivadas, porque un pedido real puede ser
+  // de una de ellas. El renderer busca las tiendas por id, así que el orden no le importa.
   const labelCompany = useMemo<LabelCompanyContext | null>(() => {
     if (!company) return null;
     const stores = company.stores ?? [];
@@ -403,7 +401,7 @@ export function OrderLabelsEditor() {
   const saveBar = ready && (
     <div className="flex flex-wrap items-center justify-end gap-2.5">
       {dirty && (
-        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-amber-600">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-amber-600 dark:text-amber-400">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           Cambios sin guardar
         </span>
@@ -427,9 +425,7 @@ export function OrderLabelsEditor() {
   );
 
   let body: ReactNode;
-  if (status === "disabled") {
-    body = <p className="text-center text-sm text-muted-foreground">{DISABLED}</p>;
-  } else if (status === "error") {
+  if (status === "error") {
     body = (
       <div className="flex flex-col items-center gap-3 py-10 text-center">
         <p className="text-sm text-muted-foreground">{LOAD_ERROR}</p>
@@ -476,7 +472,7 @@ export function OrderLabelsEditor() {
           </Alert>
         )}
 
-        <div role="tablist" aria-label={TITLE} className="mb-4 inline-flex gap-1.5 rounded-xl border bg-white p-1.5">
+        <div role="tablist" aria-label={TITLE} className="mb-4 inline-flex gap-1.5 rounded-xl border bg-background p-1.5">
           {TABS.map(({ tab: value, label, Icon }) => {
             const selected = tab === value;
             return (

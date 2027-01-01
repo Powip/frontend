@@ -85,7 +85,7 @@ export function accountDisableReasonLabel(
 export function accountCampaignsLabel(
   campaigns: MetaAccountCampaignsWire | null | undefined,
 ): string {
-  if (!campaigns?.known) return "Campañas activas: sin importar, no sabemos";
+  if (!campaigns?.known) return "Campañas: aún sin importar";
   const when = new Intl.DateTimeFormat("es-PE", {
     day: "2-digit",
     month: "2-digit",

@@ -21,10 +21,23 @@ jest.mock("@/services/crmContext", () => ({
   getConversationContext: jest.fn(),
   setConversationZone: jest.fn(),
   setConversationAgency: jest.fn(),
+  setConversationProduct: jest.fn(),
   getAgenciesForCity: jest.fn(),
 }));
 const s = svc as jest.Mocked<typeof svc>;
+jest.mock("@/services/crmStoreProducts", () => ({
+  listStoreProducts: jest.fn().mockResolvedValue([
+    { productId: "p-gorro", name: "Gorro Alpaca", active: true, inCatalog: true, salePrice: 59 },
+    { productId: "p-off", name: "Inactivo", active: false, inCatalog: true, salePrice: 10 },
+  ]),
+}));
 jest.mock("@/hooks/useCrmMe", () => ({ useCrmMe: () => ({ stores: [{ id: "s1", name: "KUNCA" }] }) }));
+// CRM v19 (cap. 44): «Más acciones» y sus chips tienen su propia prueba.
+jest.mock("../OrderMoreActions", () => ({
+  __esModule: true,
+  default: () => <button type="button">Más acciones</button>,
+  OrderProgressChips: () => null,
+}));
 const mockPolicy = { firstOffer: "full", depositEnabled: true, depositAmount: 30 };
 const mockUseStorePolicy = jest.fn((_id: string | null, enabled: boolean) => ({ data: enabled ? mockPolicy : undefined }));
 jest.mock("@/hooks/useCrmOrderPanel", () => ({
@@ -122,6 +135,76 @@ describe("pastilla de provincia con la política de la tienda (cap. 11)", () => 
   });
 });
 
+describe("producto de la conversación (CRM v19, cap. 35)", () => {
+  it("producto y anuncio iguales: una sola pastilla con el precio de pauta; la fuente se ve en «más» (v19)", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({
+        adProduct: { adId: "1", productId: "p-chompa", name: "Chompa Ovejera", price: 99 },
+        product: { productId: "p-chompa", name: "Chompa Ovejera", source: "ad", reason: "Llegó por el anuncio «Chompa Ovejera Beige»" },
+      }),
+    );
+    setup();
+    const chip = await screen.findByTestId("conversation-product");
+    // Doc v19 (cap. 35): el precio de pauta va en la misma pastilla; no se repite «Producto del anuncio».
+    expect(chip).toHaveTextContent("Producto: Chompa Ovejera · S/ 99.00");
+    expect(screen.queryByText(/Producto del anuncio:/)).not.toBeInTheDocument();
+    // Revisión 3: la fuente va en el panel de «más», que flota encima del hilo (no crece la fila).
+    const panel = screen.getByTestId("context-more-panel");
+    expect(chip).not.toHaveTextContent("Llegó por el anuncio");
+    expect(panel).toHaveClass("hidden", "absolute");
+    expect(within(panel).getByText("Llegó por el anuncio «Chompa Ovejera Beige»")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(panel).not.toHaveClass("hidden");
+    expect(screen.getByTestId("context-more")).toHaveTextContent("menos");
+    // Escape lo vuelve a cerrar.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(panel).toHaveClass("hidden");
+  });
+
+  it("anuncio con otro producto: su pastilla queda en «más» para no repetir producto en la fila (v19)", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({
+        adProduct: { adId: "1", productId: "p-faja", name: "Faja reductora", price: 89.9 },
+        product: { productId: "p-chompa", name: "Chompa Ovejera", source: "manual", reason: "Puesto a mano" },
+      }),
+    );
+    setup();
+    await screen.findByTestId("conversation-product");
+    const panel = screen.getByTestId("context-more-panel");
+    expect(within(panel).getByText("Producto del anuncio: Faja reductora · S/ 89.90")).toBeInTheDocument();
+    expect(panel).toHaveClass("hidden");
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(panel).not.toHaveClass("hidden");
+  });
+
+  it("pone los controles extra (interruptor de Pau) en la fila de contexto", async () => {
+    s.getConversationContext.mockResolvedValue(ctx());
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ChatContextBar conversation={conv} windowOpen onFill={jest.fn()} extra={<button type="button">Pau activo en este chat</button>} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Pau activo en este chat" })).toBeInTheDocument();
+  });
+
+  it("sin detectar sale en amarillo y la vendedora elige entre los productos activos", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ product: { productId: null, name: null, source: null, reason: "Sin detectar" } }),
+    );
+    s.setConversationProduct.mockResolvedValue(
+      ctx({ product: { productId: "p-gorro", name: "Gorro Alpaca", source: "manual", reason: "Elegido por la vendedora" } }),
+    );
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: /Producto: Sin detectar/ }));
+    const gorro = await screen.findByRole("button", { name: /Gorro Alpaca · S\/ 59.00/ });
+    expect(screen.queryByText("Inactivo")).not.toBeInTheDocument();
+    fireEvent.click(gorro);
+    await waitFor(() => expect(s.setConversationProduct).toHaveBeenCalledWith("c1", "p-gorro", "Gorro Alpaca"));
+    expect(await screen.findByText("Elegido por la vendedora")).toBeInTheDocument();
+  });
+});
+
 describe("ChatContextBar (CRM v16 fase 3)", () => {
   it("pedido abierto: muestra lo que debe y «Enviar estado» llena la caja sin enviar", async () => {
     const o = order();
@@ -180,7 +263,9 @@ describe("ChatContextBar (CRM v16 fase 3)", () => {
     fireEvent.change(dlg.getByLabelText("Ciudad"), { target: { value: " Arequipa " } });
     fireEvent.click(dlg.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(s.setConversationZone).toHaveBeenCalledWith("c1", "provincia", "Arequipa"));
-    expect(await screen.findByText("Provincia · Arequipa · puesta a mano")).toBeInTheDocument();
+    expect(await screen.findByText("Provincia · Arequipa")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(screen.getByText("Provincia · Arequipa · puesta a mano")).toBeInTheDocument();
   });
 
   it("Lima: muestra contraentrega y el producto del anuncio con precio", async () => {
@@ -204,6 +289,20 @@ describe("ChatContextBar (CRM v16 fase 3)", () => {
     setup();
     const bar = within(await screen.findByTestId("agencies-bar"));
     expect(await bar.findByText(/Sin agencias en la API para esta ciudad/)).toBeInTheDocument();
+  });
+
+  it("si la API del courier falla no dice «sin agencias»: avisa que no se pudo consultar", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ zone: { zone: "provincia", city: "Arequipa", source: "cliente", label: "lo dijo el cliente" }, showAgencies: true }),
+    );
+    s.getAgenciesForCity.mockRejectedValue(new Error("Shalom no está configurado en el servidor"));
+    setup();
+    // v19: si falla, la fila no pinta nada; el aviso queda en «más».
+    await waitFor(() => expect(s.getAgenciesForCity).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("agencies-bar")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("context-more"));
+    expect(await screen.findByTestId("agencies-error")).toHaveTextContent("No se pudo consultar las agencias ahora · pide la dirección");
+    expect(screen.queryByText(/Sin agencias en la API/)).not.toBeInTheDocument();
   });
 
   it("elegir una agencia la guarda y deja el mensaje en la caja", async () => {

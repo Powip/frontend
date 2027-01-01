@@ -450,6 +450,12 @@ export interface VariantCost {
   averageCost: number | null;
 }
 
+/** Un costo promedio a guardar (sin IGV). */
+export interface VariantCostInput {
+  variantId: string;
+  averageCost: number;
+}
+
 export interface ManualCostChange {
   variantId: string;
   previous: number | null;
@@ -485,7 +491,7 @@ export async function getVariantCosts(variantIds: string[]): Promise<VariantCost
  * `operationId` (uuid por envío): repetir el mismo envío devuelve lo registrado con `duplicate: true`.
  */
 export async function setVariantCosts(input: {
-  items: Array<{ variantId: string; averageCost: number }>;
+  items: VariantCostInput[];
   reason?: string;
   operationId: string;
 }): Promise<ManualCostResult> {

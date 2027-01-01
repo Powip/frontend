@@ -39,6 +39,8 @@ export function SaleStepsBar({ conversation, text, onFill, windowOpen }: FillPro
   const cur = currentStep(conversation, steps);
   const dispatch = dispatchText(script.data?.closingRules);
   const name = firstName(conversation);
+  // v19 (cap. 40): la nota del paso se ve en gris; nunca entra en la caja de mensaje.
+  const sellerNote = steps[cur]?.sellerNote?.trim();
 
   const apply = (i: number) => {
     onFill(stepText(steps[i], name));
@@ -46,11 +48,12 @@ export function SaleStepsBar({ conversation, text, onFill, windowOpen }: FillPro
   };
 
   return (
+    <>
     <div
       role="region"
       aria-label="Venta en 1 minuto"
       data-testid="sale-steps"
-      className="flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b bg-background px-3 py-1 [scrollbar-width:thin]"
+      className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b bg-background px-3 py-0.5 [scrollbar-width:thin]"
     >
       <span className="text-xs font-semibold">Venta en 1 minuto</span>
       <ol className="flex flex-none items-center gap-1">
@@ -116,6 +119,12 @@ export function SaleStepsBar({ conversation, text, onFill, windowOpen }: FillPro
         }}
       />
     </div>
+    {sellerNote && (
+      <p data-testid="step-seller-note" className="border-b bg-background px-3 py-1 text-[11.5px] text-muted-foreground">
+        <span className="font-semibold">Nota para ti · paso {cur + 1}:</span> {sellerNote}
+      </p>
+    )}
+    </>
   );
 }
 

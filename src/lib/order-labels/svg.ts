@@ -4,8 +4,8 @@
  * Se arman solo con `cachedQrMatrix`, `cachedBarcodeModules` y `barRuns` de `src/lib/labels/codes.ts`.
  * Los dos llevan zona de silencio dentro del `viewBox` (sin ella, el lector del celular y los de los
  * couriers leen de forma intermitente): el QR, 4 módulos por lado; el Code128, 10. El tamaño exterior
- * en mm es el que se pide; el código en sí queda un poco más chico. El Code128 se centra con el CSS de
- * la etiqueta (`.bc svg { display: block; margin: 0 auto }`).
+ * en mm es el que se pide; el código en sí queda un poco más chico. Como la zona de silencio va dentro del
+ * SVG, el Code128 se alinea a la izquierda como en el mockup (`.bc svg { display: block }`) sin perder margen.
  */
 import { barRuns, cachedBarcodeModules, cachedQrMatrix } from "@/lib/labels/codes";
 import { hasText } from "./format";

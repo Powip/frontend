@@ -17,6 +17,8 @@ export interface NotePromptConfig {
   destructive?: boolean;
   /** Pide además un monto (p. ej. el costo del retorno), con su valor inicial. */
   amount?: { label: string; initial: string; optional?: boolean };
+  /** Solo confirma: sin nota. */
+  sinNota?: boolean;
   onConfirm: (note: string, amount?: string) => Promise<void>;
 }
 
@@ -59,11 +61,13 @@ export function NotePrompt({ config, onClose }: { config: NotePromptConfig | nul
               <Input id="note-prompt-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
           )}
+          {!config?.sinNota && (
           <div className="space-y-1">
             <Label htmlFor="note-prompt-note">{config?.minLength ? `Motivo (mínimo ${config.minLength} caracteres)` : "Nota (opcional)"}</Label>
             <Textarea id="note-prompt-note" maxLength={400} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
             <p className="text-right text-[11px] text-muted-foreground">{note.length}/400</p>
           </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={saving}>

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -7,6 +7,9 @@ import userEvent from '@testing-library/user-event';
  * la columna izquierda de la fila Gestión / Historial (arriba de la gestión).
  * Mismos mocks que CustomerServiceModal.maps.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
@@ -47,7 +50,6 @@ jest.mock('@/components/ui/dialog', () => {
 });
 
 jest.mock('@/utils/downloadNotaVentaPdf', () => ({ downloadNotaVentaPdf: jest.fn() }));
-jest.mock('@/utils/printOrderLabel', () => ({ printOrderLabel: jest.fn() }));
 jest.mock('@/hooks/useQrCode', () => ({ useQRCode: () => '' }));
 jest.mock('@/hooks/useCcPurchaseConfirmationAccess', () => ({ useCcPurchaseConfirmationAccess: () => ({ canConfirm: false }) }));
 jest.mock('@/services/shalomService', () => ({ trackShalomGuide: jest.fn() }));
@@ -161,6 +163,18 @@ describe("CustomerServiceModal — Promo del día y Evidencia en la columna izqu
     expect(row).toHaveClass("grid", "lg:grid-cols-2");
     expect(evidence?.parentElement).toBe(leftColumn);
     expect(row?.lastElementChild).toBe(historial);
+  });
+
+  it("con panel propio: va primero en el resumen, en lugar de la gestión de siempre", async () => {
+    render(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={null} renderGestion={() => <p>Panel propio</p>} />);
+    await screen.findByRole("heading", { name: "Evidencia de despacho" });
+    expect(screen.getByRole("tabpanel", { name: "Resumen" }).firstElementChild).toBe(screen.getByText("Panel propio"));
+    expect(screen.queryByRole("button", { name: "Más acciones" })).not.toBeInTheDocument();
+    Element.prototype.scrollIntoView = jest.fn(); // jsdom no lo trae y el selector lo usa
+    fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+    expect(await screen.findAllByRole("option")).not.toHaveLength(0);
+    expect(screen.queryByRole("option", { name: "ANULADO" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Gestión de llamada" })).not.toBeInTheDocument();
   });
 });
 

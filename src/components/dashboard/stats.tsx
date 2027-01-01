@@ -31,6 +31,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { reportCurrencyLabel } from "./ReportCurrencySelector";
 import { getDashboardOrders } from "@/services/dashboardService";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { DashboardCard } from "./DashboardCard";
 import { hasAdminAccess, isSuperadmin } from "@/config/permissions.config";
 // --- Types ---
@@ -104,6 +105,8 @@ const DISTRIBUTION_STATUS_ORDER = [
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
   "PAGADO",
 ];
@@ -115,6 +118,8 @@ const DISTRIBUTION_STATUS_LABELS: Record<string, string> = {
   ASIGNADO_A_GUIA: "Con Guía",
   EN_ENVIO: "En Envío",
   DESPACHADO: "Despachado",
+  EN_RETORNO: "En retorno",
+  DEVUELTO_POR_RESOLVER: "Devuelto, por resolver",
   ENTREGADO: "Entregado",
   PAGADO: "Pagado",
 };
@@ -126,6 +131,8 @@ const DISTRIBUTION_STATUS_COLORS: Record<string, string> = {
   ASIGNADO_A_GUIA: "#3b82f6", // Blue 500
   EN_ENVIO: "#f97316",      // Orange 500
   DESPACHADO: "#f97316",
+  EN_RETORNO: "#d97706",
+  DEVUELTO_POR_RESOLVER: "#b45309",
   ENTREGADO: "#00f2ad",     // Custom Green
   PAGADO: "#10b981",        // Emerald 500
 };
@@ -267,7 +274,7 @@ const FunnelCOD: React.FC<{
     if (!canFetch || !auth?.accessToken) return;
     setDownloading(true);
     try {
-      const scopedOrders = await getDashboardOrders(storeIds, fromDate, toDate, auth.accessToken, { currency });
+      const scopedOrders = (await getDashboardOrders(storeIds, fromDate, toDate, auth.accessToken, { currency })).filter(esVentaPropia);
       const orders = (hasAdminAccess(auth.user.role) || isSuperadmin(auth.user))
         ? scopedOrders
         : scopedOrders.filter((order) => order.sellerId === auth.user.id);

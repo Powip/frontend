@@ -127,12 +127,23 @@ describe("Ajustes · bloque E (J3–J8, J10)", () => {
     );
   });
 
+  it("U.6: interruptor «Sumar al reparto a cada Asesora nueva» se guarda solo si cambia", async () => {
+    wrap(<AssignCard settings={settings()} />);
+    const sw = screen.getByRole("switch", { name: "Sumar al reparto a cada Asesora nueva" });
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    fireEvent.click(save("assign"));
+    await waitFor(() =>
+      expect(team.updateCrmSettings).toHaveBeenCalledWith(expect.objectContaining({ autoEnrollSellers: true })),
+    );
+  });
+
   it("J4: máximo 2 personas en contra entrega", async () => {
     wrap(<CodCard settings={settings()} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "COD: Ana" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "COD: Bea" }));
     expect(screen.getByRole("checkbox", { name: "COD: Cia" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Abrir Gestión CC" })).toHaveAttribute("href", "/atencion-cliente");
+    expect(screen.getByRole("link", { name: "Abrir Gestión COD" })).toHaveAttribute("href", "/atencion-cliente");
     fireEvent.click(save("cod"));
     await waitFor(() => expect(e.updateCrmSettingsE).toHaveBeenCalledWith({ codUserIds: ["u1", "u2"] }));
   });

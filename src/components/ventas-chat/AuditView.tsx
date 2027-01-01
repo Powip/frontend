@@ -1,5 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
+import PersonName from "./PersonName";
+import { usePersonLabel } from "@/hooks/useCrmPeople";
 import Link from "next/link";
 import { CheckCircle2, Info, Loader2, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +16,7 @@ import type { AuditD } from "@/types/crmBlockD";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
 import { ProductsAudit, ReadinessKpis, ReadsByStore } from "./AuditProducts";
+import AuditFichaProductos from "./AuditFichaProductos";
 import { NATIVE_SELECT_CLASS } from "./format";
 
 const SEVERITY_ORDER: Record<AuditSeverity, number> = { bad: 0, warn: 1, info: 2 };
@@ -69,8 +72,15 @@ function ScoreCard({ audit }: { audit: Audit }) {
   );
 }
 
+/** U.10: «no leyeron el último guion» llega con lo guardado (a veces el correo); se muestra el nombre de Usuarios y roles. */
+export function problemDetail(p: AuditProblem, label: (userId: null, stored: string) => string): string {
+  if (p.code !== "SCRIPT_UNREAD" || !p.detail) return p.detail;
+  return p.detail.split(", ").map((s) => label(null, s)).join(", ");
+}
+
 function Problems({ problems }: { problems: AuditProblem[] }) {
   const sorted = useMemo(() => sortProblems(problems), [problems]);
+  const label = usePersonLabel();
   return (
     <section aria-label="Problemas" className="space-y-2">
       <h2 className="text-sm font-semibold">Problemas por resolver</h2>
@@ -95,7 +105,7 @@ function Problems({ problems }: { problems: AuditProblem[] }) {
                     <span className="mr-2 text-[11px] uppercase tracking-wide">{info.label}</span>
                     {p.title}
                   </p>
-                  <p className="text-xs opacity-90">{p.detail}</p>
+                  <p className="text-xs opacity-90">{problemDetail(p, label)}</p>
                 </div>
                 {p.href && (
                   <Button asChild size="sm" variant="outline">
@@ -203,7 +213,7 @@ function ScriptReaders({ script }: { script: Audit["script"] }) {
             <tbody>
               {script.items.map((i) => (
                 <tr key={i.userId} className="border-t">
-                  <th scope="row" className="px-3 py-2 text-left font-medium">{i.userName}</th>
+                  <th scope="row" className="px-3 py-2 text-left font-medium"><PersonName userId={i.userId} name={i.userName} /></th>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     {i.readVersion == null
                       ? "Nunca"
@@ -301,6 +311,7 @@ function AuditContent() {
       {data && (
         <>
           {full && <ReadinessKpis audit={full} />}
+          <AuditFichaProductos stores={stores} storeId={storeId} />
           <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <ScoreCard audit={data} />
             <Problems problems={data.problems} />

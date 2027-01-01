@@ -90,6 +90,18 @@ describe("Resumen demo · cuadres", () => {
     });
   });
 
+  it("los rechazados se muestran aparte y no suman a ventas ni a facturación", async () => {
+    const { actual } = await resumen();
+    const rechazados = await detalle(grupos.rechazados());
+    const ventas = await detalle(grupos.ventas());
+    expect(actual.flujo.rechazados.pedidos).toBeGreaterThan(0);
+    expect(rechazados.pedidos.total).toBe(actual.flujo.rechazados.pedidos);
+    expect(ventas.pedidos.filas.some((fila) => fila.estado === "RECHAZADO")).toBe(false);
+    expect(actual.vendi.ventas).toBe(
+      actual.flujo.entregados.pedidos + actual.flujo.enCurso.pedidos,
+    );
+  });
+
   it("es determinista", async () => {
     const a = await resumen();
     const b = await resumen();
@@ -135,8 +147,13 @@ describe("Resumen demo · PENDIENTE no es venta", () => {
     expect(
       ventas.pedidos.filas.some((fila) => fila.estado === "PENDIENTE" || fila.estado === "ANULADO"),
     ).toBe(false);
+    // Los leads confirmados que después se rechazaron ya no son venta.
+    const rechazados = await detalle(grupos.rechazados(), { ...MES, entrada: "lead" });
     expect(actual.flujo.leads).toBe(
-      actual.flujo.confirmados + actual.flujo.leadsAnulados + actual.flujo.leadsAbiertos,
+      actual.flujo.confirmados +
+        actual.flujo.leadsAnulados +
+        actual.flujo.leadsAbiertos +
+        rechazados.pedidos.total,
     );
   });
 });

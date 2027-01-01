@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import PersonName from "./PersonName";
+import { useEffect, useState } from "react";
 import { Loader2, Pause, Pencil, Play, Plus, Send, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,18 +71,31 @@ function BroadcastRow({
     <tr data-testid="broadcast-row" className="border-t align-top">
       <td className="px-3 py-2">
         <span className="font-semibold">{b.name}</span>
+        {b.productId && (
+          <span
+            data-testid="bc-product"
+            className="ml-1 rounded-full bg-[#4C2FB5]/10 px-2 py-0.5 text-[11px] font-medium text-[#4C2FB5] dark:text-primary"
+          >
+            {b.productName ?? "Producto"}
+          </span>
+        )}
         <span className="block text-[11px] text-muted-foreground">
           Plantilla {b.templateName}
-          {b.createdByName ? ` · Creada por ${b.createdByName}` : ""}
+          {b.createdByName ? <> · Creada por <PersonName name={b.createdByName} /></> : ""}
         </span>
       </td>
       <td className="px-3 py-2 text-xs">
-        {audienceLabel(b.audience, stageName)}
+        {audienceLabel(b.audience, stageName, b.productName)}
         {b.total > 0 && <span className="block text-muted-foreground">{b.total} contactos</span>}
       </td>
       <td className="px-3 py-2">
         <Badge className={TONE_CLASS[info.tone]}>{info.label}</Badge>
         {when && <span className="block pt-0.5 text-[11px] text-muted-foreground">{when}</span>}
+        {(b.noProduct ?? 0) > 0 && (
+          <span data-testid="bc-no-product" className="block pt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {b.noProduct} no salieron: el chat no tiene producto
+          </span>
+        )}
         {(b.status === "sending" || b.status === "paused") && (
           <div className="mt-1 w-28 space-y-0.5">
             <Progress value={pct} aria-label={`Progreso de ${b.name}`} />
@@ -203,6 +217,17 @@ export default function DifusionesView() {
   const err = list.isError ? crmError(list.error) : null;
   // R4: solo el administrador crea y maneja difusiones (el backend también lo exige).
   const { isAdmin } = useCrmMe();
+  // CRM v19 (43): Editar producto › Difusiones › «Nueva difusión» llega con ?nueva=1&producto=<id>.
+  const [initialProductId, setInitialProductId] = useState<string | null>(null);
+  const [initialStoreId, setInitialStoreId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isAdmin || typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("nueva") !== "1") return;
+    setInitialProductId(q.get("producto"));
+    setInitialStoreId(q.get("tienda"));
+    setDialog({});
+  }, [isAdmin]);
 
   const onAction = (action: BroadcastAction, b: Broadcast) => {
     if (action === "edit") setDialog({ broadcast: b });
@@ -293,7 +318,13 @@ export default function DifusionesView() {
           templates={templates.data}
           templatesLoading={templates.isLoading}
           templatesError={templates.isError ? crmError(templates.error).message : null}
-          onOpenChange={(o) => !o && setDialog(null)}
+          initialProductId={dialog.broadcast ? null : initialProductId}
+          initialStoreId={dialog.broadcast ? null : initialStoreId}
+          onOpenChange={(o) => {
+            if (o) return;
+            setDialog(null);
+            setInitialProductId(null);
+          }}
         />
       )}
       {sending && <SendDraftConfirm b={sending} onClose={() => setSending(null)} />}

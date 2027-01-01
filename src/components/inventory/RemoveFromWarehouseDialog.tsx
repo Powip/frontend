@@ -84,7 +84,7 @@ export function RemoveFromWarehouseDialog({ item, warehouse, onClose, onChanged 
                     <li>Deja de aparecer en el stock de este almacén.</li>
                     <li>No se elimina: sigue en el catálogo y en los demás almacenes.</li>
                     <li>Su historial de movimientos se conserva.</li>
-                    <li>Puedes volver a agregarlo: aparece otra vez en este almacén cuando entra stock (compra, traslado, ajuste o importación).</li>
+                    <li>Puedes volver a agregarlo: en la ficha del producto, pestaña «Stock por almacén», con «Agregar al almacén». También vuelve solo cuando entra stock.</li>
                     <li>Solo se puede con stock en 0 y sin reservas, traslados en camino, lotes con saldo, ajustes o conteos pendientes ni pedidos esperando.</li>
                   </ul>
                 </div>

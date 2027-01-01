@@ -13,6 +13,7 @@ import {
   Sparkles,
   StickyNote,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -44,14 +45,25 @@ import ClientOrderPanel from "./ClientOrderPanel";
 import { useVista } from "./VistaContext";
 import { isWhatsAppMedia, WhatsAppMedia } from "./WhatsAppMedia";
 import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
+import { SendAudioButton } from "./SendAudioButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
+import { PRODUCT_REQUIRED_NOTICE, chatPrice, fillVariables, firstName } from "./ContentLib";
+import { useConversationContext } from "@/hooks/useCrmContext";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import ContentChatBar from "./ContentChatBar";
 import QuickRepliesBar from "./QuickRepliesBar";
+import QuickRepliesDialog from "./QuickRepliesDialog";
+import QuickPanelSide, { QUICK_TEXT_TOAST, type QuickPanelOpen } from "./QuickPanelSide";
+import { useMarkQuickUsed } from "@/hooks/useCrmSaleProduct";
+import { useQuickReplies } from "@/hooks/useCrmQuickReplies";
+import type { QuickItem } from "@/types/crmSaleProduct";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
 import QueueReasonBar from "./QueueReasonBar";
 import ChatContextBar from "./ChatContextBar";
+import PauPauseButton from "./PauPauseButton";
+import { AdArrivalNote } from "./ChatAdSignalSection";
 import { QuickChips, SaleStepsBar } from "./ChatSaleGuide";
 import SendLinkButton from "./SendLinkButton";
 import SuggestionCard from "./SuggestionCard";
@@ -236,6 +248,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const [pendingMedia, setPendingMedia] = useState<QuickReplyMaterial | null>(null);
   const sendMaterial = useSendMaterialToChat(conversationId);
   useEffect(() => setPendingMedia(null), [conversationId]);
+  // CRM v19 (38): panel «Respuestas rápidas» en la columna derecha (o en una hoja en pantallas angostas).
+  const [quick, setQuick] = useState<QuickPanelOpen | null>(null);
+  const [quickBig, setQuickBig] = useState(false);
+  const [managingQuick, setManagingQuick] = useState(false);
+  const markQuickUsed = useMarkQuickUsed(conversationId);
   const [mode, setMode] = useState<"message" | "note">("message");
   const [noteText, setNoteText] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -246,6 +263,14 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Llegó un mensaje mientras la persona leía más arriba: no se le mueve la pantalla, se le avisa. */
   const [newBelow, setNewBelow] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  // CRM v19 (cap. 37): el producto del anuncio llena {producto} y {precio} al poner un texto en la caja.
+  const ctxQuery = useConversationContext(conversationId);
+  // CRM v19 (cap. 35): producto de la conversación (elegido por la vendedora o del anuncio).
+  const chatProduct = ctxQuery.data?.product;
+  const chosenProduct = useStoreProducts(chatProduct?.source === "manual" ? (convQuery.data?.storeId ?? null) : null).data?.find(
+    (p) => p.productId === chatProduct?.productId,
+  );
+  const chatProductId = chatProduct?.productId ?? ctxQuery.data?.adProduct?.productId ?? null;
   const noteRef = useRef<HTMLTextAreaElement>(null);
   // Caja de texto grande que crece al escribir (v16 cap. 14): de 84 px hasta 240 px; después hace scroll.
   useLayoutEffect(() => {
@@ -257,6 +282,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     setText((cur) => appendLine(cur, t));
   };
   const conversation = convQuery.data;
+  const quickReplies = useQuickReplies(conversation?.storeId ?? null, !!quick);
+  const wideQuery = focused ? "(min-width: 80rem)" : "(min-width: 87.5rem)";
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia(wideQuery);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, [wideQuery]);
   const items = msgsQuery.data?.items;
   const lastId = items?.[items.length - 1]?.id;
   const prevLastId = useRef<string | undefined>(undefined);
@@ -342,10 +378,67 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   // Chat asignado a otra persona: el agente solo lo ve; puede tomarlo con el botón del aviso.
   const readOnlyOther = !isSupervisor && !!conversation.assignedUserId && !mine;
   const canType = windowOpen && !readOnlyOther;
+  /** Texto de respuestas, guion o material con sus variables ya llenas (la vendedora ve el final). */
+  const fillContent = (t: string) => {
+    const ad = ctxQuery.data?.adProduct;
+    if (chatProduct?.source === "manual") {
+      return fillVariables(t, {
+        nombre: firstName(conversation),
+        producto: chatProduct.name ?? chosenProduct?.name ?? undefined,
+        precio: chatPrice({ pauta: chosenProduct?.pautaPrice, tienda: chosenProduct?.storePrice }),
+      }).text;
+    }
+    return fillVariables(t, { nombre: firstName(conversation), producto: ad?.name ?? undefined, precio: chatPrice({ pauta: ad?.price }) }).text;
+  };
+  const setContentText = (t: string) => setText(fillContent(t));
+  /** 38.4: texto a la caja (no se envía solo); atajo igual que su chip; archivo sale directo. */
+  const quickText = (item: QuickItem) => {
+    if (item.origin === "shortcut") {
+      const reply = (quickReplies.data ?? []).find((r) => `shortcut:${r.id}` === item.id);
+      setContentText(reply?.body ?? item.body ?? "");
+      setPendingMedia(reply?.material ?? null);
+    } else {
+      setContentText(item.body ?? item.title);
+    }
+    setMode("message");
+    markQuickUsed.mutate({ itemId: item.id, title: item.title });
+    toast.success(QUICK_TEXT_TOAST);
+    boxRef.current?.focus();
+  };
+  const quickMedia = (item: QuickItem) => {
+    const materialId = item.id.replace(/^material:/, "");
+    pinned.current = true;
+    sendMaterial.mutate(
+      { materialId },
+      {
+        onSuccess: () => {
+          markQuickUsed.mutate({ itemId: item.id, title: item.title });
+          toast.success(`Enviado: ${item.title}`);
+        },
+      },
+    );
+  };
+  const quickPanel = quick && conversation && (
+    <QuickPanelSide
+      conversationId={conversation.id}
+      storeId={conversation.storeId ?? null}
+      opened={quick}
+      big={quickBig}
+      windowOpen={canType}
+      onToggleBig={() => setQuickBig((b) => !b)}
+      onClose={() => setQuick(null)}
+      onText={quickText}
+      onSendMedia={quickMedia}
+      onManage={() => setManagingQuick(true)}
+      sendingMedia={sendMaterial.isPending}
+    />
+  );
+  /** Quedó {producto} o {precio} sin llenar: no se puede enviar hasta elegir el producto. */
+  const needsProduct = /\{(producto|precio)\}/.test(text);
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !canType || send.isPending || sendMaterial.isPending) return;
+    if (!body || !canType || needsProduct || send.isPending || sendMaterial.isPending) return;
     // Lo que uno mismo envía siempre se ve: baja al final.
     pinned.current = true;
     if (pendingMedia) {
@@ -374,6 +467,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const canCall = canTemplate && !!callPermission.data?.canCall;
 
   return (
+    // Revisión 3: también en celular el chat ocupa el alto de la ventana y solo scrollea el hilo,
+    // así la caja de escribir se ve sin bajar la página (el hilo nunca baja de 10rem).
     <div className="flex h-full min-h-0">
     <div
       className={cn(
@@ -412,7 +507,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         </div>
       )}
 
-      <QueueReasonBar conversation={conversation} />
+      {/* v19: la franja de cola solo con motivo; sin motivo, la cola va chica al final del contexto. */}
+      <QueueReasonBar conversation={conversation} onlyWithReason />
       <ChatContextBar
         conversation={conversation}
         windowOpen={canType && !closed}
@@ -420,8 +516,10 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           setMode("message");
           setText(t);
         }}
+        extra={!closed ? <PauPauseButton conversation={conversation} /> : null}
+        trailing={<QueueReasonBar conversation={conversation} inline />}
       />
-      <SaleStepsBar conversation={conversation} text={text} onFill={setText} windowOpen={windowOpen && !closed} />
+      <SaleStepsBar conversation={conversation} text={text} onFill={setContentText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
       <ChatBanners
         conversation={conversation}
@@ -440,7 +538,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           pinned.current = atEnd;
           if (atEnd) setNewBelow(false);
         }}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3"
+        className="min-h-[10rem] flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3 md:min-h-0"
         data-testid="messages"
       >
         {msgsQuery.isLoading && (
@@ -460,6 +558,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             </Button>
           </div>
         )}
+        {msgsQuery.data && !msgsQuery.data.hasMore && <AdArrivalNote conversationId={conversation.id} />}
         {groups.map((g) => (
           <section key={g.day} className="space-y-2">
             <p className="text-center text-xs text-muted-foreground">
@@ -499,6 +598,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           <SuggestionCard
             conversationId={conversation.id}
             suggestion={suggestion}
+            // Mockup v19: la sugerencia va en una línea en las dos vistas; «Ver más» abre la tarjeta.
+            compact
             text={text}
             onFill={setText}
             onEdit={(t) => {
@@ -607,13 +708,15 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           disabled={!canType}
           pending={pendingMedia}
           onPick={(reply) => {
-            setText(reply.body);
+            setContentText(reply.body);
             setPendingMedia(reply.material);
             boxRef.current?.focus();
           }}
           onClearPending={() => setPendingMedia(null)}
+          onOpenPanel={() => setQuick((q) => (q?.from === "respuestas" ? null : { tab: "todo", from: "respuestas" }))}
         />
-        <div className="flex items-end gap-2">
+        {/* En pantallas angostas (celular) los botones bajan a otra fila y el texto usa todo el ancho. */}
+        <div className="flex flex-wrap items-end gap-2" data-testid="chat-composer">
           <Textarea
             ref={boxRef}
             value={text}
@@ -639,20 +742,38 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-[240px] min-h-[84px] resize-y leading-relaxed"
+            className="max-h-[240px] min-h-[56px] min-w-[11rem] flex-1 basis-[11rem] resize-y leading-relaxed"
           />
-          <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
-          {IMAGE_CHANNELS.includes(conversation.channel) && (
-            <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
-          )}
-          <Button
-            onClick={submit}
-            disabled={!canType || !text.trim() || sendMaterial.isPending}
-            aria-label="Enviar mensaje"
-          >
-            <Send />
-          </Button>
+          <div className="ml-auto flex shrink-0 items-end gap-2">
+            <ContentChatBar
+              conversation={conversation}
+              productId={chatProductId}
+              text={text}
+              onFill={setContentText}
+              windowOpen={canType}
+              compact
+              onOpenObjections={() => setQuick({ tab: "texto", from: "objeciones" })}
+            />
+            {IMAGE_CHANNELS.includes(conversation.channel) && (
+              <>
+                <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
+                <SendAudioButton conversationId={conversation.id} channel={conversation.channel} disabled={!canType || closed} />
+              </>
+            )}
+            <Button
+              onClick={submit}
+              disabled={!canType || !text.trim() || needsProduct || sendMaterial.isPending}
+              aria-label="Enviar mensaje"
+            >
+              <Send />
+            </Button>
+          </div>
         </div>
+        {needsProduct && (
+          <p role="alert" data-testid="needs-product" className="mt-1 text-xs font-medium text-amber-700">
+            {PRODUCT_REQUIRED_NOTICE}
+          </p>
+        )}
         <SendLinkButton conversation={conversation} onInsert={insertInMessage} disabled={!canType} />
         </>
         )}
@@ -664,12 +785,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         // El panel scrollea por dentro (la página no): bajo 1400 px en vista completa va debajo con tope de alto.
         "hidden min-h-0 shrink-0 overflow-y-auto",
         focused
-          ? cn("border-l xl:block", collapsedRail ? "w-16" : "w-[22rem]")
+          ? cn("border-l xl:block", quick && wide ? (quickBig ? "w-[38rem]" : "w-[27.5rem]") : collapsedRail ? "w-16" : "w-[22rem]")
           : // Vista completa: bajo 1400 px el panel va debajo, a todo el ancho (mockup 152).
-            "min-[87.5rem]:block min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l",
+            cn(
+              "min-[87.5rem]:block min-[87.5rem]:border-l",
+              quick && wide ? (quickBig ? "min-[87.5rem]:w-[38rem]" : "min-[87.5rem]:w-[27.5rem]") : "min-[87.5rem]:w-[22.5rem]",
+            ),
       )}
       data-testid="chat-side-panel"
     >
+      {quick && wide ? <div className="h-full p-2">{quickPanel}</div> : null}
+      <div className={quick && wide ? "hidden" : undefined}>
       <ClientOrderPanel
         conversation={conversation}
         companyId={companyId}
@@ -677,7 +803,20 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsertMessage={insertInMessage}
         rail={focused ? { collapsed: railCollapsed, onCollapsedChange: setRailCollapsed } : undefined}
       />
+      </div>
     </aside>
+    <Sheet open={!!quick && !wide} onOpenChange={(o) => !o && setQuick(null)}>
+      <SheetContent side="right" className="w-full max-w-md p-2">
+        <SheetHeader className="sr-only">
+          <SheetTitle>Respuestas rápidas</SheetTitle>
+          <SheetDescription>Envía mensajes, imágenes, videos y audios con un solo clic.</SheetDescription>
+        </SheetHeader>
+        {!wide && quickPanel}
+      </SheetContent>
+    </Sheet>
+    {conversation && (
+      <QuickRepliesDialog open={managingQuick} onClose={() => setManagingQuick(false)} storeId={conversation.storeId ?? null} />
+    )}
     {templateOpen && <TemplateDialog conversation={conversation} onClose={() => setTemplateOpen(false)} />}
     <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
       <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "min-[87.5rem]:hidden")}>

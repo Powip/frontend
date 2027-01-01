@@ -26,6 +26,17 @@ export function isBsuid(value: string | null | undefined): boolean {
   return typeof value === "string" && /^[A-Za-z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(value.trim());
 }
 
+/**
+ * Validación final: ¿el chat tiene un número real del cliente? En Messenger, Instagram y TikTok
+ * solo si el equipo lo guardó; en WhatsApp, si no es un nombre de usuario (BSUID).
+ */
+export function hasCustomerPhone(
+  c: Partial<Pick<Conversation, "channel" | "contactPhone" | "customerPhone">>,
+): boolean {
+  if (isMetaChannel(c)) return !!c.customerPhone?.trim();
+  return !!c.contactPhone?.trim() && !isBsuid(c.contactPhone);
+}
+
 /** Conversación de Messenger o Instagram (su `contactPhone` no es un teléfono). */
 export function isMetaChannel(c: Partial<Pick<Conversation, "channel">>) {
   return !!c.channel && c.channel !== "whatsapp";
@@ -47,6 +58,8 @@ export function crearPedidoUrl(conversation: PhoneSource & Pick<Conversation, "i
   const q = new URLSearchParams({
     crmConversationId: conversation.id,
     ...(usable ? { crmPhone: phone } : {}),
+    // Teléfono oculto: registrar-venta busca y crea el cliente por el chat.
+    ...(phone && !usable ? { crmPhoneHidden: "1" } : {}),
     returnTo: bandejaUrl(conversation.id),
   });
   return `/registrar-venta?${q.toString()}`;
@@ -59,12 +72,13 @@ export function abrirPedidoUrl(orderId: string) {
 /** Saldo pendiente = total del pedido menos pagos aprobados (PAID). */
 export function orderBalance(order: {
   grandTotal: string | number;
+  saldoVinculado?: string | number | null;
   payments?: Array<{ status: string; amount: string | number }>;
 }) {
   const paid = (order.payments ?? [])
     .filter((p) => p.status === "PAID")
     .reduce((sum, p) => sum + Number(p.amount), 0);
-  return Math.max(Math.round((Number(order.grandTotal) - paid) * 100) / 100, 0);
+  return Math.max(Math.round((Number(order.grandTotal) - (Number(order.saldoVinculado) || 0) - paid) * 100) / 100, 0);
 }
 
 export function formatMoney(amount: number | string, currency?: string | null) {
@@ -132,7 +146,8 @@ export function contactLabel(
       : showPhone(c.contactPhone, masked);
 }
 
-export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt">, now = Date.now()) {
+export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt" | "windowless">, now = Date.now()) {
+  if (c.windowless) return true;
   if (!c.windowExpiresAt) return false;
   const t = new Date(c.windowExpiresAt).getTime();
   return Number.isFinite(t) && t > now;

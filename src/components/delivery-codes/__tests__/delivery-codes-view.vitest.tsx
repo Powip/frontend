@@ -60,7 +60,14 @@ describe("DeliveryCodesView", () => {
   beforeEach(() => {
     getDeliveryCodeSettings.mockReset();
     updateDeliveryCodeSettings.mockReset();
-    getDeliveryCodeSettings.mockResolvedValue({ requireDeliveryCode: true, updatedAt: null, updatedByEmail: null });
+    getDeliveryCodeSettings.mockResolvedValue({
+      requireDeliveryCode: true,
+      updatedAt: null,
+      updatedByEmail: null,
+      requireDeliveryPhoto: true,
+      photoUpdatedAt: null,
+      photoUpdatedByEmail: null,
+    });
     listDeliveryCodes.mockReset();
     listDeliveryCodes.mockResolvedValue({
       tab: "active",
@@ -83,12 +90,15 @@ describe("DeliveryCodesView", () => {
     expect(first.textContent).toContain("69.90");
   });
 
-  it("el ajuste del código viene activado por defecto", async () => {
+  it("el ajuste del código y el de la foto vienen activados por defecto", async () => {
     renderView();
     const card = await screen.findByTestId("delivery-code-settings");
-    const toggle = await within(card).findByRole("switch");
+    const toggle = await within(card).findByRole("switch", { name: /pide el código/ });
+    const photo = await within(card).findByRole("switch", { name: /toma la foto/ });
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    expect(photo.getAttribute("aria-checked")).toBe("true");
     expect(card.textContent).toContain("Activado: pide el código");
+    expect(card.textContent).toContain("Activado: pide la foto");
   });
 
   it("al apagarlo guarda false en el servidor y avisa que entrega sin código", async () => {
@@ -96,25 +106,48 @@ describe("DeliveryCodesView", () => {
       requireDeliveryCode: false,
       updatedAt: "2026-12-15T12:00:00Z",
       updatedByEmail: "dueno@test",
+      requireDeliveryPhoto: true,
+      photoUpdatedAt: null,
+      photoUpdatedByEmail: null,
     });
     renderView();
     const card = await screen.findByTestId("delivery-code-settings");
-    const toggle = await within(card).findByRole("switch");
+    const toggle = await within(card).findByRole("switch", { name: /pide el código/ });
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(toggle);
-    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith({ requireDeliveryCode: false }));
     await waitFor(() => expect(card.textContent).toContain("Desactivado: entrega sin código"));
     expect(card.textContent).toContain("El cobro sigue siendo obligatorio");
+    expect(card.textContent).toContain("Activado: pide la foto");
+  });
+
+  it("al apagar la foto guarda solo ese ajuste y deja el del código como estaba", async () => {
+    updateDeliveryCodeSettings.mockResolvedValue({
+      requireDeliveryCode: true,
+      updatedAt: null,
+      updatedByEmail: null,
+      requireDeliveryPhoto: false,
+      photoUpdatedAt: "2026-12-29T12:00:00Z",
+      photoUpdatedByEmail: "dueno@test",
+    });
+    renderView();
+    const card = await screen.findByTestId("delivery-code-settings");
+    const photo = await within(card).findByRole("switch", { name: /toma la foto/ });
+    await waitFor(() => expect(photo.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(photo);
+    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith({ requireDeliveryPhoto: false }));
+    await waitFor(() => expect(card.textContent).toContain("Desactivado: foto opcional"));
+    expect(card.textContent).toContain("Activado: pide el código");
   });
 
   it("si el servidor rechaza el cambio (403), muestra el motivo y deja el ajuste como estaba", async () => {
     updateDeliveryCodeSettings.mockRejectedValue({ response: { data: { message: "Solo el dueño del negocio puede hacer esto." } } });
     renderView();
     const card = await screen.findByTestId("delivery-code-settings");
-    const toggle = await within(card).findByRole("switch");
+    const toggle = await within(card).findByRole("switch", { name: /pide el código/ });
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(toggle);
-    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(updateDeliveryCodeSettings).toHaveBeenCalledWith({ requireDeliveryCode: false }));
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 

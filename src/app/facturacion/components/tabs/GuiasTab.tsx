@@ -2,29 +2,33 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FileCode2, FileDown, FileText, Plus, RefreshCw, Search, Send, Truck } from "lucide-react";
+import { AlertTriangle, Ban, FileCode2, FileDown, FileText, Plus, RefreshCw, Search, Send, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import GreIssueDialog from "@/components/gre/GreIssueDialog";
 import { GreModeBanner } from "@/components/gre/GreModeBanner";
 import {
   downloadDespatchAdviceCdrApi,
   downloadDespatchAdviceXmlApi,
+  getUbigeoApi,
+  markDespatchAdviceVoidedInSolApi,
   refreshDespatchAdviceStatusApi,
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
-import { greKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
+import { greKeys, ubigeoKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
 import type {
   DespatchAdvice,
   DespatchAdviceStatus,
   DespatchTransferReason,
 } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
 import {
+  canMarkVoidedInSol,
   GRE_MODE_LABEL,
   GRE_REASON_LABEL,
   GRE_STATUS_CLASS,
@@ -37,7 +41,7 @@ import {
 } from "@/features/sunat/despatch-advice/utils/gre-form";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
-import { type DespatchAdviceIssuer, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
+import { type DespatchAdviceIssuer, type DespatchAdvicePlaceNames, despatchAdvicePdfSpec } from "@/lib/pdf/despatchAdvice";
 import { downloadFile } from "@/utils/http/download-file";
 
 // FEAT-24 H12 — Facturación › Guías de remisión, real (reemplaza el mock en
@@ -46,6 +50,8 @@ import { downloadFile } from "@/utils/http/download-file";
 // PDF, filtros por fecha, estado y motivo; y emitir una guía desde un pedido.
 
 const PAGE_SIZE = 20;
+/** Lo máximo que el PDF espera los nombres del ubigeo antes de imprimir sin ellos. */
+const PLACE_NAMES_TIMEOUT_MS = 4000;
 const STATUSES: DespatchAdviceStatus[] = ["PENDING", "SENT", "ACCEPTED", "ACCEPTED_WITH_OBSERVATION", "REJECTED"];
 const SELECT_CLASS = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -77,6 +83,9 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Guía cuyo PDF se está armando: un segundo clic no descarga dos veces.
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<DespatchAdvice | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
   const query = useDespatchAdvices(
@@ -125,12 +134,53 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
     onSettled: () => setBusyId(null),
   });
 
+  // Solo anota la baja que la empresa ya hizo en SUNAT SOL: no habla con SUNAT.
+  const markVoided = useMutation({
+    mutationFn: ({ advice, reason }: { advice: DespatchAdvice; reason: string }) => markDespatchAdviceVoidedInSolApi(advice.id, reason.trim() || null),
+    onMutate: ({ advice }) => setBusyId(advice.id),
+    onSuccess: (advice) => {
+      toast.success(
+        `${advice.number} quedó como dada de baja en SUNAT SOL.${advice.externalReference ? ` Ya puedes emitir otra guía para ${advice.externalReference}.` : ""}`,
+      );
+      setVoiding(null);
+      refresh();
+    },
+    onError: (error) => toast.error(greErrorMessage(error, "No se pudo marcar la guía como dada de baja.")),
+    onSettled: () => setBusyId(null),
+  });
+
   const downloadSunatFile = async (advice: DespatchAdvice, file: "xml" | "cdr") => {
     try {
       const result = await (file === "xml" ? downloadDespatchAdviceXmlApi(advice.id) : downloadDespatchAdviceCdrApi(advice.id));
       downloadFile({ blob: result.blob, filename: result.filename ?? `${advice.rucIssuer}-09-${advice.number}.${file === "xml" ? "xml" : "zip"}` });
     } catch (error) {
       toast.error(greErrorMessage(error, file === "xml" ? "No se pudo descargar el XML." : "No se pudo descargar el CDR."));
+    }
+  };
+
+  // La guía guarda solo el código de ubigeo: los nombres (distrito, provincia,
+  // departamento) se leen del catálogo INEI al imprimir, así también salen al
+  // reimprimir guías ya emitidas. Si el catálogo falla o tarda más de unos segundos,
+  // se imprime sin ellos: el PDF nunca se queda esperando.
+  const placeNames = async (ubigeo: string | undefined): Promise<DespatchAdvicePlaceNames | null> => {
+    if (!ubigeo || !/^\d{6}$/.test(ubigeo)) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), PLACE_NAMES_TIMEOUT_MS);
+    });
+    const names = queryClient
+      .fetchQuery({
+        queryKey: ubigeoKeys.code(ubigeo),
+        queryFn: ({ signal }) => getUbigeoApi(ubigeo, signal),
+        retry: false,
+        staleTime: Infinity,
+        networkMode: "always",
+      })
+      .catch(() => null);
+    try {
+      return await Promise.race([names, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -145,15 +195,23 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       toast.error(`La guía ${advice.number} es del RUC ${advice.rucIssuer}. Para imprimirla, elige ese RUC en el filtro «RUC emisor».`);
       return;
     }
+    if (pdfBusyId) return;
+    setPdfBusyId(advice.id);
     try {
       let qrDataUrl: string | null = null;
       if (advice.qrUrl) {
         const QRCode = await import("qrcode");
         qrDataUrl = await QRCode.toDataURL(advice.qrUrl, { margin: 1, width: 256 });
       }
-      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl }));
+      const [origin, destination] = await Promise.all([
+        placeNames(advice.payload?.origin?.ubigeo),
+        placeNames(advice.payload?.destination?.ubigeo),
+      ]);
+      await downloadPdf(despatchAdvicePdfSpec(advice, { issuer, qrDataUrl, places: { origin, destination } }));
     } catch {
       toast.error("No se pudo generar el PDF de la guía.");
+    } finally {
+      setPdfBusyId(null);
     }
   };
 
@@ -266,8 +324,10 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                 ) : (
                   rows.map((advice) => {
                     const busy = busyId === advice.id;
-                    const detail =
-                      advice.status === "REJECTED"
+                    const voided = Boolean(advice.voidedInSolAt);
+                    const detail = voided
+                      ? `Dada de baja en SUNAT SOL${advice.voidedInSolReason ? `: ${advice.voidedInSolReason}` : "."}`
+                      : advice.status === "REJECTED"
                         ? greRejectionText(advice.sunatCode, advice.sunatDescription)
                         : advice.status === "PENDING"
                           ? greLastErrorText(advice.lastError)
@@ -278,7 +338,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                       <TableRow key={advice.id} data-testid={`gre-${advice.number}`}>
                         <TableCell className="whitespace-nowrap text-xs">{day(advice.issueDate)}</TableCell>
                         <TableCell className="whitespace-nowrap font-mono text-xs font-semibold">{advice.number}</TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="min-w-[8rem] whitespace-normal break-words text-xs">
                           {advice.externalReference ?? "—"}
                           {advice.payload.recipient?.name ? <div className="text-[11px] text-muted-foreground">{advice.payload.recipient.name}</div> : null}
                         </TableCell>
@@ -286,11 +346,20 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                           {advice.transferReason} · {GRE_REASON_LABEL[advice.transferReason]}
                           <div className="text-[11px] text-muted-foreground">{GRE_MODE_LABEL[advice.transportMode]}</div>
                         </TableCell>
-                        <TableCell className="max-w-[16rem] text-xs">{advice.payload.destination?.address ?? "—"}</TableCell>
+                        <TableCell className="min-w-[10rem] max-w-[16rem] whitespace-normal break-words text-xs leading-snug">
+                          {advice.payload.destination?.address ?? "—"}
+                        </TableCell>
                         <TableCell className="min-w-[14rem] max-w-[16rem] whitespace-normal">
-                          <Badge variant="outline" className={`border-transparent font-semibold ${GRE_STATUS_CLASS[advice.status]}`}>
-                            {GRE_STATUS_LABEL[advice.status]}
-                          </Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className={`border-transparent font-semibold ${GRE_STATUS_CLASS[advice.status]}`}>
+                              {GRE_STATUS_LABEL[advice.status]}
+                            </Badge>
+                            {voided ? (
+                              <Badge variant="outline" className="border-transparent bg-zinc-200 font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                                Dada de baja (SOL)
+                              </Badge>
+                            ) : null}
+                          </div>
                           {detail ? <p className="mt-1 whitespace-normal break-words text-[11px] leading-snug text-muted-foreground">{detail}</p> : null}
                         </TableCell>
                         <TableCell>
@@ -305,6 +374,19 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                                 <Send className="h-3.5 w-3.5" aria-hidden="true" /> Reenviar
                               </Button>
                             ) : null}
+                            {canMarkVoidedInSol(advice) ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 gap-1"
+                                disabled={busy}
+                                title="Si ya la diste de baja en SUNAT SOL, anótalo aquí para poder emitir otra guía"
+                                onClick={() => setVoiding(advice)}
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" /> Dada de baja en SOL
+                              </Button>
+                            ) : null}
                             {advice.hasSignedXml ? (
                               <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`XML de ${advice.number}`} onClick={() => void downloadSunatFile(advice, "xml")}>
                                 <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" /> XML
@@ -315,7 +397,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
                                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> CDR
                               </Button>
                             ) : null}
-                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} onClick={() => void downloadGrePdf(advice)}>
+                            <Button type="button" size="sm" variant="ghost" className="h-8 gap-1" aria-label={`PDF de ${advice.number}`} disabled={pdfBusyId === advice.id} onClick={() => void downloadGrePdf(advice)}>
                               <FileText className="h-3.5 w-3.5" aria-hidden="true" /> PDF
                             </Button>
                           </div>
@@ -355,9 +437,67 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
         />
       ) : null}
 
+      {voiding ? (
+        <VoidedInSolDialog
+          advice={voiding}
+          busy={markVoided.isPending}
+          onClose={() => (markVoided.isPending ? undefined : setVoiding(null))}
+          onConfirm={(reason) => markVoided.mutate({ advice: voiding, reason })}
+        />
+      ) : null}
+
       {orderId ? <GreIssueDialog source={{ kind: "order", orderId }} onClose={() => setOrderId(null)} /> : null}
       {manual ? <GreIssueDialog source={{ kind: "manual" }} onClose={() => setManual(false)} /> : null}
     </div>
+  );
+}
+
+const VOID_REASON_MAX = 250;
+
+function VoidedInSolDialog({
+  advice,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  advice: DespatchAdvice;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>¿Ya diste de baja la guía {advice.number} en SUNAT SOL?</DialogTitle>
+          <DialogDescription>
+            Powip no puede anular guías en SUNAT: eso se hace en SUNAT SOL. Si ya lo hiciste, márcala aquí para que deje de contar
+            {advice.externalReference ? ` y puedas emitir otra guía para ${advice.externalReference}` : ""}. No se puede deshacer.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1 text-sm">
+          <label htmlFor="gre-voided-in-sol-reason">Motivo (opcional)</label>
+          <Textarea
+            id="gre-voided-in-sol-reason"
+            aria-label="Motivo de la baja"
+            placeholder="Ej.: dirección de llegada equivocada"
+            maxLength={VOID_REASON_MAX}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={2}
+          />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={() => onConfirm(reason)} disabled={busy}>
+            {busy ? "Guardando…" : "Sí, ya la di de baja"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -131,6 +131,8 @@ jest.mock("@/components/ui/button", () => {
     title,
     type,
     "aria-label": ariaLabel,
+    asChild: _asChild,
+    ...rest
   }: {
     children?: React.ReactNode;
     onClick?: () => void;
@@ -138,10 +140,13 @@ jest.mock("@/components/ui/button", () => {
     title?: string;
     type?: "button" | "submit" | "reset";
     "aria-label"?: string;
+    asChild?: boolean;
   }) =>
     R.createElement(
       "button",
       {
+        // Lo que suma un disparador de Radix (ref, onPointerDown…): sin eso el menú no abre.
+        ...rest,
         onClick,
         disabled: !!disabled,
         title,
@@ -334,7 +339,7 @@ function renderTab(
   actions: PedidosActions = makeActions(),
   extra: {
     guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState>;
-    dispatchLabels?: { templates: LabelTemplatesResponse | null } | null;
+    dispatchLabels?: { templates: LabelTemplatesResponse | null };
   } = {},
 ) {
   const onState = extra.onState ?? jest.fn();
@@ -349,7 +354,7 @@ function renderTab(
       guideReturn={extra.guideReturn}
       onGuideReturnHandled={extra.onGuideReturnHandled}
       assignedToGuide={assignedToGuide}
-      dispatchLabels={extra.dispatchLabels}
+      dispatchLabels={extra.dispatchLabels ?? { templates: null }}
     />
   );
   const view = render(ui(sales), { wrapper: OrderDetailModalProvider });
@@ -391,6 +396,20 @@ describe("PreparadosTab — asignar a guía", () => {
 
     expect(actions.onOpenCreateGuide).toHaveBeenCalledTimes(1);
     expect(actions.onOpenCreateGuide).toHaveBeenCalledWith([expect.objectContaining({ id: "sale-preparado-1", status: "PREPARADO" })]);
+  });
+
+  it("«Pedir llamada» sale en «Más acciones» solo si Gestión COD la tiene prendida", async () => {
+    const user = userEvent.setup();
+    const onPedirLlamada = jest.fn();
+    const { unmount } = renderTab([makeSale()], makeActions({ onPedirLlamada }));
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pedir llamada al cliente" }));
+    expect(onPedirLlamada).toHaveBeenCalledWith(expect.objectContaining({ id: makeSale().id }));
+    unmount();
+    renderTab([makeSale()]);
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    expect(await screen.findByRole("menuitem", { name: "Editar pedido" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Pedir llamada al cliente" })).not.toBeInTheDocument();
   });
 
   it("sin selección el botón masivo queda en (0) deshabilitado, y 'Asignar a guía de salida' solo avisa", async () => {
@@ -836,8 +855,8 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
   });
 });
 
-// FEAT-40 (auditoría #19, mockup L810–819): con la bandera prendida, cada pedido por despachar muestra qué etiqueta de
-// despacho le toca, resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
+// FEAT-40 (auditoría #19, mockup L810–819): cada pedido por despachar muestra qué etiqueta de despacho le toca,
+// resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
 describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => {
   const BASE_HEADERS = ["", "N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Courier de la venta", "Envío cobrado", "Total / Saldo", "Subestado", "Acciones"];
   const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
@@ -863,13 +882,6 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
 
   beforeEach(() => jest.clearAllMocks());
 
-  it("con la bandera apagada (sin la columna) la tabla queda idéntica", () => {
-    renderTab(sales());
-    expect(headers()).toEqual(BASE_HEADERS);
-    expect(screen.queryByText("General")).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Variante /)).not.toBeInTheDocument();
-  });
-
   it("chip «General» o «Variante <courier>» por pedido, resuelto como la impresión", () => {
     renderTab(sales(), makeActions(), { dispatchLabels: { templates } });
     expect(headers()).toEqual([...BASE_HEADERS.slice(0, -1), "Etiqueta de despacho", "Acciones"]);
@@ -889,11 +901,8 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
     expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
   });
 
-  it("sin pedidos, el aviso ocupa también la columna nueva (y sin ella, las de hoy)", () => {
-    const { unmount } = renderTab([], makeActions(), { dispatchLabels: { templates } });
+  it("sin pedidos, el aviso ocupa también la columna de la etiqueta de despacho (10 de base + 1)", () => {
+    renderTab([], makeActions(), { dispatchLabels: { templates } });
     expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "11");
-    unmount();
-    renderTab([]);
-    expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "10");
   });
 });

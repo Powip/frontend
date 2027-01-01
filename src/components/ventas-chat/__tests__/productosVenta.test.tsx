@@ -32,10 +32,33 @@ jest.mock("@/hooks/useCrmStoreProducts", () => ({
 }));
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { user: { id: "u1" } } }) }));
+// CRM v19: hooks de la ficha (anuncios, completitud, objeciones…) sin red en estas pruebas.
+const mockSalePerms: { data?: unknown } = {};
+const mockHook = () => ({ data: undefined, isLoading: false, isError: false, mutate: jest.fn(), isPending: false });
+jest.mock("@/hooks/useCrmSaleProduct", () => ({
+  useAdsByProduct: () => mockHook(),
+  useCompleteness: () => mockHook(),
+  useCopyProductObjections: () => mockHook(),
+  useProductManual: () => mockHook(),
+  useProductObjections: () => mockHook(),
+  useProductSequence: () => mockHook(),
+  useProductTriggers: () => mockHook(),
+  useSaveProductManual: () => mockHook(),
+  useSaveProductObjections: () => mockHook(),
+  useSaveProductSequence: () => mockHook(),
+  useSaveProductTriggers: () => mockHook(),
+  useSalePermissions: () => ({ ...mockHook(), data: mockSalePerms.data }),
+}));
+jest.mock("@/hooks/useCrmEngagement", () => ({
+  useBroadcasts: () => mockHook(),
+  useAudienceCount: () => mockHook(),
+}));
 jest.mock("next/link", () => ({ __esModule: true, default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 const noop = () => ({ mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false });
 let mockSheets: Sheet[] = [];
+let mockLastUnits = 3;
 jest.mock("@/hooks/useCrmContent", () => ({
+  useScript: () => ({ data: { closingRules: { lastUnits: mockLastUnits } } }),
   useSheets: () => ({ data: mockSheets }),
   useMaterialActions: () => ({ create: noop(), update: noop(), remove: noop(), upload: noop() }),
 }));
@@ -147,6 +170,13 @@ describe("ProductosVentaView", () => {
     expect(within(rows[1]).queryByTestId("store-price-struck")).toBeNull();
     expect(rows[1]).toHaveTextContent("últimas");
     expect(screen.getByText("de 2 elegidos · KUNCA")).toBeInTheDocument();
+    // CRM v19 (estructura del mockup): nota de dónde se carga el material y KPI de anuncios.
+    expect(screen.getByTestId("material-note")).toHaveTextContent("Editar › Material");
+    expect(screen.getByText("Con anuncio en Publicidad")).toBeInTheDocument();
+    const tabs = within(screen.getByRole("group", { name: "Vista" }))
+      .getAllByRole("button")
+      .map((t) => t.textContent ?? "");
+    expect(tabs[0]).toMatch(/^Productos/);
   });
 
   it("stock 0 dice agotado, no últimas", () => {
@@ -155,6 +185,17 @@ describe("ProductosVentaView", () => {
     const row = screen.getByTestId("store-product-row");
     expect(row).toHaveTextContent("agotado");
     expect(row).not.toHaveTextContent("últimas");
+  });
+
+  it("CRM v19 U.4: sin almacén asignado no dice agotado; el umbral sale de Reglas de cierre", () => {
+    mockLastUnits = 5;
+    listState = { data: [product({ stock: null, lastUnits: false, noWarehouse: true })] };
+    render(<ProductosVentaView />);
+    const row = screen.getByTestId("store-product-row");
+    expect(row).toHaveTextContent("Sin almacén asignado");
+    expect(row).not.toHaveTextContent("agotado");
+    expect(screen.getByText("5 o menos en stock")).toBeInTheDocument();
+    mockLastUnits = 3;
   });
 
   it("el switch activa o apaga el producto en el chat", () => {
@@ -197,6 +238,21 @@ describe("ProductosVentaView", () => {
     );
   });
 
+  it("Revisión F4: sin «Editar productos en venta» Objeciones se ve pero no deja llenar; Venta sigue igual", () => {
+    mockSalePerms.data = { role: "supervisor", permissions: [], matrix: { supervisor: { "crm.product.edit": false }, agent: {} } };
+    try {
+      render(<ProductosVentaView />);
+      fireEvent.click(within(screen.getAllByTestId("store-product-row")[0]).getByRole("button", { name: /Editar/ }));
+      expect(screen.queryByTestId("ficha-readonly")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Precio de pauta (S/)")).not.toBeDisabled();
+      fireEvent.click(screen.getByRole("tab", { name: "Objeciones" }));
+      expect(screen.getByTestId("ficha-readonly")).toHaveTextContent("pídeselo a la administradora");
+      expect(screen.getByTestId("ficha-fieldset")).toBeDisabled();
+    } finally {
+      mockSalePerms.data = undefined;
+    }
+  });
+
   it("Ofrece además: agrega varios con su precio llevándolo junto y quita", () => {
     listState = {
       data: [
@@ -207,6 +263,8 @@ describe("ProductosVentaView", () => {
     };
     render(<ProductosVentaView />);
     fireEvent.click(within(screen.getAllByTestId("store-product-row")[0]).getByRole("button", { name: /Editar/ }));
+    // CRM v19 (cap. 15): el upsell vive en su propia pestaña de la ficha.
+    fireEvent.click(screen.getByRole("tab", { name: "Upsell" }));
     expect(screen.getByText("Sin upsell todavía.")).toBeInTheDocument();
     const pick = screen.getByLabelText("Agregar producto para ofrecer");
     fireEvent.change(pick, { target: { value: "p2" } });

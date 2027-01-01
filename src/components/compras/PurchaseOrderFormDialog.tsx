@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { IgvModeSelector } from "./IgvModeSelector";
 import { Textarea } from "@/components/ui/textarea";
 import { warehouseErrorMessage } from "@/components/forms/warehouseUi";
 import {
@@ -564,35 +564,25 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
           </div>
 
           <div className="space-y-1">
-            <span className="text-sm font-medium">Precios</span>
-            <div className="flex h-9 items-center gap-3">
-              <Switch
-                id="oc-includes-igv"
-                checked={igvAffected && form.pricesIncludeIgv}
-                disabled={busy || !igvAffected}
-                onCheckedChange={(pricesIncludeIgv) => {
-                  const typed = form.lines.some((line) => typedPrices.current.has(line.variantId) && Number(line.unitPrice) > 0);
-                  setIgvNotice(
-                    typed
-                      ? pricesIncludeIgv
-                        ? "Cambiaste a «con IGV»: los precios que escribiste a mano se quedan como están y ahora se leen CON IGV. Revísalos."
-                        : "Cambiaste a «sin IGV»: los precios que escribiste a mano se quedan como están y ahora se leen SIN IGV. Revísalos."
-                      : null,
-                  );
-                  change({ pricesIncludeIgv });
-                }}
-              />
-              <Label htmlFor="oc-includes-igv" className="font-normal">
-                Incluyen IGV
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {igvAffected
-                ? "El costo se guarda sin IGV."
-                : "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."}
-            </p>
+            <IgvModeSelector
+              id="oc-igv"
+              includesIgv={form.pricesIncludeIgv}
+              igvAffected={igvAffected}
+              disabled={busy}
+              onChange={(pricesIncludeIgv) => {
+                const typed = form.lines.some((line) => typedPrices.current.has(line.variantId) && Number(line.unitPrice) > 0);
+                setIgvNotice(
+                  typed
+                    ? pricesIncludeIgv
+                      ? "Cambiaste a «con IGV»: los precios que escribiste a mano se quedan como están y ahora se leen CON IGV. Revísalos."
+                      : "Cambiaste a «sin IGV»: los precios que escribiste a mano se quedan como están y ahora se leen SIN IGV. Revísalos."
+                    : null,
+                );
+                change({ pricesIncludeIgv });
+              }}
+            />
             {igvNotice ? (
-              <p role="status" data-testid="oc-igv-notice" className="text-xs text-amber-700">
+              <p role="status" data-testid="oc-igv-notice" className="text-sm font-medium text-amber-700 dark:text-amber-300">
                 {igvNotice}
               </p>
             ) : null}

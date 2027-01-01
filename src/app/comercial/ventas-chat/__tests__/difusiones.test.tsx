@@ -242,6 +242,8 @@ describe("Difusiones · nueva difusión", () => {
         templateLanguage: "es",
         templateVariables: ["{nombre}"],
         audience: { type: "inactive", inactiveDays: 45 },
+        productId: null,
+        productName: null,
       }),
     );
     expect(s.sendBroadcast).not.toHaveBeenCalled();

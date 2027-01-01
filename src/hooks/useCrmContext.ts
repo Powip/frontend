@@ -7,6 +7,7 @@ import {
   getAgenciesForCity,
   getConversationContext,
   setConversationAgency,
+  setConversationProduct,
   setConversationZone,
 } from "@/services/crmContext";
 import type { AgencyChoiceInput, AgencyCourier, ChatZone, ConversationContext } from "@/types/crmContext";
@@ -32,6 +33,20 @@ export function useSetZone(id: string) {
   return useMutation({
     mutationFn: ({ zone, city }: { zone: ChatZone | null; city?: string | null }) => setConversationZone(id, zone, city),
     onSuccess: (ctx: ConversationContext) => qc.setQueryData(contextKeys.context(id), ctx),
+    onError: (err) => toast.error(crmError(err).message),
+  });
+}
+
+/** CRM v19 (cap. 35): cambia el producto del chat; deja la nota en el historial. */
+export function useSetConversationProduct(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, name }: { productId: string | null; name?: string | null }) =>
+      setConversationProduct(id, productId, name),
+    onSuccess: (ctx: ConversationContext) => {
+      qc.setQueryData(contextKeys.context(id), ctx);
+      qc.invalidateQueries({ queryKey: crmKeys.messages(id) });
+    },
     onError: (err) => toast.error(crmError(err).message),
   });
 }

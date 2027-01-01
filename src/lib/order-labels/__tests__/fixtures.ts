@@ -69,10 +69,10 @@ const TEST_BLOCKS: Record<LabelTipo, [string, string[]][]> = {
     ["cliente", ["nombre", "telefono", "dni", "direccion", "referencia", "ubicacion", "canal"]], ["envio", ["courier", "modalidad", "almacen", "tracking", "oficina", "codigo", "clave"]],
     ["prod", ["check", "cantidad", "variante", "sku", "precio", "resumen", "series"]], ["tot", ["sub", "desc", "envio", "igv", "total", "adelanto", "cobrar"]], ["nota", ["nota"]], ["custom", []]],
   despacho: [["rem", ["logo", "nombre", "razon", "direccion", "telefono"]], ["cour", ["courier", "modalidad", "zona", "oficina", "codigo", "clave"]],
-    ["dest", ["nombre", "dni", "telefono", "direccion", "referencia", "ubicacion"]], ["cobro", ["monto", "metodo"]], ["ident", ["qr", "barras", "numero", "guia", "items", "tracking"]],
+    ["dest", ["nombre", "dni", "telefono", "direccion", "referencia", "ubicacion"]], ["cobro", ["monto", "metodo"]], ["ident", ["qr", "barras", "numero", "guia", "items", "tracking", "tracking_grande"]],
     ["pie", ["powip", "seguimiento"]], ["custom", []]],
 };
-const OFF: Record<LabelTipo, Record<string, string[]>> = { picking: { cab: ["razon"], cliente: ["dni"] }, despacho: { rem: ["razon"], cobro: ["metodo"] } };
+const OFF: Record<LabelTipo, Record<string, string[]>> = { picking: { cab: ["razon"], cliente: ["dni"] }, despacho: { rem: ["razon"], cobro: ["metodo"], ident: ["tracking_grande"] } };
 export function defaultTemplate(tipo: LabelTipo, over: Partial<LabelTemplate> = {}): LabelTemplate {
   const blocks = TEST_BLOCKS[tipo].map(([id, fields]) => ({
     id, on: !(tipo === "despacho" && id === "cobro"),
@@ -88,7 +88,7 @@ export const setBlock = (t: LabelTemplate, id: string, patch: { on?: boolean; fi
 export const shalomVariant = (over: Partial<LabelTemplate> = {}): LabelTemplate =>
   defaultTemplate("despacho", { id: "tpl-shalom", courier_id: "cour-shalom", is_default: false, size: "10x10", ...over });
 export const templatesResponse = (over: Partial<LabelTemplatesResponse> = {}): LabelTemplatesResponse => ({
-  enabled: true, picking: defaultTemplate("picking"), despacho: { general: defaultTemplate("despacho"), variants: [] },
+  picking: defaultTemplate("picking"), despacho: { general: defaultTemplate("despacho"), variants: [] },
   couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-indriver", name: "Indriver 1" }],
   paper_sizes: [{ id: "ps-100x120", nombre: "Rollo 10 × 12", ancho_mm: 100, alto_mm: 120 }], ...over,
 });

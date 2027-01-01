@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useMetricOrders } from "@/hooks/useMetricOrders";
+import { esVentaPropia } from "@/utils/commercialOrderReporting";
 import { MetricDataError } from "@/components/metrics/MetricDataError";
 import {
   ResponsiveContainer,
@@ -56,7 +57,7 @@ export default function MetricasClientesPage() {
     () =>
       orders.filter((o) => {
         const d = new Date(o.created_at);
-        return d >= periodDates.from && d <= periodDates.to;
+        return esVentaPropia(o) && d >= periodDates.from && d <= periodDates.to;
       }),
     [orders, periodDates]
   );

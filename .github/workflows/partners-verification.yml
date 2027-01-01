@@ -11,22 +11,16 @@ on:
       - 'jest.setup.ts'
       - 'tsconfig.json'
       - '.github/workflows/partners-verification.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'jest.config.ts'
-      - 'jest.setup.ts'
-      - 'tsconfig.json'
-      - '.github/workflows/partners-verification.yml'
+      - '!**.md'
+      - '!docs/**'
+      - '!evidencias/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: partners-verification-${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

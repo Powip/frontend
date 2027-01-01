@@ -52,6 +52,16 @@ export interface AgenteRespuesta {
   accion: AgenteAccion | null;
   reporte: AgenteReporte | null;
   sugerencias: string[];
+  /** prueba, completa o básica (sin IA). */
+  modo?: { modo: "prueba" | "completa" | "basica" } | null;
+  /** De dónde salió la respuesta. */
+  fuente?: string | null;
+  /** El usuario contó una regla del negocio: se ofrece guardarla como ficha. */
+  aprendizaje?: { texto: string; categoria: string } | null;
+  /** Sin IA: dónde conectar la llave o comprar créditos. */
+  enlace?: string | null;
+  /** Aviso del límite diario de créditos: al 80 % o al llegar al límite de hoy. */
+  aviso?: string | null;
 }
 
 export interface AgenteConfirmacion {
@@ -188,6 +198,11 @@ export function errorPideClave(error: unknown): boolean {
 export async function quitarAgenteClave(): Promise<AgenteClaveEstado> {
   const { data } = await axiosAuth.delete<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`);
   return data;
+}
+
+/** true si el modelo no puede con una conversación tan larga: lo que sirve es empezar un chat nuevo. */
+export function errorPideChatNuevo(error: unknown): boolean {
+  return axios.isAxiosError<{ code?: unknown }>(error) && error.response?.data?.code === "AGENTE_IA_LARGA";
 }
 
 /** Textos que pone el servidor o la red por su cuenta, en inglés: no le sirven al usuario. */

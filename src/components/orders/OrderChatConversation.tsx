@@ -5,9 +5,9 @@ import { ExternalLink, Loader2, MessagesSquare, ReceiptText, Sparkles, StickyNot
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { crmError, getOrderConversation, listAllMessages } from "@/services/crmService";
+import { crmError, getOrderConversation, listAllMessages, type OrderChatLink, type OrderConversation } from "@/services/crmService";
 import { getReceiptFile, listReceipts } from "@/services/crmOrderPanelService";
-import type { Conversation, Message, MessagePage } from "@/types/crm";
+import type { Message, MessagePage } from "@/types/crm";
 import type { PaymentReceipt } from "@/types/crmOrderPanel";
 import { CHANNEL_LABEL, contactLabel, formatTime, groupByDay, isInternalNote, messageText } from "@/components/ventas-chat/format";
 import { isWhatsAppMedia, WhatsAppMedia } from "@/components/ventas-chat/WhatsAppMedia";
@@ -44,7 +44,7 @@ function useLoad<T>(key: string | null, load: () => Promise<T>): Loadable<T> {
  * para que una venta normal nunca muestre un error.
  */
 export function useOrderConversation(orderId: string | null | undefined, enabled = true) {
-  return useLoad(orderId && enabled ? orderId : null, async (): Promise<{ conversation: Conversation | null; denied: boolean }> => {
+  return useLoad(orderId && enabled ? orderId : null, async (): Promise<{ conversation: OrderConversation | null; denied: boolean }> => {
     try {
       return { conversation: await getOrderConversation(orderId!), denied: false };
     } catch (err) {
@@ -53,6 +53,17 @@ export function useOrderConversation(orderId: string | null | undefined, enabled
       throw err;
     }
   });
+}
+
+/**
+ * Texto verde del pedido unido solo al chat por el teléfono (CRM v19, U.2 / cap. 46).
+ * null si el pedido se unió de otra forma (a mano, cotización, Pau o comprobante).
+ */
+export function autoLinkText(link: OrderChatLink | null | undefined): string | null {
+  if (!link?.byPhone) return null;
+  const tel = link.phone?.trim() || "del cliente";
+  const seller = link.sellerName?.trim() || "la vendedora del chat";
+  return `Registrada a mano y unida sola al chat por el teléfono ${tel} · la venta cuenta para ${seller}`;
 }
 
 /** Quién escribió el mensaje: cliente, Pau, la vendedora o un envío automático. */
@@ -225,6 +236,7 @@ export default function OrderChatConversation({
   }
 
   const customer = contactLabel(conversation, true) || "Cliente";
+  const autoText = autoLinkText(conversation.orderLink);
   const items = (messages.data?.items ?? []).filter((m) => !m.hiddenAt || m.direction === "in");
   return (
     <div className="space-y-4" data-testid="order-chat">
@@ -239,6 +251,11 @@ export default function OrderChatConversation({
           </Link>
         </Button>
       </div>
+      {autoText && (
+        <p data-testid="order-chat-autolink" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+          {autoText}
+        </p>
+      )}
 
       <div className="max-h-[60vh] space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 p-3" data-testid="order-chat-thread">
         {messages.isLoading ? (

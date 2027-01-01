@@ -32,6 +32,7 @@ import {
   trackShalomShipment,
   generateShalomTicketPdf,
 } from "@/services/shalomService";
+import { shalomDocumentErrorMessage } from "@/components/shalom/shalomDocumentError";
 import { formatShalomSyncedAt } from "@/components/tracking/shalomSyncedAt";
 import { useAuth } from "@/contexts/AuthContext";
 import { getPendingPayment } from "@/app/centro-envios/components/shipmentUtils";
@@ -63,12 +64,14 @@ export default function ShalomPremiumTrackingModal({
   const [showKey, setShowKey] = useState(false);
   const [dynamicPdfUrl, setDynamicPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const loadPdf = useCallback(async () => {
     if (!auth?.accessToken || !auth?.company?.id || !order?.externalTrackingNumber || !order?.shippingCode) return;
 
     setLoadingPdf(true);
     setDynamicPdfUrl(null);
+    setPdfError(null);
     try {
       const blob = await generateShalomTicketPdf(
         auth.accessToken,
@@ -80,6 +83,7 @@ export default function ShalomPremiumTrackingModal({
       setDynamicPdfUrl(url);
     } catch (error: any) {
       console.error("❌ Error loading PDF:", error.response?.data ?? error);
+      setPdfError((await shalomDocumentErrorMessage(error)) ?? "No se pudo cargar el comprobante de Shalom. Reintenta en unos momentos.");
     } finally {
       setLoadingPdf(false);
     }
@@ -324,9 +328,18 @@ export default function ShalomPremiumTrackingModal({
                     ];
                     const statuses = trackingData?.statuses?.data || {};
                     const lastDoneIdx = steps.reduce((acc, s, i) => statuses[s.key] ? i : acc, -1);
+                    // Texto tal cual lo dio Shalom: si Powip no lo reconoce, el paso queda en «En tránsito»
+                    // y este texto deja ver qué dijo Shalom en realidad.
+                    const shalomText =
+                      typeof trackingData?.statuses?.message === "string" ? trackingData.statuses.message.trim() : "";
 
                     return (
                       <div className="space-y-1">
+                        {shalomText && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 pb-1" data-testid="shalom-status-text">
+                            Shalom: «{shalomText}»
+                          </p>
+                        )}
                         {steps.map((step, idx) => {
                           const done = !!statuses[step.key];
                           const active = idx === lastDoneIdx;
@@ -361,6 +374,11 @@ export default function ShalomPremiumTrackingModal({
                       </div>
                     );
                   })()}
+                  {/* Ni el intermediario ni la API oficial de Shalom permiten anular una guía desde Powip, y Shalom
+                      no avisa cambios por webhook: el estado se consulta cada pocas horas o con «Actualizar estado». */}
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 pt-2" data-testid="shalom-void-hint">
+                    Para anular esta guía, hazlo en Shalom Pro: Powip no anula guías de Shalom.
+                  </p>
                 </div>
 
                 <Separator />
@@ -466,6 +484,11 @@ export default function ShalomPremiumTrackingModal({
                   <p className="text-xs font-medium italic">
                     Documento de agencia no disponible
                   </p>
+                  {pdfError && (
+                    <p className="max-w-xs text-center text-xs text-slate-500 dark:text-slate-400" data-testid="shalom-pdf-error">
+                      {pdfError}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

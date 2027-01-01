@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useEffect, useState } from "react";
 import { Info, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -116,7 +117,7 @@ export default function CommissionsSection() {
               {data.rule.isDefault ? (
                 <Badge variant="outline">Por defecto: 5 % de lo cobrado</Badge>
               ) : (
-                data.rule.updatedByName && <>Cambiada por {data.rule.updatedByName}.</>
+                data.rule.updatedByName && <>Cambiada por <PersonName name={data.rule.updatedByName} />.</>
               )}
             </span>
           </p>

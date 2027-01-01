@@ -52,7 +52,7 @@ export function WhatsAppPageHeader({ status }: { status: ReactNode }) {
         </h1>
         <p className="m-0 max-w-[62ch] text-wa-muted">
           Conecta tus números y cuentas una sola vez. Lo usan los avisos de envío, Ventas por chat,
-          Gestión CC y Pau.
+          Gestión COD y Pau.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">{status}</div>

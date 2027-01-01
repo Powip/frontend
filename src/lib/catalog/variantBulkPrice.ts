@@ -1,6 +1,7 @@
 /**
  * «Mismo precio para todas» en el alta y la edición de productos con variantes: copia un precio de venta o
- * un costo (Precio base) a todas las variantes de una vez. Las unificadas (`mergedInto`) no se editan.
+ * un costo a todas las variantes de una vez. Las unificadas (`mergedInto`) no se editan, y el costo solo se escribe en
+ * las nuevas: el de una guardada (con `id`) es el promedio de Inventario.
  */
 
 export type BulkPriceField = "priceBase" | "priceVta";
@@ -17,10 +18,16 @@ export function parseBulkPrice(raw: string): number | null {
 }
 
 interface PricedVariant {
+  /** Solo la variante ya guardada. */
+  id?: string;
   priceBase: number;
   priceVta: number;
   mergedInto?: string | null;
 }
+
+/** ¿«Mismo precio para todas» puede cambiar este campo de la variante? */
+export const takesBulkPrice = (variant: Pick<PricedVariant, "id" | "mergedInto">, field: BulkPriceField): boolean =>
+  !variant.mergedInto && (field === "priceVta" || !variant.id);
 
 export function applyPriceToVariants<T extends PricedVariant>(
   variants: T[],
@@ -29,7 +36,7 @@ export function applyPriceToVariants<T extends PricedVariant>(
 ): { variants: T[]; applied: number } {
   let applied = 0;
   const next = variants.map((variant) => {
-    if (variant.mergedInto) return variant;
+    if (!takesBulkPrice(variant, field)) return variant;
     applied += 1;
     return { ...variant, [field]: price };
   });

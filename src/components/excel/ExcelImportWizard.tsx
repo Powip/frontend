@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import BulkImportPreviewTable from "@/components/catalog/BulkImportPreviewTable";
+import { InitialCostIgv } from "@/components/products/InitialCostIgv";
 import { bulkImportProducts } from "@/services/catalogProductService";
 import { formatMoney } from "@/lib/money";
 import {
@@ -154,6 +155,8 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
 
   /* ─── Step 3 state ─── */
   const [isSaving, setIsSaving] = useState(false);
+  // Vale para todo el archivo.
+  const [costsIncludeIgv, setCostsIncludeIgv] = useState(true);
   const [confirmLargeQuantity, setConfirmLargeQuantity] = useState(false);
 
   /* ─── Step 4 state (FEAT-24 H4-D9: vista previa del servidor) ─── */
@@ -169,6 +172,7 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
   const validRows = parsedRows.filter((r) => !r.error);
   const errorRows = parsedRows.filter((r) => !!r.error);
   const invalidCount = errorRows.length;
+  const hasCosts = validRows.some((r) => r.priceBase > 0);
 
   /* ─── Load categories ─── */
   useEffect(() => {
@@ -381,6 +385,8 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
       // Ignorado por ms-products desde H4 (la empresa sale del token); se manda por compatibilidad.
       tenantId: auth?.company?.id,
       inventoryId: selectedInventoryId,
+      // Con algún costo se manda siempre, sí o no: sin la opción el servidor no registra el costo en Inventario.
+      ...(hasCosts ? { costsIncludeIgv } : {}),
       rows: validRows.map((r) => buildBulkImportRow(r, canonicalNames.get(productGroupKey(r.name)) ?? r.name)),
     };
   };
@@ -996,6 +1002,8 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
                 </Table>
               </div>
             </div>
+
+            {hasCosts && <InitialCostIgv includesIgv={costsIncludeIgv} onChange={setCostsIncludeIgv} disabled={isChecking} />}
 
             {/* Navigation */}
             <div className="flex justify-between items-center pt-4">

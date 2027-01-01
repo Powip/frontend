@@ -89,11 +89,9 @@ vi.mock("@/lib/axiosAuth", () => ({ default: {} }));
 // FEAT-39 T6: the card of the guide's courier (only read when the guide has a courierId)
 vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services.getCourierCard }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
-vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 // FEAT-40 F5: the labels modal (its own tests live with it); here only where the body mounts it and when it closes
 const labels = vi.hoisted(() => ({
-  enabled: false,
   open: vi.fn(),
   close: vi.fn(),
   dialog: null as ReactNode,
@@ -165,7 +163,6 @@ async function chooseCategory(user: ReturnType<typeof userEvent.setup>, position
 
 describe("SendToOlvaModal", () => {
   beforeEach(() => {
-    labels.enabled = false;
     labels.dialog = null;
     const division = (name: string) => [{ name, agencyCount: 5 }];
 
@@ -451,22 +448,10 @@ describe("SendToOlvaModal", () => {
     expect(services.bulkCreateOlvaShipments).not.toHaveBeenCalled();
   });
 
-  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
-    const { user } = renderModal();
-
-    await choosePayer(user);
-    await chooseAgency(user, 0);
-    await chooseCategory(user);
-    await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
-
-    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
-  });
-
   describe("FEAT-40 F5 · labels modal", () => {
     const TESTID = "labels-dialog";
 
     beforeEach(() => {
-      labels.enabled = true;
       labels.dialog = <div data-testid={TESTID} />;
     });
 

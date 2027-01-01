@@ -15,7 +15,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: v
 
 const order = buildOrderDetail();
 
-function renderPanel(extra: { labelsEnabled?: boolean } = {}) {
+function renderPanel() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
@@ -31,29 +31,16 @@ function renderPanel(extra: { labelsEnabled?: boolean } = {}) {
         onPrintLabels={vi.fn()}
         onPrintOlvaLabels={vi.fn()}
         onShareWhatsApp={vi.fn()}
-        {...extra}
       />
     </QueryClientProvider>,
   );
 }
 
 describe("OlvaResultsPanel · botón de etiquetas (FEAT-40 F5, decisión 1)", () => {
-  it("con el modal nuevo dice «Imprimir etiquetas de despacho»", () => {
-    renderPanel({ labelsEnabled: true });
+  it("dice «Imprimir etiquetas de despacho»", () => {
+    renderPanel();
 
     expect(screen.getByRole("button", { name: "Imprimir etiquetas de despacho" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Imprimir etiquetas" })).not.toBeInTheDocument();
-  });
-
-  it("con la bandera apagada (ruta vieja) sigue diciendo «Imprimir etiquetas»", () => {
-    renderPanel({ labelsEnabled: false });
-
-    expect(screen.getByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
-  });
-
-  it("sin la prop se comporta como con la bandera apagada", () => {
-    renderPanel();
-
-    expect(screen.getByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
   });
 });

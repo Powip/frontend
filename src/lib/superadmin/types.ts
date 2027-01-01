@@ -1558,3 +1558,62 @@ export interface AvisosCliente {
   mode: ModoAvisos | string;
   data: AvisoCobro[];
 }
+
+/**
+ * «No cobrar el próximo mes» (`AdminChargeSkipDtos.Skip`). `status`: SCHEDULED (programado) | APPLIED (Flow no cobró y
+ * el período avanzó) | UNDONE (deshecho) | CHARGED (Flow cobró igual) | FAILED (Flow no confirmó). `canUndo`: programado
+ * y antes del día del cobro.
+ */
+export interface CobroSaltado {
+  id: string;
+  status: "SCHEDULED" | "APPLIED" | "UNDONE" | "CHARGED" | "FAILED";
+  chargeDate: LimaDay;
+  amount: number | null;
+  reason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  newEndDate: LimaDay | null;
+  note: string | null;
+  canUndo: boolean;
+}
+
+/** Una suscripción de Flow del dueño (`AdminChargeSkipDtos.FlowCharge`). `nextChargeDate` = fin + 1 (día del cobro). */
+export interface CobroFlow {
+  subscriptionId: string;
+  flowSubscriptionId: string | null;
+  planName: string | null;
+  status: string;
+  startDate: LimaDay | null;
+  endDate: LimaDay | null;
+  nextChargeDate: LimaDay | null;
+  nextAmount: number;
+  autoRenewal: boolean;
+  canceling: boolean;
+  canSkip: boolean;
+  blockedCode: string | null;
+  blockedReason: string | null;
+  skip: CobroSaltado | null;
+}
+
+export interface CobrosFlow {
+  userId: string;
+  subscriptions: CobroFlow[];
+}
+
+/**
+ * Vista previa leída de Flow (`AdminChargeSkipDtos.Preview`). `chargeDate`: el próximo cobro según Flow;
+ * `localChargeDate`: el de la base. `flowDiscount`: Flow ya tiene un descuento (el botón da 409 salvo `ownCoupon`).
+ */
+export interface VistaPreviaNoCobrar {
+  subscriptionId: string;
+  flowSubscriptionId: string | null;
+  planName: string | null;
+  chargeDate: LimaDay;
+  localChargeDate: LimaDay;
+  dateMismatch: boolean;
+  amount: number;
+  currency: string;
+  flowDiscount: boolean;
+  ownCoupon: boolean;
+  endDate: LimaDay | null;
+}

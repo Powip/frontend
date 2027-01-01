@@ -2,7 +2,7 @@
 
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InactiveIssuersAlert } from "@/app/facturacion/components/InactiveIssuersAlert";
 import { IssuerAccessAlerts } from "@/app/facturacion/components/IssuerAccessAlerts";
@@ -49,6 +49,23 @@ function TabFromLink({ onTab }: { onTab: (tab: string) => void }) {
   useEffect(() => {
     if (tab && TABS_FROM_LINK.has(tab)) onTab(tab);
   }, [tab, onTab]);
+  return null;
+}
+
+/** `?nota=<pedido>&queda=<monto>`: viene de un pedido anulado y abre su nota de crédito. */
+function NotaFromLink({ ready, onNota }: { ready: boolean; onNota: (orderId: string, queda: number) => void }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const nota = params.get("nota");
+  const queda = Number(params.get("queda")) || 0;
+  const atendida = useRef<string | null>(null);
+  useEffect(() => {
+    if (!nota) atendida.current = null;
+    if (!nota || !ready || atendida.current === nota) return;
+    atendida.current = nota;
+    onNota(nota, Math.max(0, queda));
+    router.replace("/facturacion");
+  }, [nota, queda, ready, onNota, router]);
   return null;
 }
 
@@ -143,6 +160,8 @@ export default function FacturacionPage() {
 
   const [ncOpen, setNcOpen] = useState(false);
   const [ncPreselectId, setNcPreselectId] = useState<string | undefined>();
+  /** Con un pedido anulado: lo que se quedó en el negocio, para proponer el monto. */
+  const [ncQueda, setNcQueda] = useState<number | undefined>();
 
   const { mutateAsync: downloadSunatDocumentPdf } = useSunatDocumentPdf();
 
@@ -169,11 +188,12 @@ export default function FacturacionPage() {
 
   const openNotaCredito = (row?: TaxDocumentRow) => {
     setNcPreselectId(row?.sale.id);
+    setNcQueda(undefined);
     setNcOpen(true);
   };
 
   // Facturas/boletas accepted by SUNAT that still have an amount to credit.
-  const aceptados = taxDocuments.rows.filter((row) => {
+  const aceptados = taxDocuments.creditRows.filter((row) => {
     const document = row.taxDocument;
     return (
       (document?.taxDocumentType === "01" || document?.taxDocumentType === "03") &&
@@ -181,6 +201,20 @@ export default function FacturacionPage() {
       getCreditableBalance(document, taxDocuments.documents) > 0
     );
   });
+
+  const openNotaFromLink = (orderId: string, queda: number) => {
+    if (!aceptados.some((row) => row.sale.id === orderId)) {
+      toast.info(
+        taxDocuments.error
+          ? "No se pudieron cargar los comprobantes. Actualiza la página e intenta otra vez."
+          : "Ese pedido no tiene una boleta o factura aceptada por SUNAT con saldo por acreditar. Si la acabas de emitir, espera a que SUNAT la acepte; si es de otra tienda, cambia el filtro de tiendas.",
+      );
+      return;
+    }
+    setNcPreselectId(orderId);
+    setNcQueda(queda);
+    setNcOpen(true);
+  };
 
   // Credit notes of the RUC chosen in the filter ("Todos" = every RUC).
   const issuerRuc = activeProfiles.find((profile) => profile.id === issuerFilter)?.ruc;
@@ -208,6 +242,7 @@ export default function FacturacionPage() {
     <div className="facturacion-theme mx-auto max-w-7xl space-y-6 p-6">
       <Suspense fallback={null}>
         <TabFromLink onTab={setActiveTab} />
+        <NotaFromLink ready={!taxDocuments.loading} onNota={openNotaFromLink} />
       </Suspense>
 
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -460,6 +495,7 @@ export default function FacturacionPage() {
         documents={taxDocuments.documents}
         profiles={activeProfiles}
         preselectId={ncPreselectId}
+        quedaEnNegocio={ncQueda}
         needsApproval={needsCreditNoteApproval}
         onSolicitada={() => setActiveTab("nc")}
         onEmitida={() => {

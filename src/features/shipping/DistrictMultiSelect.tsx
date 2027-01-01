@@ -132,7 +132,7 @@ export default function DistrictMultiSelect({
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-medium">{value.length} distritos elegidos</span>
         {moving > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-800" role="status">
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300" role="status">
             <ArrowRightLeft className="size-3" aria-hidden />
             Se moverán {moving} distritos desde otras zonas
           </span>

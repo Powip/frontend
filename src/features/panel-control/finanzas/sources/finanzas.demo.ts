@@ -68,7 +68,7 @@ function facturadoAlDinero(items: PedidoConEstado[]): ResultadoPanel["facturadoA
   const ventas = items.filter(({ estado }) => estado.venta);
   const porCobro = (cobro: string) => ventas.filter(({ estado }) => estado.cobro === cobro);
   return {
-    facturado: suma(ventas),
+    facturado: suma(ventas.filter(({ estado }) => estado.factura)),
     entregado: suma(ventas.filter(({ estado }) => estado.operativo === "entregado")),
     pagado: suma(porCobro("pagado")),
     porLiquidar: suma(porCobro("por_liquidar")),

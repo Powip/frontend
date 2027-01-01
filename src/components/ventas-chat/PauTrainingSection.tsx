@@ -1,4 +1,5 @@
 "use client";
+import PersonName from "./PersonName";
 import { useState } from "react";
 import { CheckCircle2, CircleHelp, Download, FileText, GraduationCap, Info, Loader2, Plus, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -128,7 +129,7 @@ function VersionRow({ v }: { v: PauTrainingVersion }) {
         <Badge variant={st.variant}>{st.label}</Badge>
         <span className="text-xs text-muted-foreground">
           {fmt(v.createdAt)}
-          {v.createdByName ? ` · ${v.createdByName}` : ""}
+          {v.createdByName ? <> · <PersonName name={v.createdByName} /></> : ""}
         </span>
       </div>
       <p className="text-xs text-muted-foreground">

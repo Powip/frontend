@@ -75,7 +75,7 @@ export default function AddProductsModal({
   const inventoryId = origin.data?.id;
   const stock = useQuery({
     queryKey: ["order-stock-products", companyId, auth?.user?.id, orderId, inventoryId],
-    queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: origin.data ? [origin.data] : [], companyId, accessToken: auth?.accessToken ?? "", signal }),
+    queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: origin.data ? [origin.data] : [], companyId, accessToken: auth?.accessToken ?? "", signal, excludeArchived: true }),
     enabled: open && Boolean(inventoryId) && origin.isSuccess, retry: false,
   });
   const allProducts = filterBusinessInventoryItems(stock.data ?? [], "all", query);

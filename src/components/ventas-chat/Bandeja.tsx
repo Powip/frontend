@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,10 +11,12 @@ import { useCrmMe } from "@/hooks/useCrmMe";
 import ConversationList from "./ConversationList";
 import InboxIndicators, { type InboxIndicator } from "./InboxIndicators";
 import MyDay from "./MyDay";
+import DayStrip from "./DayStrip";
 import ChatPanel from "./ChatPanel";
 import PauProviderAlerts from "./PauProviderAlerts";
+import CrmHealthBanner from "./CrmHealthBanner";
 import SoundsControl from "./SoundsControl";
-import { useVista } from "./VistaContext";
+import { CRM_TOP_STATUS_ID, useCrmNarrowWindow, useVista } from "./VistaContext";
 
 export default function Bandeja() {
   const router = useRouter();
@@ -35,7 +38,10 @@ export default function Bandeja() {
     [router, pathname],
   );
   // Vista enfocada o completa: la elige el control de la cabecera (layout).
-  const { focused } = useVista();
+  const { focused, detail, setDetail } = useVista();
+  // Bajo 1440 px el resumen del día va en una franja también en vista completa: la lista se ve sin bajar.
+  const narrowWindow = useCrmNarrowWindow();
+  const stripDay = focused || narrowWindow;
   const live = useCrmEvents();
   const gridRef = useRef<HTMLDivElement>(null);
   // Al abrir un chat, la bandeja sube hasta quedar a la vista completa (en laptop, bajo el encabezado de la página).
@@ -52,10 +58,11 @@ export default function Bandeja() {
     isChatQueue(urlQueue) ? urlQueue : "venta",
   );
   const queue = activeQueue(useInboxSummary(storeId).data, queueChoice);
+  // v19: «En vivo» va en la franja de arriba del CRM (junto a la vista), no en una fila propia.
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setStatusSlot(document.getElementById(CRM_TOP_STATUS_ID)), []);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex items-center justify-end gap-3">
+  const liveStatus = (
         <span
           role="status"
           className={cn(
@@ -71,21 +78,43 @@ export default function Bandeja() {
           />
           {live === "live" ? "En vivo" : "Reconectando…"}
         </span>
-      </div>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {statusSlot ? createPortal(liveStatus, statusSlot) : <div className="flex items-center justify-end gap-3">{liveStatus}</div>}
 
       {/* Pau cambió de proveedor de IA (o fallaron todos): aviso solo para el equipo. */}
       <PauProviderAlerts excludeConversationId={selectedId} limit={2} />
 
+      {/* v19 (estructura del mockup): el aviso de sonidos va antes del resumen del día. */}
+      <SoundsControl openConversationId={selectedId} showButton={false} />
+
       {/* Con un chat abierto, el resumen del día se oculta (sigue montado) para dejar el alto a los mensajes. */}
       <div className={cn("flex flex-col gap-2", selectedId && "hidden")}>
-        <MyDay onOpenChat={(id) => select(id)} compact={focused} />
+        {/* v19 (5.3): en la vista enfocada, una franja de una línea; «Ver detalle» muestra las tarjetas de antes. */}
+        {stripDay && !detail ? (
+          <DayStrip storeId={storeId} queue={queue} onDetail={() => setDetail(true)} onIndicator={setIndicator} />
+        ) : (
+          <>
+            <MyDay onOpenChat={(id) => select(id)} compact={focused} />
+            {stripDay && (
+              <button
+                type="button"
+                onClick={() => setDetail(false)}
+                className="self-end rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+              >
+                Ocultar detalle
+              </button>
+            )}
+          </>
+        )}
 
-        {!focused && (
+        {(!stripDay || detail) && (
           <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} queue={queue} />
         )}
       </div>
 
-      <SoundsControl openConversationId={selectedId} showButton={false} />
 
       {/* La bandeja ocupa el alto que queda de la ventana (la página no scrollea): solo scrollean
           por dentro la lista de chats, el hilo y el panel Pedido/Cliente.
@@ -93,7 +122,10 @@ export default function Bandeja() {
           a todo el ancho, con tope de alto y scroll propio, para que el chat no quede angosto. */}
       <div
         className={cn(
-          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
+          // Con un chat abierto la grilla toma el alto que queda: no se sale de la ventana. Revisión 3: también
+          // en celular, así la caja de escribir se ve sin bajar la página (solo scrollea el hilo).
+          selectedId ? "min-h-[360px] md:min-h-[420px]" : "min-h-[max(420px,calc(100dvh-1.5rem))]",
+          "grid flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
           focused
             ? "md:grid-cols-[300px_minmax(0,1fr)]"
             : "md:grid-cols-[300px_minmax(0,1fr)] min-[87.5rem]:grid-cols-[330px_minmax(0,1fr)]",
@@ -103,10 +135,13 @@ export default function Bandeja() {
       >
         <div
           className={cn(
-            "min-h-0 border-r",
-            selectedId ? "hidden md:block" : "block",
+            "min-h-0 flex-col border-r",
+            selectedId ? "hidden md:flex" : "flex",
           )}
         >
+          {/* v19 (cap. 45 y doc): «N ajustes por revisar» arriba de la lista, cerrado y solo para la administradora. */}
+          <CrmHealthBanner collapsed />
+          <div className="min-h-0 flex-1">
           <ConversationList
             selectedId={selectedId}
             onSelect={select}
@@ -117,6 +152,7 @@ export default function Bandeja() {
             queue={queue}
             onQueueChange={setQueueChoice}
           />
+          </div>
         </div>
         <div
           className={cn(

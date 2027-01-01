@@ -67,7 +67,7 @@ function TaxDocumentCancelWarning({ orderId, open }: { orderId: string; open: bo
 }
 
 /** Estados en que el producto ya salió del almacén: ahí un cambio o garantía no se anula. */
-const LEFT_WAREHOUSE_STATUSES = ["DESPACHADO", "EN_ENVIO", "ENTREGADO"];
+const LEFT_WAREHOUSE_STATUSES = ["DESPACHADO", "EN_ENVIO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO"];
 
 export function ExchangeInsteadOfCancelHint({ status }: { status?: string | null }) {
   if (!status || !LEFT_WAREHOUSE_STATUSES.includes(status)) return null;

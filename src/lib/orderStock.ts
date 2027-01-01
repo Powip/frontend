@@ -42,7 +42,7 @@ const STOCK_STATE_INFO: Record<OrderStockState, StockStateInfo> = {
     tone: "warning",
     hint: "Tiene productos sin vincular al catálogo: no se puede reservar hasta vincularlos.",
   },
-  dispatched: { label: "Despachado", tone: "info", hint: "El stock salió del almacén con el pedido." },
+  dispatched: { label: "Salió del almacén", tone: "info", hint: "El stock salió del almacén con el pedido." },
   delivered: { label: "Entregado", tone: "neutral", hint: "El pedido se entregó." },
   released: { label: "Liberado", tone: "neutral", hint: "La reserva se liberó y el stock volvió a estar disponible." },
   returned: {
@@ -202,7 +202,7 @@ export function orderStockAccess(hasPermission: (permission: string) => boolean)
 --------------------------------------------------------------------------- */
 
 /** El servidor rechaza el cambio desde En envío (el pedido ya salió del almacén). */
-const SHIPPED_STATUSES = ["EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"];
+const SHIPPED_STATUSES = ["EN_ENVIO", "DESPACHADO", "EN_RETORNO", "DEVUELTO_POR_RESOLVER", "ENTREGADO", "ANULADO"];
 
 export interface WarehouseChangeOrder {
   status?: string | null;

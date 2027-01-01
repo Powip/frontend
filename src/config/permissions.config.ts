@@ -41,6 +41,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   "/ventas": [],
   "/comercial/ventas-chat": [],
   "/cotizaciones": [],
+  // Anticipos: el acceso real lo decide ms-ventas (GET /anticipos/acceso)
+  "/anticipos": [],
   "/leads-comerciales": ["VIEW_LEADS", "MANAGE_LEADS", "MANAGE_LEAD_TYPES"],
   "/metricas/leads": ["VIEW_LEADS", "MANAGE_LEADS"],
   "/registrar-venta": [],
@@ -76,7 +78,7 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
-  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
+  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, por empresa), no un permiso.
   "/equipo": [],
   // Punto de Venta: lo abre ms-ventas (GET /pos/acceso), no un permiso.
   "/punto-de-venta": [],
@@ -140,6 +142,8 @@ export const getRoutePermissions = (pathname: string): string[] => {
   // APPROVE_PAYMENTS («Aprobar pagos» en un rol personalizado) abre solo la pantalla /finanzas, no sus
   // subrutas. Sin VIEW_FINANCES esa pantalla muestra únicamente la cola de pagos por validar.
   if (pathname === "/finanzas" || pathname === "/finanzas/") return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
+  // Validar pagos (v2.0): se abre con VIEW_FINANCES o con APPROVE_PAYMENTS; el administrador decide el resto en ms-ventas.
+  if (pathname === "/finanzas/validar-pagos" || pathname.startsWith("/finanzas/validar-pagos/")) return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
   const route = Object.keys(ROUTE_PERMISSIONS).find(
     (route) => pathname === route || pathname.startsWith(route + "/"),
   );
@@ -252,7 +256,7 @@ export const canSeeDeliveryModule = (
 
 /**
  * Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). Quién lo ve no se decide aquí: lo dice
- * ms-ventas en GET /equipo/acceso (lista TEAM_MODULE_ACCESS_EMAILS), sin variable en Vercel. El menú se
+ * ms-ventas en GET /equipo/acceso (por empresa, sin lista de correos), sin variable en Vercel. El menú se
  * oculta si esa llamada falla o responde que no (useEquipoAcceso), y las pantallas muestran el 403.
  */
 export const TEAM_MODULE_ROUTE = "/equipo";

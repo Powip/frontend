@@ -9,7 +9,7 @@ import {
   type OrderReceipt,
   PRINT_DELIVERY_TYPE_LABEL,
   type PrintLabelCompany,
-} from "@/utils/printOrderLabel";
+} from "@/utils/orderReceipt";
 import {
   escapePrintHtml,
   getPrintableUnitCodes,
@@ -24,6 +24,8 @@ const PDF_STATUS_COLOR: Record<string, { bg: string; color: string }> = {
   ASIGNADO_A_GUIA: { bg: "#e0e7ff", color: "#3730a3" },
   EN_ENVIO: { bg: "#cffafe", color: "#155e75" },
   DESPACHADO: { bg: "#cffafe", color: "#155e75" },
+  EN_RETORNO: { bg: "#fef3c7", color: "#92400e" },
+  DEVUELTO_POR_RESOLVER: { bg: "#fef3c7", color: "#92400e" },
   ENTREGADO: { bg: "#dcfce7", color: "#166534" },
   ANULADO: { bg: "#fee2e2", color: "#991b1b" },
   PAGADO: { bg: "#ccfbf1", color: "#115e59" },
@@ -66,7 +68,7 @@ export function buildNotaVentaHtml(
   // sumando `receipt.payments` sin filtrar por status (mismo criterio que ya
   // usa la vista en pantalla del modal de éxito, OrderReceiptView).
   const totalPaid = receipt.payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
-  const pendingAmount = Math.max(receipt.totals.grandTotal - totalPaid, 0);
+  const pendingAmount = Math.max(receipt.totals.grandTotal - (receipt.totals.saldoVinculado ?? 0) - totalPaid, 0);
 
   const hasTrackedItems = receipt.items.some(
     (item) => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI",

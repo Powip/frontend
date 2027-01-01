@@ -1,5 +1,5 @@
 import type { OrderHeader } from "@/interfaces/IOrder";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { getOrderCollectionAmount } from "@/utils/orderCollectionAmount";
 import { operationalStatus } from "@/utils/orderState";
 
@@ -78,10 +78,12 @@ export function buildPendingOrderDetail(order: OrderHeader): OrderReceipt {
       shippingTotal: amount(order.shippingTotal),
       discountTotal: amount(order.discountTotal),
       grandTotal,
+      ...(amount(order.saldoVinculado) > 0 ? { saldoVinculado: amount(order.saldoVinculado) } : {}),
       totalPaid,
       pendingAmount: getOrderCollectionAmount({
         grandTotal,
         externalSource: order.externalSource,
+        saldoVinculado: order.saldoVinculado,
         payments: payments.map((payment) => ({
           ...payment,
           amount: amount(payment.amount),

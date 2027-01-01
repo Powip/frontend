@@ -1,5 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
-import { addCountEntries, applyCount, approveAdjustment, dispatchTransfer, receiveTransfer, removeFromWarehouse } from "../warehouseOpsService";
+import { addCountEntries, addToWarehouse, applyCount, approveAdjustment, dispatchTransfer, receiveTransfer, removeFromWarehouse } from "../warehouseOpsService";
 
 // FEAT-24 H5 — con NEXT_PUBLIC_IDEMPOTENCY_HEADER=on, el header Idempotency-Key
 // es SIEMPRE el operationId del cuerpo (la fachada rechaza con 400 si difieren).
@@ -48,5 +48,12 @@ describe("Quitar del almacén (FEAT-24 RMV)", () => {
     expect(post.mock.calls[0][1]).toEqual({ variantId: "v-1" });
     expect(post.mock.calls[1][1]).toEqual({ productId: "p-1" });
     expect(post.mock.calls[0][2]).toMatchObject({ timeout: 30_000 });
+  });
+
+  it("«Agregar al almacén» usa la ruta inversa con el mismo cuerpo", async () => {
+    post.mockResolvedValue({ data: { inventoryId: "inv 1", added: ["v-1"], alreadyThere: [], skipped: [] } });
+    await addToWarehouse("inv 1", { productId: "p-1" });
+    expect(post.mock.calls[0][0]).toMatch(/\/warehouses\/inv%201\/add-items$/);
+    expect(post.mock.calls[0][1]).toEqual({ productId: "p-1" });
   });
 });

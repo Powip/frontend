@@ -83,6 +83,8 @@ const fulfillmentStatuses = new Set([
   "ASIGNADO_A_GUIA",
   "EN_ENVIO",
   "DESPACHADO",
+  "EN_RETORNO",
+  "DEVUELTO_POR_RESOLVER",
   "ENTREGADO",
 ]);
 export function hasUnitAssignment(order: UnitAssignmentState): boolean {
@@ -140,8 +142,8 @@ export const getSaleAssignment = async <T>(orderId: string, signal?: AbortSignal
   (await axiosAuth.get<T>(`${API}/${orderId}`, { signal })).data;
 export const retrySaleAssignment = async <T>(orderId: string) =>
   (await axiosAuth.post<T>(`${API}/${orderId}/unit-stock/retry`)).data;
-export const getSaleOperation = async <T>(operationId: string) =>
-  (await axiosAuth.get<T>(`${API}/operations/${operationId}`)).data;
+export const getSaleOperation = async <T>(operationId: string, params?: Record<string, string>) =>
+  (await axiosAuth.get<T>(`${API}/operations/${operationId}`, params ? { params } : undefined)).data;
 
 export interface PendingSaleOperation {
   operationId: string;
@@ -159,7 +161,8 @@ export function readSaleOperation(key: string): PendingSaleOperation | null {
     return value?.operationId &&
       value.payload?.operationId === value.operationId &&
       (value.method === "post" || value.method === "put") &&
-      (value.url === API || value.url.startsWith(`${API}/`))
+      // `?crmPhoneHidden=1`: venta desde un chat que oculta el teléfono.
+      (value.url === API || value.url.startsWith(`${API}/`) || value.url.startsWith(`${API}?`))
       ? value
       : null;
   } catch {

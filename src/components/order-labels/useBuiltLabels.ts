@@ -3,7 +3,6 @@
  *
  * - Carga una vez por apertura y otra por cada «Reintentar»: las plantillas FRESCAS (`staleTime: 0`, así sale lo que
  *   se acaba de guardar en el editor) y los pedidos (`fetchLabelPayload`), unidos con la sesión (`enrichLabelOrder`).
- *   Si la respuesta fresca trae `enabled: false`, se arma igual (preflight m3).
  * - Cada pestaña se arma la primera vez que se pide y queda guardada por tipo: cambiar de pestaña no vuelve a pedir
  *   ni a armar.
  * - Un medidor (iframe) por carga, creado en el mismo efecto que la arranca y liberado en su limpieza: con StrictMode

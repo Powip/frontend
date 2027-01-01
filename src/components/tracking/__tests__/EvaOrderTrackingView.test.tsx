@@ -43,6 +43,9 @@ jest.mock('sonner', () => ({
   },
 }));
 
+// FEAT-43 C1: con la versión 2.3 el Excel es solo del administrador.
+jest.mock('@/components/guides-v23/useCanExportGuides', () => ({ useCanExportGuides: jest.fn(() => true) }));
+
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
@@ -862,5 +865,20 @@ describe('EVA tracking in the common business scope', () => {
     await userEvent.click(screen.getByRole('button', { name: /reintentar/i }));
     expect(await screen.findByText('ORD-001')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('Excel (FEAT-43 C1)', () => {
+  const { useCanExportGuides } = jest.requireMock('@/components/guides-v23/useCanExportGuides') as { useCanExportGuides: jest.Mock };
+  afterEach(() => useCanExportGuides.mockReturnValue(true));
+
+  it('quien no puede exportar no ve «Exportar Excel»', async () => {
+    const view = render(<EvaOrderTrackingView />);
+    expect(await screen.findByRole('button', { name: /Exportar Excel/ })).toBeInTheDocument();
+    view.unmount();
+    useCanExportGuides.mockReturnValue(false);
+    render(<EvaOrderTrackingView />);
+    expect(await screen.findByRole('button', { name: /^Actualizar/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Exportar Excel/ })).not.toBeInTheDocument();
   });
 });

@@ -394,6 +394,73 @@ export function distributeBatch(
   return { allocations, leftover: fromCents(Math.max(0, remaining)) };
 }
 
+/** Una guía del pago conjunto: si el courier rinde (cobro) o el negocio paga flete, y cuánto falta. */
+export type NetBatchGuide = Pick<GuideLiquidation, "guideId" | "dispatchDate" | "createdAt" | "chargeType" | "neto" | "saldo" | "pendingPayments">;
+export interface NetBatchPlan {
+  /** Lo que el courier debe rendir por sus guías (suma de saldos «del courier»). */
+  collections: number;
+  /** Lo que el negocio le debe al courier de flete (suma de saldos «del negocio»). */
+  freight: number;
+  /** Cobros menos fletes: signo = hacia dónde va el dinero. */
+  net: number;
+  /** A quién le toca mover plata: el courier rinde, el negocio paga, o nadie (neto 0 / sin guías). */
+  direction: "courier" | "negocio" | null;
+  /** Hay guías en las dos direcciones: los fletes se descuentan de los cobros. */
+  mixed: boolean;
+  /** Lo máximo que se puede pagar de neto (valor absoluto). */
+  maxTotal: number;
+  allocations: Array<{ guideId: string; amount: number; kind: "cobro" | "flete" }>;
+  /** Lo que sobra si el total digitado pasa del neto pendiente. */
+  leftover: number;
+  /** Dinero que realmente se mueve con estas asignaciones (cero = todo se compensa). */
+  cash: number;
+}
+/**
+ * Pago conjunto NETO (cobros − fletes). Con guías en las dos direcciones, las de la dirección contraria al neto se
+ * compensan completas y el total digitado (el dinero real) se suma a esa compensación para repartirse, de la más
+ * vieja a la más nueva, entre las guías de la dirección del neto, sin pasar el saldo de ninguna.
+ */
+export function planNetBatch(total: number, guides: NetBatchGuide[]): NetBatchPlan {
+  const kindOf = (g: NetBatchGuide) => (paymentDirection(g) === "negocio" ? "flete" : "cobro");
+  const live = guides.filter((g) => toCents(payableAmount(g)) > 0);
+  const sum = (list: NetBatchGuide[]) => fromCents(list.reduce((s, g) => s + toCents(payableAmount(g)), 0));
+  const collectionGuides = live.filter((g) => paymentDirection(g) === "courier");
+  const freightGuides = live.filter((g) => paymentDirection(g) === "negocio");
+  const collections = sum(collectionGuides);
+  const freight = sum(freightGuides);
+  const mixed = collectionGuides.length > 0 && freightGuides.length > 0;
+  const netCents = toCents(collections) - toCents(freight);
+  const net = fromCents(netCents);
+  const direction = netCents > 0 ? "courier" : netCents < 0 ? "negocio" : null;
+  if (!mixed) {
+    const plan = distributeBatch(total, live);
+    const kind = collectionGuides.length ? "cobro" : "flete";
+    return {
+      collections, freight, net, direction: collectionGuides.length ? "courier" : freightGuides.length ? "negocio" : null, mixed,
+      maxTotal: Math.abs(net),
+      allocations: plan.allocations.map((a) => ({ ...a, kind })),
+      leftover: plan.leftover,
+      cash: fromCents(plan.allocations.reduce((s, a) => s + toCents(a.amount), 0)),
+    };
+  }
+  // Las guías contrarias al neto se compensan completas; con neto 0 se compensan todas.
+  const opposite = direction === "courier" ? freightGuides : direction === "negocio" ? collectionGuides : live;
+  const same = direction === "courier" ? collectionGuides : direction === "negocio" ? freightGuides : [];
+  const compensation = opposite.map((g) => ({ guideId: g.guideId, amount: payableAmount(g), kind: kindOf(g) as "cobro" | "flete" }));
+  const budget = fromCents(toCents(total) + opposite.reduce((s, g) => s + toCents(payableAmount(g)), 0));
+  const plan = same.length ? distributeBatch(budget, same) : { allocations: [], leftover: total > 0 ? total : 0 };
+  const allocations = [...compensation, ...plan.allocations.map((a) => ({ ...a, kind: kindOf(guides.find((g) => g.guideId === a.guideId)!) as "cobro" | "flete" }))];
+  const cents = (list: Array<{ amount: number }>) => list.reduce((s, a) => s + toCents(a.amount), 0);
+  return {
+    collections, freight, net, direction, mixed,
+    maxTotal: Math.abs(net),
+    allocations,
+    leftover: plan.leftover,
+    // Dinero real que se mueve: lo asignado a la dirección del neto menos lo que se compensa.
+    cash: direction ? fromCents(Math.max(0, cents(plan.allocations) - cents(compensation))) : 0,
+  };
+}
+
 export function orderPlace(o: Pick<LiquidationOrder, "district" | "province" | "department">): string {
   return [o.district, o.province && o.province !== o.district ? o.province : null].filter(Boolean).join(", ") || o.department || "—";
 }
@@ -525,5 +592,16 @@ export function pickupKeyMessage(
     `🔑 Clave de recojo: ${o.shippingKey ?? "—"}`,
     "",
     `Sin esta clave ${agencyCarrier(o)} no entrega el paquete. — ${business}`,
+  ].join("\n");
+}
+/** FEAT-43 C1 — para quien no ve la clave: el cliente la abre en su link de rastreo. El texto nunca lleva la clave. */
+export function pickupKeyLinkMessage(o: Pick<LiquidationOrder, "customerName" | "orderNumber">, trackingUrl: string, business: string) {
+  return [
+    `Hola ${firstName(o.customerName)} 👋`.replace("Hola  👋", "Hola 👋"),
+    "",
+    `Aquí ves tu pedido ${o.orderNumber} y tu clave de recojo:`,
+    trackingUrl,
+    "",
+    `Sin esa clave no te entregan el paquete. No compartas este link. — ${business}`,
   ].join("\n");
 }

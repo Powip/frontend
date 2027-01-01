@@ -472,6 +472,45 @@ describe('CcPedidosTable — aviso "Cliente ya tiene pedido"', () => {
   });
 });
 
+describe('CcPedidosTable — aviso "Confirmado por Flujos"', () => {
+  const NOTICE = 'Confirmado por Flujos con cambios: total S/ 120,00 (Shopify S/ 110,00).';
+
+  beforeEach(() => {
+    jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+    jest.mocked(getEvaCredentials).mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('muestra el aviso de la fila cuando Flujos confirmó con cambios (REVIEW)', () => {
+    renderTable([
+      makeOrder({
+        flujosConfirmation: { outcome: 'REVIEW', notice: NOTICE, linkedAt: '2026-12-20T15:00:00.000Z' },
+      }),
+    ]);
+
+    expect(screen.getByTestId('cc-flujos-aviso')).toHaveTextContent(NOTICE);
+  });
+
+  it.each(['CONFIRMED', 'ALREADY_HANDLED'] as const)('con %s no dibuja el aviso', (outcome) => {
+    renderTable([
+      makeOrder({
+        flujosConfirmation: { outcome, notice: null, linkedAt: '2026-12-20T15:00:00.000Z' },
+      }),
+    ]);
+
+    expect(screen.queryByTestId('cc-flujos-aviso')).toBeNull();
+  });
+
+  it('sin vínculo (null o ausente) no dibuja el aviso', () => {
+    renderTable([makeOrder({ flujosConfirmation: null }), makeOrder({ id: 'order-2' })]);
+
+    expect(screen.queryByTestId('cc-flujos-aviso')).toBeNull();
+  });
+});
+
 describe('CcPedidosTable — columna Asesora', () => {
   beforeEach(() => {
     jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);

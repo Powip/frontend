@@ -50,6 +50,13 @@ import { usePedirCodigo } from "./StepUpDialog";
  * panel (sin `StepUpProvider`), queda el texto de `mensajeError` para ese 403; no es una falla dudosa. Un 403 nunca
  * dispara la renovación de sesión de `axiosAuth` (solo el 401).
  */
+/**
+ * Códigos tras los que el diálogo no ofrece «Confirmar» otra vez: con el mismo requestId el backend no vuelve a llamar a
+ * Flow y el texto ya pide cerrar y revisar. Los de «no cobrar» dejan la marca (Flow no confirmó) o Flow ya no tiene el
+ * cupón.
+ */
+const CODIGOS_SIN_REINTENTO = new Set(["PENDING_INVOICE", "FLOW_SKIP_UNCONFIRMED", "FLOW_UNDO_UNCONFIRMED", "SKIP_NOT_IN_FLOW"]);
+
 export function useAccion<T>(
   fn: (requestId: string) => Promise<T>,
   exito: string | ((resultado: T) => string),
@@ -93,7 +100,7 @@ export function useAccion<T>(
       setIncierto(dudoso);
       setErrorOriginal(e);
       setRevisionFlow(revisionDeFlow(e));
-      setSinReintento(codigoDeError(e) === "PENDING_INVOICE");
+      setSinReintento(CODIGOS_SIN_REINTENTO.has(codigoDeError(e) ?? ""));
       // Con FLOW_REVIEW_NEEDED el texto ya dice qué hacer: no se suma el de «reintentá sin cambiar nada».
       setError(dudoso && !esRevisionDeFlow(e) ? `${mensaje.endsWith(".") ? mensaje : `${mensaje}.`} ${AVISO_INCIERTO}` : mensaje);
       // Si se guardó, la ficha y el historial lo muestran.

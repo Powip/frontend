@@ -2,15 +2,17 @@
  * FEAT-40 F5 — `useOrderLabelPrint()`, el hook por pantalla (plan-F5 Tarea 3; rulings P2(a) y P5; preflight m6(d)).
  * El modal se mockea: acá solo importa cuándo se monta, con qué pedido y cuándo se llama `onClose`.
  */
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen } from "@testing-library/react";
+import { tokenStore } from "@/lib/tokenStore";
+import { fetchLabelTemplates } from "@/services/orderLabelsService";
 import type { OrderLabelPrintDialogProps } from "../OrderLabelPrintDialog";
 import { useOrderLabelPrint } from "../useOrderLabelPrint";
 
-let mockEnabled = false;
 let mockAuth: { user: { id: string } | null; company: { id: string } | null } | null = null;
 
-jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: () => mockEnabled }));
+jest.mock("@/services/orderLabelsService", () => ({ fetchLabelTemplates: jest.fn() }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: mockAuth }) }));
 jest.mock("../OrderLabelPrintDialog", () => ({
   OrderLabelPrintDialog: ({ orders, onClose, onTabChange }: OrderLabelPrintDialogProps) => (
@@ -25,24 +27,38 @@ jest.mock("../OrderLabelPrintDialog", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockEnabled = false;
   mockAuth = { user: { id: "u-1" }, company: { id: "co-1" } };
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  tokenStore.set(null);
+});
 
-it("enabled copia la bandera; open monta el modal, close lo desmonta y llama onClose una vez", async () => {
-  mockEnabled = true;
+it("open monta el modal, close lo desmonta y llama onClose una vez", async () => {
   const onClose = jest.fn();
   const { result } = renderHook(() => useOrderLabelPrint());
-  expect(result.current.enabled).toBe(true);
   expect(result.current.dialog).toBeNull();
   act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
   render(<>{result.current.dialog}</>);
-  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  // El modal se carga con `next/dynamic`: llega en una microtarea, no en el mismo render.
+  expect(await screen.findByText("ORD-1")).toBeInTheDocument();
   act(() => result.current.close());
   act(() => result.current.close());
   expect(result.current.dialog).toBeNull();
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("open() monta el modal aunque las plantillas no hayan llegado", () => {
+  // Las plantillas no las pide el hook sino el modal: con la sesión de «co-1» y el pedido de plantillas colgado, abrir igual monta.
+  tokenStore.set("tok", JSON.stringify(["u-1", "co-1"]));
+  jest.mocked(fetchLabelTemplates).mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useOrderLabelPrint(), { wrapper });
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+  expect(result.current.dialog).not.toBeNull();
+  expect(result.current).not.toHaveProperty("enabled");
+  expect(fetchLabelTemplates).not.toHaveBeenCalled();
 });
 
 it("abrir de nuevo monta un modal nuevo (clave distinta)", () => {
@@ -80,20 +96,10 @@ it("el «Cerrar» del modal pasa por close: lo desmonta y llama onClose una vez"
   }
   render(<Host />);
   act(() => screen.getByRole("button", { name: "abrir" }).click());
-  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  expect(await screen.findByText("ORD-1")).toBeInTheDocument();
   act(() => screen.getByRole("button", { name: "cerrar" }).click());
   expect(screen.queryByText("ORD-1")).toBeNull();
   expect(onClose).toHaveBeenCalledTimes(1);
-});
-
-it("el modal sigue abierto aunque la bandera se apague mientras está abierto (la carga fresca de plantillas)", () => {
-  mockEnabled = true;
-  const { result, rerender } = renderHook(() => useOrderLabelPrint());
-  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
-  mockEnabled = false;
-  rerender();
-  expect(result.current.enabled).toBe(false);
-  expect(result.current.dialog).not.toBeNull();
 });
 
 it("close es estable entre renders", () => {
@@ -135,13 +141,15 @@ it("con la misma sesión, volver a renderizar no cierra el modal", () => {
 });
 
 describe("currentTab: la pestaña que muestra el modal abierto (para que una pantalla sepa si reabrir Picking al recargar)", () => {
-  it("null sin modal; la inicial al abrir; sigue los cambios de pestaña del modal; null al cerrar", () => {
+  it("null sin modal; la inicial al abrir; sigue los cambios de pestaña del modal; null al cerrar", async () => {
     const { result } = renderHook(() => useOrderLabelPrint());
     expect(result.current.currentTab()).toBeNull();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     expect(result.current.currentTab()).toBe("picking");
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    // El modal llega con `next/dynamic`: se espera a que esté antes de apretar sus botones.
+    const toDespacho = await screen.findByRole("button", { name: "a despacho" });
+    act(() => toDespacho.click());
     expect(result.current.currentTab()).toBe("despacho");
     act(() => screen.getByRole("button", { name: "a picking" }).click());
     expect(result.current.currentTab()).toBe("picking");
@@ -150,21 +158,23 @@ describe("currentTab: la pestaña que muestra el modal abierto (para que una pan
     expect(result.current.currentTab()).toBeNull();
   });
 
-  it("abrir otro pedido toma su pestaña inicial, aunque el anterior estuviera en otra", () => {
+  it("abrir otro pedido toma su pestaña inicial, aunque el anterior estuviera en otra", async () => {
     const { result } = renderHook(() => useOrderLabelPrint());
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    const toDespacho = await screen.findByRole("button", { name: "a despacho" });
+    act(() => toDespacho.click());
     view.unmount();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     expect(result.current.currentTab()).toBe("picking");
   });
 
-  it("el «Cerrar» del modal y un cambio de sesión también la dejan en null", () => {
+  it("el «Cerrar» del modal y un cambio de sesión también la dejan en null", async () => {
     const { result, rerender } = renderHook(() => useOrderLabelPrint());
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "despacho" }));
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "cerrar" }).click());
+    const close = await screen.findByRole("button", { name: "cerrar" });
+    act(() => close.click());
     view.unmount();
     expect(result.current.currentTab()).toBeNull();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));

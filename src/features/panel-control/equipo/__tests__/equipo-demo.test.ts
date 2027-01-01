@@ -24,11 +24,11 @@ const vendedoras = async (agrupar: "zona" | "asesora" = "asesora", upsell: "con"
   (await equipoVendedorasDemoSource.fetch({ ...MES, agrupar, upsell }, contexto())).actual;
 
 describe("Equipo · Vendedoras y caja", () => {
-  it("total = pagado + pendiente + perdido y ambas agrupaciones dan el mismo total", async () => {
+  it("total = pagado + pendiente (lo perdido va aparte) y ambas agrupaciones dan el mismo total", async () => {
     const porAsesora = await vendedoras("asesora");
     const porZona = await vendedoras("zona");
     const t = porAsesora.total;
-    expect(t.pagado + t.pendiente + t.perdido).toBeCloseTo(t.total, 6);
+    expect(t.pagado + t.pendiente).toBeCloseTo(t.total, 6);
     expect(porZona.total).toEqual(porAsesora.total);
     expect(porAsesora.grupos.reduce((suma, grupo) => suma + grupo.metricas.pedidos, 0)).toBe(
       t.pedidos,
@@ -43,8 +43,7 @@ describe("Equipo · Vendedoras y caja", () => {
   it("ventas con asesora + automáticas + leads confirmados = ventas totales", async () => {
     const panel = await vendedoras();
     const { actual } = await resumenDemoSource.fetch(MES, contexto());
-    const leads = await abrirGrupo(grupos.de("leads_confirmados", ""));
-    expect(panel.total.pedidos + panel.automaticas.ventas + leads.pedidos.total).toBe(
+    expect(panel.total.pedidos + panel.automaticas.ventas + actual.flujo.confirmados).toBe(
       actual.vendi.ventas,
     );
     const automaticas = await abrirGrupo(
@@ -114,9 +113,8 @@ describe("Mis ventas", () => {
     expect(
       actual.noCobrados.every((fila) => fila.cobro === "por_liquidar" || fila.cobro === "en_curso"),
     ).toBe(true);
-    expect(actual.porEstado.reduce((suma, fila) => suma + fila.pedidos, 0)).toBe(
-      actual.vendi.ventas,
-    );
+    const porEstado = actual.porEstado.filter((fila) => fila.estado !== "RECHAZADO");
+    expect(porEstado.reduce((suma, fila) => suma + fila.pedidos, 0)).toBe(actual.vendi.ventas);
   });
 });
 

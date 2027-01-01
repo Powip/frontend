@@ -9,6 +9,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import { adsWrite, type AdsRow } from "@/services/advertisingV22Service";
 import { useAdsV22, useRefreshAds } from "./context";
 import { money, numeric, pct } from "./model";
@@ -31,7 +32,7 @@ export function AdvertisingActionDialog({
   onClose: () => void;
   onPaused?: (rows: AdsRow[]) => void;
 }) {
-  const { identity, settings } = useAdsV22();
+  const { identity, settings, loading: rechecking } = useAdsV22();
   const refresh = useRefreshAds();
   const requestIds = useRef(new Map<string, string>());
   const [amount, setAmount] = useState("");
@@ -58,6 +59,7 @@ export function AdvertisingActionDialog({
       !identity ||
       !selection ||
       pending ||
+      rechecking ||
       !settings?.capabilities.edit ||
       mixedCurrencies ||
       selection.canManageAds !== true
@@ -98,6 +100,17 @@ export function AdvertisingActionDialog({
         });
         applied++;
       }
+      // A pause handled by onPaused already shows its own confirmation with an undo button.
+      if (selection.action !== "pause" || !onPaused)
+        toast.success(
+          selection.action === "budget" || selection.action === "scale"
+            ? "Meta confirmó el cambio de presupuesto."
+            : selection.action === "duplicate"
+              ? "Meta confirmó la copia del conjunto."
+              : selection.action === "pause"
+                ? "Meta confirmó la pausa."
+                : "Meta confirmó la activación.",
+        );
       if (selection.action === "pause") onPaused?.(selection.rows);
       await refresh();
       setAmount("");
@@ -240,6 +253,7 @@ export function AdvertisingActionDialog({
           <Button
             disabled={
               pending ||
+              rechecking ||
               !settings?.capabilities.edit ||
               selection?.canManageAds !== true ||
               mixedCurrencies ||

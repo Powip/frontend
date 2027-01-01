@@ -39,6 +39,7 @@ export function useSetUserScope() {
       qc.invalidateQueries({ queryKey: queueKeys.teamScope });
       qc.invalidateQueries({ queryKey: crmKeys.summary });
       qc.invalidateQueries({ queryKey: crmKeys.conversations });
+      qc.invalidateQueries({ queryKey: ["crm", "health"] });
     },
   });
 }

@@ -5,7 +5,6 @@ import {
   Card,
   CardTitle,
   ErrorNotice,
-  FieldSelect,
   formatDateTime,
   formatDay,
   formatSoles,
@@ -34,12 +33,12 @@ import {
   DINSIDES_CANCELLABLE,
   DINSIDES_PAYMENT_LABELS,
   DINSIDES_SERVICE_LABELS,
-  type DinsidesCancelReason,
+  type DinsidesCancellation,
   type DinsidesLabelKind,
   type DinsidesShipmentData,
   type DinsidesShipmentRow,
   type DinsidesUiError,
-  getDinsidesCancelReasons,
+  getDinsidesCancellation,
   getDinsidesLabel,
   getDinsidesShipment,
   listDinsidesShipments,
@@ -57,7 +56,7 @@ interface Props {
   reloadKey: number;
 }
 
-/** Envíos registrados en Dinsides: estado y línea de tiempo, etiqueta en PDF y anulación con motivo del catálogo. */
+/** Envíos registrados en Dinsides: estado y línea de tiempo, etiqueta en PDF y anulación (avisa si tiene costo). */
 export function DinsidesShipmentsTable({ reloadKey }: Props) {
   const [rows, setRows] = useState<DinsidesShipmentRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -78,11 +77,11 @@ export function DinsidesShipmentsTable({ reloadKey }: Props) {
     error: DinsidesUiError | null;
     agency: boolean;
   } | null>(null);
-  const [reasons, setReasons] = useState<DinsidesCancelReason[] | null>(null);
   const [cancel, setCancel] = useState<{
     code: string;
-    reason: string;
-    detail: string;
+    /** `null` = consultando a Dinsides. */
+    check: DinsidesCancellation | null;
+    note: string;
     busy: boolean;
     error: DinsidesUiError | null;
   } | null>(null);
@@ -146,27 +145,26 @@ export function DinsidesShipmentsTable({ reloadKey }: Props) {
   };
 
   const openCancel = async (code: string) => {
-    setCancel({ code, reason: "", detail: "", busy: false, error: null });
-    if (reasons) return;
+    setCancel({ code, check: null, note: "", busy: false, error: null });
+    // Si mientras tanto se cerró o se abrió otro envío, la respuesta vieja no se usa.
+    const patch = (next: { check?: DinsidesCancellation; error?: DinsidesUiError }) =>
+      setCancel((current) => (current?.code === code ? { ...current, ...next } : current));
     try {
-      setReasons(await getDinsidesCancelReasons());
+      patch({ check: await getDinsidesCancellation(code) });
     } catch (err) {
-      setCancel((current) =>
-        current
-          ? {
-              ...current,
-              error: toDinsidesUiError(err, "No se pudieron cargar los motivos de anulación."),
-            }
-          : current,
-      );
+      patch({ error: toDinsidesUiError(err, "No se pudo consultar si se puede anular.") });
     }
   };
 
+  const check = cancel?.check ?? null;
+  const noteOk =
+    !check?.requiresNote || (cancel?.note.trim().length ?? 0) >= (check?.minNoteLength ?? 0);
+
   const confirmCancel = async () => {
-    if (!cancel || cancel.busy || !cancel.reason) return;
+    if (!cancel || cancel.busy || !check?.cancellable || !noteOk) return;
     setCancel({ ...cancel, busy: true, error: null });
     try {
-      await cancelDinsidesShipment(cancel.code, cancel.reason, cancel.detail.trim() || undefined);
+      await cancelDinsidesShipment(cancel.code, check.requiresNote ? cancel.note : undefined);
       setCancel(null);
       void load();
     } catch (err) {
@@ -282,6 +280,16 @@ export function DinsidesShipmentsTable({ reloadKey }: Props) {
                     {row.status === "anulado" && row.cancelReason && (
                       <span className="mt-1 block text-xs text-gray-500 dark:text-slate-400">
                         {row.cancelReason}
+                      </span>
+                    )}
+                    {row.saleVoided && (
+                      <span
+                        className="mt-1 block text-xs text-yellow-800 dark:text-yellow-300"
+                        data-testid={`dins-sale-voided-${row.trackingCode}`}
+                      >
+                        La venta se anuló en Powip, pero este envío sigue vigente.
+                        {DINSIDES_CANCELLABLE.has(row.status) &&
+                          " Toca «Anular» para ver si tiene costo."}
                       </span>
                     )}
                   </TableCell>
@@ -508,37 +516,44 @@ export function DinsidesShipmentsTable({ reloadKey }: Props) {
               Solo se puede anular mientras Dinsides no lo haya recogido.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          {!check && !cancel?.error && (
+            <p className="text-sm text-gray-500 dark:text-slate-400">Consultando a Dinsides…</p>
+          )}
+          {check && !check.cancellable && (
+            <p className="text-sm" data-testid="dins-cancel-blocked">
+              Este envío ya no se puede anular. {check.reason}
+            </p>
+          )}
+          {check?.cancellable && !check.charged && (
+            <p
+              className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              data-testid="dins-cancel-free"
+            >
+              Anularlo ahora no tiene costo.
+            </p>
+          )}
+          {check?.cancellable && check.charged && (
+            <p
+              className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-900 dark:border-yellow-700 dark:bg-yellow-500/10 dark:text-yellow-200"
+              data-testid="dins-cancel-charged"
+            >
+              <b>Dinsides te va a cobrar este envío</b> aunque lo anules, porque ya tiene el
+              paquete.
+            </p>
+          )}
+          {check?.cancellable && check.requiresNote && (
             <div>
-              <Label htmlFor="dins-cancel-reason" className="mb-2 block">
-                Motivo
-              </Label>
-              <FieldSelect
-                id="dins-cancel-reason"
-                value={cancel?.reason ?? ""}
-                disabled={!reasons}
-                onChange={(e) => cancel && setCancel({ ...cancel, reason: e.target.value })}
-              >
-                <option value="">{reasons ? "Elige un motivo" : "Cargando motivos…"}</option>
-                {(reasons ?? []).map((reason) => (
-                  <option key={reason.code} value={reason.code}>
-                    {reason.name}
-                  </option>
-                ))}
-              </FieldSelect>
-            </div>
-            <div>
-              <Label htmlFor="dins-cancel-detail" className="mb-2 block">
-                Detalle (opcional)
+              <Label htmlFor="dins-cancel-note" className="mb-2 block">
+                ¿Por qué lo anulas? (mínimo {check.minNoteLength} letras)
               </Label>
               <Input
-                id="dins-cancel-detail"
-                maxLength={120}
-                value={cancel?.detail ?? ""}
-                onChange={(e) => cancel && setCancel({ ...cancel, detail: e.target.value })}
+                id="dins-cancel-note"
+                maxLength={180}
+                value={cancel?.note ?? ""}
+                onChange={(e) => cancel && setCancel({ ...cancel, note: e.target.value })}
               />
             </div>
-          </div>
+          )}
           <ErrorNotice error={cancel?.error ?? null} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setCancel(null)} disabled={cancel?.busy}>
@@ -547,9 +562,13 @@ export function DinsidesShipmentsTable({ reloadKey }: Props) {
             <Button
               variant="destructive"
               onClick={confirmCancel}
-              disabled={!cancel?.reason || cancel?.busy}
+              disabled={!check?.cancellable || !noteOk || cancel?.busy}
             >
-              {cancel?.busy ? "Anulando…" : "Anular envío"}
+              {cancel?.busy
+                ? "Anulando…"
+                : check?.charged && check.cancellable
+                  ? "Anular y aceptar el cobro"
+                  : "Anular envío"}
             </Button>
           </DialogFooter>
         </DialogContent>

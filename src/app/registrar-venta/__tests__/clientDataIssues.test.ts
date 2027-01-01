@@ -74,4 +74,11 @@ describe("helpers de celular", () => {
     expect(duplicatePhoneOf("Av. Larco 123")).toBeNull();
     expect(duplicatePhoneOf(null)).toBeNull();
   });
+
+  it("el marcador tapado (chat que oculta el teléfono) sigue bloqueando la ficha sin celular", () => {
+    expect(duplicatePhoneOf("Casa [celular-repetido:912 *** 678]")).toBe("912 *** 678");
+    expect(getClientDataIssues({ ...complete, phoneNumber: "", reference: "[celular-repetido:912 *** 678]" }).duplicatePhone).toBe(
+      "912 *** 678",
+    );
+  });
 });
