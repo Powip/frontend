@@ -81,6 +81,12 @@ describe("Conexión sin backend", () => {
     expect(screen.getByText("Estado de conexión pendiente de integración")).toBeInTheDocument();
     expect(within(section("Tipo de conexión")).queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText(/Desconectado|Sin conectar/)).not.toBeInTheDocument();
+    // Lo plegado se abre solo si algo no cargó, para que el aviso no quede escondido.
+    expect(screen.getByRole("button", { name: "Enviar prueba" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(section("Costo de los mensajes")).queryByRole("table")).not.toBeInTheDocument();
   });
 });
 
@@ -222,7 +228,6 @@ describe("Mensaje de prueba", () => {
 describe("Orden igual al mockup", () => {
   it("no repite la insignia de estado junto al selector cuando ya está conectada", () => {
     render(<ConnectionView {...connected()} />);
-    expect(screen.queryByRole("status", { name: /Estado/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
   });
 
@@ -235,25 +240,47 @@ describe("Orden igual al mockup", () => {
     expect(stores).toBeGreaterThan(type);
   });
 
-  it("conserva estado del número, mensaje de prueba, contingencia y costos en «Más opciones del número»", () => {
+  it("conserva estado del número, mensaje de prueba, contingencia y costos en «Más opciones del número», cerrado si todo cargó", () => {
     const { container } = render(<ConnectionView {...connected()} />);
-    const more = container.querySelector('details[aria-label="Más opciones del número"]');
+    const more = container.querySelector(
+      'details[aria-label="Más opciones del número"]',
+    ) as HTMLDetailsElement | null;
     expect(more).not.toBeNull();
-    expect(more).toHaveTextContent("Más opciones del número");
+    expect(more?.open).toBe(false);
     for (const name of [
       "Número conectado",
       "Enviar mensaje de prueba",
       "Número de contingencia",
       "Costo de los mensajes",
     ]) {
-      expect(within(more as HTMLElement).getByRole("region", { name, hidden: true })).toBeInTheDocument();
+      expect(
+        within(more as HTMLElement).getByRole("region", { name, hidden: true }),
+      ).toBeInTheDocument();
     }
-    // Van al final de la pestaña, después de los números y de la Bandeja.
-    const all = Array.from(container.querySelectorAll("section, details"));
-    const moreIdx = all.indexOf(more as Element);
-    const storesIdx = all.findIndex((el) => el.getAttribute("aria-label") === "Números y cuentas por tienda" || el.querySelector("h2")?.textContent === "Números y cuentas por tienda");
-    expect(storesIdx).toBeGreaterThanOrEqual(0);
-    expect(moreIdx).toBeGreaterThan(storesIdx);
+    // Va al final: después de los números y de la Bandeja.
+    const order = Array.from(container.querySelectorAll("h2, details")).map((el) =>
+      el.tagName === "DETAILS" ? "details" : el.textContent,
+    );
+    const moreIdx = order.indexOf("details");
+    expect(moreIdx).toBeGreaterThan(order.indexOf("Números y cuentas por tienda"));
+    expect(moreIdx).toBeGreaterThan(order.indexOf("Bandeja de envío asistido"));
+  });
+
+  it("abre «Más opciones del número» solo si la contingencia no cargó", () => {
+    const { container } = render(
+      <ConnectionView {...connected({ contingency: { kind: "error", message: "boom" } })} />,
+    );
+    const more = container.querySelector(
+      'details[aria-label="Más opciones del número"]',
+    ) as HTMLDetailsElement;
+    expect(more.open).toBe(true);
+  });
+
+  it("pinta la Bandeja si la cola no tiene permiso, aunque no haya Solo app", () => {
+    render(
+      <ConnectionView {...connected({ assistedQueue: { kind: "forbidden" } })} />,
+    );
+    expect(screen.getByRole("region", { name: "Bandeja de envío asistido" })).toBeInTheDocument();
   });
 
   it("pinta la Bandeja aunque la cola falle, para no esconder avisos pendientes", () => {

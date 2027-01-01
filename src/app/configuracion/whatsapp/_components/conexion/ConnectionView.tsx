@@ -222,8 +222,15 @@ export function ConnectionView({
   const showAssistedQueue =
     !!appOnlyAccount ||
     assistedQueue.kind === "error" ||
+    assistedQueue.kind === "forbidden" ||
+    assistedQueue.kind === "pending-integration" ||
     (assistedQueue.kind === "ready" &&
       (assistedQueue.data.items.length > 0 || (assistedQueue.data.pendingTotal ?? 0) > 0));
+  // Si algo de lo plegado no cargó (error, sin permiso, pendiente de integración), el bloque
+  // se abre solo para que el aviso no quede escondido, como se veía en producción.
+  const needsAttention = (state: { kind: string }) =>
+    state.kind === "error" || state.kind === "forbidden" || state.kind === "pending-integration";
+  const hasMoreOptionsProblem = [account, contingency, pricing, usage].some(needsAttention);
   const changeCandidates =
     change?.storeId === store.id
       ? numbers.filter((item) => item.connectionType !== change.target)
@@ -233,7 +240,7 @@ export function ConnectionView({
     if (!item.phone?.startsWith("+")) {
       setTypeNotice({
         storeId: store.id,
-        text: "Powip no tiene el teléfono de este número. Toca «Actualizar» y vuelve a intentar.",
+        text: "Powip no tiene el teléfono de este número. Abre «Más opciones del número», toca «Actualizar» y vuelve a intentar.",
       });
       return;
     }
@@ -371,6 +378,7 @@ export function ConnectionView({
 
       {/* Lo que el mockup no trae pero Powip ya tenía en producción: no se quita, queda plegado. */}
       <details
+        open={hasMoreOptionsProblem}
         aria-label="Más opciones del número"
         className="group rounded-[14px] border border-wa-border bg-wa-surface"
       >
